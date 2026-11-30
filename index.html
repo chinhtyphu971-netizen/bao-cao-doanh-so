@@ -12749,6 +12749,14 @@ const ATT_FROM = '2026-12-01', ATT_ROLES = ['staff','team_manager','mkt','mkt_ma
 let attImp = null, attMap = null, attDaysDone = null, attBusy = false;
 function attNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/\b(sale|sales|mkt|ql|team)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim(); }
 function attMin(t){ const a = String(t).split(':'); return Number(a[0])*60 + Number(a[1]); }
+// 🕛 Tự chia buổi theo GIỜ CHẤM (không theo cách máy xếp cột): trước 12:00 = buổi sáng · 12:00–16:00 = vào chiều · sau 16:00 = ra về
+const ATT_NOON = 12*60, ATT_PM_END = 16*60;
+function attSplit(list){ const P = Array.from(new Set(list.filter(Boolean))).sort((x, y)=>attMin(x) - attMin(y)), mn = P.map(attMin);
+  const amI = mn.findIndex(x=>x < ATT_NOON), pmI = mn.findIndex(x=>x >= ATT_NOON && x < ATT_PM_END);
+  const am = amI >= 0 ? P[amI] : null, pm = pmI >= 0 ? P[pmI] : null;
+  const amOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] < ATT_NOON && i!==amI) return P[i]; return null; })();
+  const pmOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] >= ATT_NOON && i!==pmI) return P[i]; return null; })();
+  return {am, amOut, pm, pmOut}; }
 function attLoadMeta(){ return Promise.all([fbRoot.child('attMap').once('value'), fbRoot.child('attDays').orderByKey().startAt(ATT_FROM).once('value')]).then(([a, b])=>{ attMap = a.val() || {}; attDaysDone = b.val() || {}; }); }
 function attParseFile(input){
   const f = input.files && input.files[0]; if(!f) return;
@@ -12763,7 +12771,7 @@ function attParseFile(input){
     const days = {}, names = {};
     rows.forEach(r=>{ const id = String(r[0]||'').trim(), m = String(r[3]||'').trim().match(/^(\d{2})-(\d{2})-(\d{4})$/); if(!/^\d+$/.test(id) || !m) return;
       const d = `${m[3]}-${m[2]}-${m[1]}`; names[id] = String(r[1]||'').trim();
-      (days[d] = days[d] || {})[id] = {am: tm(r[4]), amOut: tm(r[5]), pm: tm(r[6]), pmOut: tm(r[7])}; });
+      (days[d] = days[d] || {})[id] = attSplit([r[4], r[5], r[6], r[7]].map(tm)); });
     if(!Object.keys(days).length){ showToast('Không đọc được giờ chấm công trong file'); return; }
     attImp = {days, names, file: f.name};
     attLoadMeta().then(()=>{ renderLuckyMgrCard(true); return attSaveLogs(); }).catch(()=>showToast('Chưa tải được dữ liệu chấm công cũ — thử lại'));
