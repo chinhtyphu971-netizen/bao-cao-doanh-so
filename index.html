@@ -12453,11 +12453,31 @@ function luckySubscribe(today){
   if(luckyPoolOf(me)) add(fbRoot.child('luckyBonus/' + me.id), v=>{ luckyBonusMe = v || {}; }); else luckyBonusMe = {};
   if(me.role==='general_manager' || me.role==='data_manager'){
     add(fbRoot.child('luckyPerks/' + today), v=>{ luckyPerksToday = v || {}; });
+    setTimeout(()=>{ try{ luckyPerksRollover(today); }catch(e){ console.warn('rollover', e); } }, 8000);
     add(fbRoot.child('penaltyPasses'), v=>{ penaltyPasses = v || {}; if(!penaltyPassesLoaded){ penaltyPassesLoaded = true; try{ penaltyEnsure(); }catch(e){} } });
   } else if(luckyPoolOf(me)){
     add(fbRoot.child('luckyPerks/' + today + '/' + me.id), v=>{ luckyPerksToday = v ? {[me.id]: v} : {}; });
     add(fbRoot.child('penaltyPasses/' + me.id), v=>{ penaltyPasses = {[me.id]: Number(v)||0}; });
   }
+}
+// 🎁 Quà "ngày mai" (+N data ưu tiên, +1 lượt quay) chưa dùng hết (vd rơi vào Chủ nhật, nghỉ phép) → tự DỒN sang hôm nay,
+// cứ thế dồn tiếp tới ngày người đó đi làm & dùng. Chạy 1 lần/ngày trên máy Quản lý chung / Data. Xét 14 ngày gần nhất.
+function luckyPerksRollover(today){
+  const me = currentUser(); if(!me || !fbRoot || !(me.role==='general_manager' || me.role==='data_manager') || today!==todayStr()) return;
+  const dayMs = 86400000, t0 = new Date(today + 'T00:00:00').getTime(), from = toLocalDateStr(new Date(t0 - 14*dayMs)), yest = toLocalDateStr(new Date(t0 - dayMs));
+  fbRoot.child('luckyPerksRolled/' + today).transaction(cur=>cur ? undefined : nowMs()).then(res=>{ if(!res || !res.committed) return;
+    return Promise.all([fbRoot.child('luckyPerks').orderByKey().startAt(from).endAt(yest).once('value'), fbRoot.child('luckySpin').orderByKey().startAt(from).endAt(yest).once('value')]).then(([pS, sS])=>{
+      const spins = sS.val() || {}, up = {}, inc = firebase.database.ServerValue.increment; let n = 0;
+      Object.entries(pS.val() || {}).forEach(([d, day])=>Object.entries(day || {}).forEach(([uid, p])=>{ if(!p || p.movedTo) return;
+        const dataLeft = Math.max(0, (Number(p.priorityData)||0) - (Number(p.prioUsed)||0));
+        const extraLeft = !!p.extraSpin && !Object.values(spins[d] || {}).some(x=>x && x.uid===uid && x.extra);
+        if(!dataLeft && !extraLeft) return;
+        if(dataLeft) up[`luckyPerks/${today}/${uid}/priorityData`] = inc(dataLeft);
+        if(extraLeft) up[`luckyPerks/${today}/${uid}/extraSpin`] = true;
+        up[`luckyPerks/${today}/${uid}/movedFrom`] = d; up[`luckyPerks/${d}/${uid}/movedTo`] = today; n++; }));
+      if(n) return fbRoot.update(up).then(()=>console.log('🎁 dồn quà chưa dùng sang hôm nay:', n));
+    });
+  }).catch(e=>console.warn('luckyPerksRollover', e));
 }
 function luckyRevenueOf(uid, day){ let s = 0; (state.invoices||[]).forEach(inv=>{ if(!inv || inv.saleId!==uid || !inv.depositLink) return; const at = Number(inv.depositLink.markedAt); if(at && toLocalDateStr(new Date(at))===day) s += Number(inv.totalAmount)||0; }); return s; }
 // 🔁 NHIỀU LƯỢT / NGÀY: cứ mỗi 1 mốc (Sale 10tr đã cọc · MKT 500 số hợp lệ) = 1 lượt, không giới hạn số lượt.
