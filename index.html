@@ -16718,7 +16718,7 @@ function renderMgrLeads(){
         <td data-label="Điểm danh">${checkinCell}</td>
         ${selectCell}
         <td data-label="Xác nhận Quản lý">${confirmCell}</td>
-        <td class="num" data-label="Đã nhận hôm nay">${cnt}/${DAILY_LEAD_CAP}</td>
+        <td class="num" data-label="Đã nhận hôm nay">${cnt}/${DAILY_LEAD_CAP}${(()=>{ const b = state.leads.filter(l=>l.assignedTo===u.id && l.distributedDate===today && l.luckyPrio).length, h = state.leads.filter(l=>l.assignedTo===u.id && l.distributedDate===today && l.handedFrom && !l.luckyPrio).length; return (b ? `<div style="font-size:11.5px; color:#FFC25C; font-weight:700;" title="Data thưởng vòng quay — không tính vào hạn mức ${DAILY_LEAD_CAP}">+${b} thưởng 🎡</div>` : '') + (h ? `<div style="font-size:11.5px; color:var(--ink-soft);" title="Data nhận qua bàn giao — không tính vào hạn mức">+${h} bàn giao</div>` : ''); })()}</td>
         <td data-label="Trạng thái"${isLocked?' style="color:var(--danger); font-weight:600;"':''}>${status}</td>
       </tr>`;
     }).join('') + `</tbody>`;
