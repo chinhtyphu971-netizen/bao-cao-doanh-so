@@ -12749,7 +12749,13 @@ function luckyMonthCounts(){ // số lần trúng từng giải trong tháng (b�
 // Luật: vào đúng giờ (≤ giờ vào + phút cho trễ) +1 · muộn −2 · quên chấm buổi đó = như muộn (−2) · nghỉ cả ngày (không chấm lần nào) = bỏ qua
 // 5 buổi đúng giờ liên tiếp → +1 lượt VIP (muộn / quên chấm → đếm lại) · âm tối đa = maxNeg · mỗi người mỗi ngày chỉ tính 1 lần
 const ATT_FROM = '2026-12-01', ATT_ROLES = ['staff','team_manager','mkt','mkt_manager','general_manager']; // Quản lý chung chỉ tính khi đã ghép với máy chấm công (vd chị Thảo Lớn)
-let attImp = null, attMap = null, attDaysDone = null, attBusy = false;
+let attImp = null, attMap = null, attDaysDone = null, attBusy = false, attDuty = null;
+// 🧹 TRỰC NHẬT: mỗi tuần (thứ 2 → CN) Quản lý chọn 1 team · người trong team vào sáng sớm ≥ 15 phút (≤ 07:15) → +1 lượt chuyên cần ngày đó
+const ATT_DUTY_EARLY = 15;
+function attWeekKey(d){ const dt = new Date(d + 'T00:00:00'), wd = (dt.getDay() + 6) % 7; dt.setDate(dt.getDate() - wd); return toLocalDateStr(dt); }
+function attTeamKey(u){ return u ? (u.branchId ? 'b:' + u.branchId : (u.mktBranchId ? 'm:' + u.mktBranchId : '')) : ''; }
+function attTeamName(k){ if(!k) return ''; const id = k.slice(2); return k[0]==='b' ? branchName(id) : mktBranchName(id); }
+function attDutySet(week, val){ const me = currentUser(); if(!me || me.role!=='general_manager') return; fbRoot.child('attDuty/' + week).set(val || null).then(()=>{ (attDuty = attDuty || {})[week] = val || null; showToast(val ? `🧹 Tuần từ ${fmtDate(week)}: ${attTeamName(val)} trực nhật` : 'Đã bỏ team trực nhật'); renderLuckyMgrCard(true); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng')); }
 function attNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/\b(sale|sales|mkt|ql|team)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim(); }
 function attMin(t){ const a = String(t).split(':'); return Number(a[0])*60 + Number(a[1]); }
 // 🕛 Tự chia buổi theo GIỜ CHẤM (không theo cách máy xếp cột): trước 12:00 = buổi sáng · 12:00–16:00 = vào chiều · sau 16:00 = ra về
@@ -12760,7 +12766,7 @@ function attSplit(list){ const P = Array.from(new Set(list.filter(Boolean))).sor
   const amOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] < ATT_NOON && i!==amI) return P[i]; return null; })();
   const pmOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] >= ATT_NOON && i!==pmI) return P[i]; return null; })();
   return {am, amOut, pm, pmOut}; }
-function attLoadMeta(){ return Promise.all([fbRoot.child('attMap').once('value'), fbRoot.child('attDays').orderByKey().startAt(ATT_FROM).once('value')]).then(([a, b])=>{ attMap = a.val() || {}; attDaysDone = b.val() || {}; }); }
+function attLoadMeta(){ return Promise.all([fbRoot.child('attMap').once('value'), fbRoot.child('attDays').orderByKey().startAt(ATT_FROM).once('value'), fbRoot.child('attDuty').once('value')]).then(([a, b, c])=>{ attMap = a.val() || {}; attDaysDone = b.val() || {}; attDuty = c.val() || {}; }); }
 function attParseFile(input){
   const f = input.files && input.files[0]; if(!f) return;
   if(typeof XLSX==='undefined'){ showToast('Chưa tải được thư viện Excel — kiểm tra mạng'); return; }
@@ -12799,17 +12805,26 @@ function attCalc(){ // trả về từng BUỔI chưa tính: sáng tính ngay kh
       const st = ses=>{ const t = v[ses]; return !t ? 'miss' : (attMin(t) <= lim[ses] ? 'ok' : 'late'); };
       let amS = prev.amS || null, amNew = false;
       if(!amS){ if(v.am) amS = st('am'); else if(full) amS = off ? 'off' : 'miss'; amNew = !!amS; }
-      if(amS) rows.push({d, ses: 'am', mid, u, v, s: amS, done: !amNew});
+      const duty = !!(v.am && attDuty && attDuty[attWeekKey(d)] && attDuty[attWeekKey(d)]===attTeamKey(u) && attMin(v.am) <= attMin(c.inTime || '07:30') - ATT_DUTY_EARLY); // 🧹 trực nhật: vào ≤ 07:15
+      if(amS) rows.push({d, ses: 'am', mid, u, v, s: amS, duty, done: !amNew});
       if(!amS) return; // buổi sáng chưa rõ → buổi chiều cũng chờ
       if(prev.pmS) rows.push({d, ses: 'pm', mid, u, v, s: prev.pmS, done: true});
       else if(full) rows.push({d, ses: 'pm', mid, u, v, s: off ? 'off' : st('pm'), done: false}); });
   });
   return rows;
 }
+function attDutyHtml(){
+  if(attDuty===null){ fbRoot.child('attDuty').once('value').then(s=>{ attDuty = s.val() || {}; renderLuckyMgrCard(true); }).catch(()=>{}); return ''; }
+  const teams = (state.branches||[]).map(b=>['b:' + b.id, b.name]).concat((state.mktBranches||[]).map(b=>['m:' + b.id, b.name + ' (MKT)']));
+  const wk = attWeekKey(todayStr()), nx = (()=>{ const d = new Date(wk + 'T00:00:00'); d.setDate(d.getDate() + 7); return toLocalDateStr(d); })();
+  const sel = w=>`<select onchange="attDutySet('${w}', this.value)"><option value="">— chưa chọn —</option>${teams.map(([k, n])=>`<option value="${k}" ${attDuty[w]===k ? 'selected' : ''}>${escHtml(n)}</option>`).join('')}</select>`;
+  return `<div style="display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:0 0 10px; padding:8px 10px; border:1px dashed var(--line); border-radius:10px;"><b>🧹 Team trực nhật</b><span>Tuần này (từ ${fmtDate(wk)}): ${sel(wk)}</span><span>Tuần sau (từ ${fmtDate(nx)}): ${sel(nx)}</span><span class="lk-sub">Người trong team vào sáng ≤ ${(()=>{ const m = attMin(luckyConf('att').inTime || '07:30') - ATT_DUTY_EARLY; return String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0'); })()} được +1 lượt chuyên cần ngày đó</span></div>`;
+}
 function attImportHtml(){
   const me = currentUser(); if(!me || me.role!=='general_manager') return '';
   const head = `<div class="lk-box" style="margin-top:14px;"><h3>📥 Nhập file chấm công</h3>
     <div class="lk-sub" style="margin:-4px 0 10px;">Tải "Tất cả báo cáo" (.xls) từ máy chấm công rồi chọn file. Tính từ ${fmtDate(ATT_FROM)} · tải lúc <b>8h</b> → cộng/trừ buổi sáng cho người đã chấm · tải sau <b>14h</b> → buổi chiều + người quên chấm buổi sáng · mỗi buổi chỉ tính 1 lần · nghỉ cả ngày thì bỏ qua · quên chấm tính như muộn.</div>
+    ${attDutyHtml()}
     <input type="file" accept=".xls,.xlsx" onchange="attParseFile(this)">`;
   if(!attImp || !attMap) return head + '</div>';
   const ids = Object.keys(attImp.names).sort((a,b)=>Number(a)-Number(b)), unm = ids.filter(id=>!attMap[id]);
@@ -12821,12 +12836,12 @@ function attImportHtml(){
   const rows = attCalc(), by = {};
   rows.forEach(r=>{ const b = by[r.u.id] = by[r.u.id] || {u: r.u, mid: r.mid, ok: 0, late: 0, miss: 0, off: 0, days: 0, done: 0, todo: 0, delta: 0, dd: {}};
     if(r.done){ b.done++; return; } b.todo++; if(r.s==='off'){ if(r.ses==='am') b.off++; return; } if(!b.dd[r.d]){ b.dd[r.d] = 1; b.days++; }
-    b[r.s]++; b.delta += r.s==='ok' ? 1 : -2; });
+    b[r.s]++; b.delta += r.s==='ok' ? 1 : -2; if(r.duty){ b.duty = (b.duty||0) + 1; b.delta += 1; } });
   const list = Object.values(by).sort((a,b)=>a.u.name.localeCompare(b.u.name,'vi')), todo = list.filter(b=>b.todo);
   const ds = Array.from(new Set(rows.map(r=>r.d))).sort();
   return head + `<div style="margin-top:12px;">File <b>${escHtml(attImp.file)}</b> · ${ds.length ? `ngày ${fmtDate(ds[0])} → ${fmtDate(ds[ds.length-1])}` : `chưa có buổi nào từ ${fmtDate(ATT_FROM)}`} · <span class="history-link" onclick="attMap = Object.fromEntries(Object.entries(attMap).filter(([k,v])=>!attImp.names[k])); renderLuckyMgrCard(true)">sửa ghép người</span></div>
     ${list.length ? `<div class="table-wrap" style="max-height:440px; overflow:auto; margin-top:8px;"><table class="lk-ptable"><thead><tr><th>Người</th><th class="num">Ngày</th><th class="num">Đúng giờ</th><th class="num">Muộn</th><th class="num">Quên chấm</th><th class="num">Lượt ±</th><th></th></tr></thead><tbody>
-    ${list.map(b=>`<tr><td>${escHtml(b.u.name)} <span class="lk-sub">· máy: ${escHtml(attImp.names[b.mid]||'')}</span></td><td class="num">${b.days}${b.off ? ` <span class="lk-sub">(+${b.off} nghỉ)</span>` : ''}</td><td class="num" style="color:#4BE08A;">${b.ok}</td><td class="num" style="color:#FF7A7A;">${b.late}</td><td class="num" style="color:#FF7A7A;">${b.miss}</td><td class="num"><b style="color:${b.delta >= 0 ? '#4BE08A' : '#FF7A7A'};">${b.delta > 0 ? '+' : ''}${b.delta}</b></td><td class="lk-sub">${b.todo ? '' : '✓ đã nhập'}${b.done && b.todo ? `${b.done} buổi đã nhập trước` : ''}</td></tr>`).join('')}
+    ${list.map(b=>`<tr><td>${escHtml(b.u.name)} <span class="lk-sub">· máy: ${escHtml(attImp.names[b.mid]||'')}</span></td><td class="num">${b.days}${b.off ? ` <span class="lk-sub">(+${b.off} nghỉ)</span>` : ''}</td><td class="num" style="color:#4BE08A;">${b.ok}${b.duty ? ` <span title="Trực nhật — vào trước ${ATT_DUTY_EARLY} phút">🧹+${b.duty}</span>` : ''}</td><td class="num" style="color:#FF7A7A;">${b.late}</td><td class="num" style="color:#FF7A7A;">${b.miss}</td><td class="num"><b style="color:${b.delta >= 0 ? '#4BE08A' : '#FF7A7A'};">${b.delta > 0 ? '+' : ''}${b.delta}</b></td><td class="lk-sub">${b.todo ? '' : '✓ đã nhập'}${b.done && b.todo ? `${b.done} buổi đã nhập trước` : ''}</td></tr>`).join('')}
     </tbody></table></div>
     <button class="btn-primary btn-small" style="margin-top:10px;" ${todo.length && !attBusy ? '' : 'disabled style="opacity:.5; margin-top:10px;"'} onclick="attApply()">✅ Cộng / trừ lượt cho ${todo.length} người</button>
     <div class="lk-sub" style="margin-top:6px;">Âm tối đa ${Number(luckyConf('att').maxNeg)||0} lượt · 5 buổi đúng giờ liên tiếp → +1 lượt đặc biệt vòng VIP Sale / MKT · vòng Chuyên cần ${luckyConf('att').enabled ? 'đang BẬT' : '<b style="color:#FF7A7A;">đang TẮT — nhớ bật để mọi người quay được</b>'}</div>` : '<div class="lk-sub" style="margin-top:8px;">Không có Sale/MKT nào trong file để tính.</div>'}</div>`;
@@ -12848,11 +12863,11 @@ async function attApply(){
       const L = list.sort((a,b)=>a.d.localeCompare(b.d) || (a.ses==='am' ? -1 : 1)); if(!L.length) continue;
       const uu = state.users.find(x=>x.id===uid) || {}, toSale = uu.role!=='general_manager'; let gained = 0; // 5 buổi liên tiếp → +1 lượt đặc biệt ở vòng VIP Sale / MKT (Quản lý chung: lượt VIP chuyên cần)
       const res = await fbRoot.child('attBal/' + uid).transaction(cur=>{ cur = Object.assign({}, cur || {}); let left = Number(cur.left)||0, streak = Number(cur.streak)||0, vip = Number(cur.vip)||0; gained = 0;
-        L.forEach(r=>{ if(r.s==='off') return; if(r.s==='ok'){ left += 1; streak += 1; if(streak >= 5){ gained += 1; streak = 0; } } else { left = Math.max(-maxNeg, left - 2); streak = 0; } });
+        L.forEach(r=>{ if(r.s==='off') return; if(r.duty) left += 1; if(r.s==='ok'){ left += 1; streak += 1; if(streak >= 5){ gained += 1; streak = 0; } } else { left = Math.max(-maxNeg, left - 2); streak = 0; } });
         cur.left = left; cur.streak = streak; cur.vip = toSale ? vip : vip + gained; return cur; });
       if(!res.committed) continue;
       if(gained && toSale) await fbRoot.child(`luckyBonus/${uid}/left`).set(firebase.database.ServerValue.increment(gained));
-      const up = {}; L.forEach(r=>{ const k = `attDays/${r.d}/${uid}/`; up[k + r.ses] = r.v[r.ses] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = r.s==='ok' ? 1 : r.s==='off' ? 0 : -2; up[k + 'mid'] = r.mid; up[k + 'at'] = now; up[k + 'by'] = me.name || ''; });
+      const up = {}; L.forEach(r=>{ const k = `attDays/${r.d}/${uid}/`; up[k + r.ses] = r.v[r.ses] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = r.s==='ok' ? 1 : r.s==='off' ? 0 : -2; if(r.duty) up[k + 'dutyD'] = 1; up[k + 'mid'] = r.mid; up[k + 'at'] = now; up[k + 'by'] = me.name || ''; });
       await fbRoot.update(up); n++;
     }
     showToast(`✅ Đã cộng / trừ lượt chuyên cần cho ${n} người`);
