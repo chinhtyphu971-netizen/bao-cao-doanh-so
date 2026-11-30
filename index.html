@@ -12745,7 +12745,7 @@ function luckyMonthCounts(){ // số lần trúng từng giải trong tháng (b�
 // ⏰ NHẬP FILE CHẤM CÔNG (làm tạm khi máy chưa tự gửi): Quản lý chung tải "Tất cả báo cáo" (.xls) từ máy chấm công → app tính lượt Chuyên cần
 // Luật: vào đúng giờ (≤ giờ vào + phút cho trễ) +1 · muộn −2 · quên chấm buổi đó = như muộn (−2) · nghỉ cả ngày (không chấm lần nào) = bỏ qua
 // 5 buổi đúng giờ liên tiếp → +1 lượt VIP (muộn / quên chấm → đếm lại) · âm tối đa = maxNeg · mỗi người mỗi ngày chỉ tính 1 lần
-const ATT_FROM = '2026-12-01', ATT_ROLES = ['staff','team_manager','mkt','mkt_manager'];
+const ATT_FROM = '2026-12-01', ATT_ROLES = ['staff','team_manager','mkt','mkt_manager','general_manager']; // Quản lý chung chỉ tính khi đã ghép với máy chấm công (vd chị Thảo Lớn)
 let attImp = null, attMap = null, attDaysDone = null, attBusy = false;
 function attNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/\b(sale|sales|mkt|ql|team)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim(); }
 function attMin(t){ const a = String(t).split(':'); return Number(a[0])*60 + Number(a[1]); }
@@ -12862,7 +12862,36 @@ function attSaveLogs(){ if(!attImp || !attMap) return Promise.resolve(0); const 
   if(!Object.keys(up).length) return Promise.resolve(0);
   up['attLogMeta'] = {at: nowMs(), by: (currentUser()||{}).name || '', file: attImp.file || ''};
   return fbRoot.update(up).then(()=>{ showToast(`📒 Đã lưu bảng công cho ${who.size} người — mọi người tự xem ở "⏰ Chấm công của tôi"`); return who.size; }).catch(e=>{ console.warn('attSaveLogs', e); return 0; }); }
-let attMineMonth = null, attMineUid = null;
+let attMineMonth = null, attMineUid = null, attAllRows = null;
+// 📊 Quản lý chung: bảng công cả công ty theo tháng (ngày công, đúng giờ, muộn, quên chấm) + xuất Excel
+function attDayStat(r, ds, lim){ // trả về {a:'ok'|'late'|'miss'|'wait', c:..., lateA, lateC}
+  const pend = ds===todayStr() && new Date().getHours() < 14, one = (t, k)=>{ if(!t) return (k==='c' && pend) ? ['wait', 0] : ['miss', 0]; const o = attMin(t) - lim[k]; return o > 0 ? ['late', o] : ['ok', 0]; };
+  const [a, la] = one(r.a, 'a'), [c, lc] = one(r.c, 'c'); return {a, c, late: la + lc}; }
+function attAllRender(mon){
+  const me = currentUser(); if(!me || me.role!=='general_manager') return;
+  let m = document.getElementById('attMineModal'); if(!m) return; m.classList.add('show');
+  const shell = body=>`<div class="modal" style="max-width:980px; width:100%; max-height:92vh; overflow-y:auto;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><h2 style="margin:0;">📊 Bảng công tháng ${mon.slice(5)}/${mon.slice(0,4)}</h2>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn-ghost btn-small" onclick="attAllShift('${mon}', -1)">‹ Tháng trước</button><button class="btn-ghost btn-small" onclick="attAllShift('${mon}', 1)" ${mon >= todayStr().slice(0,7) ? 'disabled style="opacity:.4"' : ''}>Tháng sau ›</button><button class="btn-ghost btn-small" onclick="attAllExport('${mon}')">⬇️ Xuất Excel</button><button class="btn-ghost btn-small" onclick="openAttMine(null, '${mon}')">← Xem từng người</button><button class="btn-ghost btn-small" onclick="document.getElementById('attMineModal').classList.remove('show')">Đóng</button></div></div>${body}</div>`;
+  m.innerHTML = shell('<div class="lk-sub" style="padding:20px; text-align:center;">Đang tải…</div>');
+  fbRoot.child('attLog').once('value').then(sn=>{
+    const all = sn.val() || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {a: attMin(c.inTime || '07:30') + g, c: attMin(c.inNoon || '13:00') + g};
+    const users = state.users.filter(u=>ATT_ROLES.includes(u.role) && !u.loginBlocked && all[u.id]);
+    attAllRows = users.map(u=>{ const rec = (all[u.id] || {})[mon] || {}; const st = {name: u.name, team: u.branchId ? branchName(u.branchId) : (u.mktBranchId ? mktBranchName(u.mktBranchId) : ''), work: 0, ok: 0, late: 0, lateMin: 0, miss: 0, full: 0};
+      Object.entries(rec).forEach(([dd, r])=>{ if(!r) return; const x = attDayStat(r, `${mon}-${dd}`, lim); st.work++; let good = 0;
+        [x.a, x.c].forEach(k=>{ if(k==='ok'){ st.ok++; good++; } else if(k==='late') st.late++; else if(k==='miss') st.miss++; }); st.lateMin += x.late; if(good===2) st.full++; });
+      return st; }).filter(r=>r.work).sort((a,b)=>a.team.localeCompare(b.team,'vi') || a.name.localeCompare(b.name,'vi'));
+    if(!attAllRows.length){ m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa có dữ liệu chấm công tháng này.</div>'); return; }
+    const red = v=>v ? `<b style="color:#FF7A7A;">${v}</b>` : '<span class="lk-sub">0</span>';
+    m.innerHTML = shell(`<div class="lk-sub" style="margin:8px 0;">Giờ vào: sáng ≤ ${escHtml(c.inTime || '07:30')} · chiều (chấm từ 12:00) ≤ ${escHtml(c.inNoon || '13:00')}${g ? ` · cho trễ ${g} phút` : ''} · ${attAllRows.length} người · bấm tên để xem chi tiết từng ngày</div>
+      <div class="table-wrap"><table class="lk-ptable"><thead><tr><th>#</th><th>Người</th><th>Team</th><th class="num">Ngày công</th><th class="num">Ngày đủ 2 buổi đúng giờ</th><th class="num">Buổi đúng giờ</th><th class="num">Buổi muộn</th><th class="num">Phút muộn</th><th class="num">Buổi quên chấm</th></tr></thead><tbody>
+      ${attAllRows.map((r, i)=>`<tr><td>${i+1}</td><td><span class="history-link" onclick="openAttMine('${users.find(u=>u.name===r.name).id}', '${mon}')">${escHtml(r.name)}</span></td><td class="lk-sub">${escHtml(r.team)}</td><td class="num"><b>${r.work}</b></td><td class="num">${r.full}</td><td class="num" style="color:#4BE08A;">${r.ok}</td><td class="num">${red(r.late)}</td><td class="num">${red(r.lateMin)}</td><td class="num">${red(r.miss)}</td></tr>`).join('')}
+      </tbody></table></div>`);
+  }).catch(e=>{ console.error(e); m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa tải được dữ liệu — kiểm tra mạng.</div>'); });
+}
+function attAllShift(mon, k){ const [y, mo] = mon.split('-').map(Number), dt = new Date(y, mo - 1 + k, 1); attAllRender(`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`); }
+function attAllExport(mon){ if(!attAllRows || !attAllRows.length){ showToast('Chưa có dữ liệu để xuất'); return; }
+  exportRowsToExcel(attAllRows.map((r, i)=>Object.assign({stt: i+1}, r)), [{key:'stt', header:'STT'}, {key:'name', header:'Họ tên'}, {key:'team', header:'Team'}, {key:'work', header:'Ngày công'}, {key:'full', header:'Ngày đủ 2 buổi đúng giờ'}, {key:'ok', header:'Buổi đúng giờ'}, {key:'late', header:'Buổi muộn'}, {key:'lateMin', header:'Phút muộn'}, {key:'miss', header:'Buổi quên chấm'}], `bang-cong-${mon}.xlsx`); }
 function openAttMine(uid, month){ const me = currentUser(); if(!me) return; attMineUid = uid || attMineUid || me.id; if(me.role!=='general_manager') attMineUid = me.id; attMineMonth = month || attMineMonth || todayStr().slice(0,7); attMineRender(); }
 function attMineShift(k){ const [y, m] = attMineMonth.split('-').map(Number), dt = new Date(y, m - 1 + k, 1); attMineMonth = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`; attMineRender(); }
 function attMineRender(){
@@ -12871,6 +12900,7 @@ function attMineRender(){
   const u = state.users.find(x=>x.id===attMineUid) || me, isGM = me.role==='general_manager', mon = attMineMonth;
   const shell = body=>`<div class="modal" style="max-width:760px; width:100%; max-height:92vh; overflow-y:auto;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><h2 style="margin:0;">⏰ Chấm công ${isGM && u.id!==me.id ? 'của ' + escHtml(u.name) : 'của tôi'}</h2><button class="btn-ghost btn-small" onclick="document.getElementById('attMineModal').classList.remove('show')">Đóng</button></div>
+    ${isGM ? `<button class="btn-primary btn-small" style="margin-top:10px;" onclick="attAllRender('${mon}')">📊 Bảng công cả công ty (tháng ${mon.slice(5)}/${mon.slice(0,4)})</button>` : ''}
     ${isGM ? `<select style="margin-top:10px; width:100%;" onchange="openAttMine(this.value)">${state.users.filter(x=>ATT_ROLES.includes(x.role) && !x.loginBlocked).sort((a,b)=>a.name.localeCompare(b.name,'vi')).map(x=>`<option value="${x.id}" ${x.id===u.id ? 'selected' : ''}>${escHtml(x.name)}</option>`).join('')}</select>` : ''}
     <div style="display:flex; align-items:center; justify-content:center; gap:14px; margin:12px 0;"><button class="btn-ghost btn-small" onclick="attMineShift(-1)">‹ Tháng trước</button><b>Tháng ${mon.slice(5)}/${mon.slice(0,4)}</b><button class="btn-ghost btn-small" onclick="attMineShift(1)" ${mon >= todayStr().slice(0,7) ? 'disabled style="opacity:.4"' : ''}>Tháng sau ›</button></div>${body}</div>`;
   m.innerHTML = shell('<div class="lk-sub" style="padding:20px; text-align:center;">Đang tải…</div>'); m.classList.add('show');
