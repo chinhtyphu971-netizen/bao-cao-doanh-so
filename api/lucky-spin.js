@@ -196,7 +196,7 @@ async function attSpin(D, uid, u, pool, res) {
   if (!prizes.length) return res.status(500).json({error: 'Chưa cài giải thưởng.'});
   const f = pool === 'attvip' ? 'vip' : 'left', bRef = D.ref('attBal/' + uid);
   let held = await txTake(bRef, cur => Number(cur[f]) > 0 ? Object.assign({}, cur, {[f]: Number(cur[f]) - 1}) : undefined), viaSelf = false;
-  if (!held.committed && pool === 'att' && SELF_ROLES.includes(u.role)) { // hết lượt chấm công → dùng lượt từ Data tự tìm
+  if (!held.committed && pool === 'att' && SELF_ROLES.includes(u.role) && Number((held.snapshot && held.snapshot.val() || {}).left || 0) >= 0) { // hết lượt chấm công → dùng lượt từ Data tự tìm (đang ÂM lượt vì đi muộn thì không)
     const earned = await selfEarned(D, uid);
     held = await bRef.transaction(cur => { cur = cur || {}; const sp = Number(cur.selfSpun) || 0; return sp < earned ? Object.assign({}, cur, {selfSpun: sp + 1}) : undefined; });
     viaSelf = held.committed;
