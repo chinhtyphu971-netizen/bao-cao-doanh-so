@@ -149,6 +149,7 @@ module.exports = async (req, res) => {
     }
     // Quyền lợi app tự áp dụng
     const inc = admin.database.ServerValue.increment, up = {};
+    up[`luckyMine/${uid}/${day}/${key}`] = true; // 🎁 chỉ mục "Quà của tôi" — mỗi người xem lịch sử quay của mình mà không phải tải cả luckySpin
     if (prize.kind === 'data' && prize.n) up[`luckyPerks/${tomorrow}/${uid}/priorityData`] = inc(prize.n);
     if (prize.kind === 'extra') up[`luckyPerks/${tomorrow}/${uid}/extraSpin`] = true;
     if (prize.kind === 'pass') up[`penaltyPasses/${uid}`] = inc(1);
@@ -212,6 +213,7 @@ async function attSpin(D, uid, u, pool, res) {
   try { await ref.set({uid, k: key, name: u.name || '', branchId: u.branchId || u.mktBranchId || null, pool, revenue: null, prize, at: now}); }
   catch (e) { try { if (viaSelf) await bRef.child('selfSpun').transaction(v => Math.max(0, (Number(v) || 0) - 1)); else await bRef.child(f).transaction(v => (Number(v) || 0) + 1); } catch (e2) {} throw e; }
   const inc = admin.database.ServerValue.increment, up = {};
+  up[`luckyMine/${uid}/${day}/${key}`] = true;
   if (prize.kind === 'attspin') up[`attBal/${uid}/left`] = inc(Number(prize.n) || 1);
   if (prize.kind === 'early') { const pk = D.ref('earlyPasses/' + uid).push().key; up[`earlyPasses/${uid}/${pk}`] = {min: Number(prize.n) || 30, at: now, exp: now + 10 * 86400000, from: key}; }
   if (Object.keys(up).length) await D.ref().update(up);
@@ -256,6 +258,7 @@ async function packSpin(D, uid, u, res) {
   const ref = D.ref('luckySpin/' + day).push(), key = ref.key;
   await ref.set({uid, k: key, name: u.name || '', pool: 'pack', bonus: bonusUsed || null, thr, revenue: qty, prize, at: now});
   const inc = admin.database.ServerValue.increment, up = {};
+  up[`luckyMine/${uid}/${day}/${key}`] = true;
   if (prize.kind === 'packspin') up[`packCount/${uid}/extra`] = inc(Number(prize.n) || 1);
   if (Object.keys(up).length) await D.ref().update(up);
   if (!bonusUsed) await bRef.transaction(cur => { cur = cur || {}; const n = (Number(cur.n) || 0) + 1; return Object.assign({}, cur, {n, left: (Number(cur.left) || 0) + (n % 5 === 0 ? 1 : 0)}); });
