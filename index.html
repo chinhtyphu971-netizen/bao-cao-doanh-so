@@ -2276,6 +2276,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <div id="navExpense" style="display:none;">
         <div class="nav-item" data-page="expenses" onclick="goPage('expenses')"><span class="label">💰 Chi phí văn phòng</span></div>
       </div>
+      <div id="navAttMine" style="display:none;">
+        <div class="nav-item" onclick="openAttMine()"><span class="label">⏰ Chấm công của tôi</span></div>
+      </div>
       <div id="navGoals" style="display:none;">
         <div class="nav-item" data-page="goals" onclick="goPage('goals')"><span class="label">🎯 Mục tiêu</span></div>
       </div>
@@ -12763,7 +12766,7 @@ function attParseFile(input){
       (days[d] = days[d] || {})[id] = {am: tm(r[4]), amOut: tm(r[5]), pm: tm(r[6]), pmOut: tm(r[7])}; });
     if(!Object.keys(days).length){ showToast('Không đọc được giờ chấm công trong file'); return; }
     attImp = {days, names, file: f.name};
-    attLoadMeta().then(()=>renderLuckyMgrCard(true)).catch(()=>showToast('Chưa tải được dữ liệu chấm công cũ — thử lại'));
+    attLoadMeta().then(()=>{ renderLuckyMgrCard(true); return attSaveLogs(); }).catch(()=>showToast('Chưa tải được dữ liệu chấm công cũ — thử lại'));
   }catch(err){ console.error(err); showToast('Không đọc được file chấm công'); } };
   rd.readAsArrayBuffer(f);
 }
@@ -12820,7 +12823,7 @@ function attImportHtml(){
 function attSaveMap(){ const up = {}; let miss = 0;
   document.querySelectorAll('.attMapSel').forEach(sel=>{ if(sel.value) up['attMap/' + sel.dataset.mid] = sel.value; else miss++; });
   if(miss){ showToast(`Còn ${miss} người chưa chọn — chọn tài khoản hoặc "Không phải Sale/MKT"`); return; }
-  fbRoot.update(up).then(()=>{ Object.entries(up).forEach(([k, v])=>{ attMap[k.slice(7)] = v; }); showToast('✅ Đã lưu ghép người'); renderLuckyMgrCard(true); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
+  fbRoot.update(up).then(()=>{ Object.entries(up).forEach(([k, v])=>{ attMap[k.slice(7)] = v; }); showToast('✅ Đã lưu ghép người'); renderLuckyMgrCard(true); attSaveLogs(); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
 }
 async function attApply(){
   const me = currentUser(); if(!me || me.role!=='general_manager' || attBusy) return;
@@ -12843,6 +12846,45 @@ async function attApply(){
     await attLoadMeta();
   }catch(e){ console.error(e); showToast('Có lỗi khi ghi — kiểm tra mạng rồi bấm lại (buổi đã tính sẽ không bị tính lại)'); }
   attBusy = false; renderLuckyMgrCard(true);
+}
+// 📒 Bảng công từng người: attLog/{uid}/{YYYY-MM}/{DD} = {a: vào sáng, b: ra trưa, c: vào chiều, d: ra chiều} — ghi mỗi lần Quản lý chọn file (cả tháng cũ)
+function attSaveLogs(){ if(!attImp || !attMap) return Promise.resolve(0); const up = {}, who = new Set();
+  Object.entries(attImp.days).forEach(([d, day])=>Object.entries(day).forEach(([mid, v])=>{ const uid = attMap[mid]; if(!uid || uid==='-') return; who.add(uid);
+    up[`attLog/${uid}/${d.slice(0,7)}/${d.slice(8)}`] = (v.am || v.amOut || v.pm || v.pmOut) ? {a: v.am || null, b: v.amOut || null, c: v.pm || null, d: v.pmOut || null} : null; }));
+  if(!Object.keys(up).length) return Promise.resolve(0);
+  up['attLogMeta'] = {at: nowMs(), by: (currentUser()||{}).name || '', file: attImp.file || ''};
+  return fbRoot.update(up).then(()=>{ showToast(`📒 Đã lưu bảng công cho ${who.size} người — mọi người tự xem ở "⏰ Chấm công của tôi"`); return who.size; }).catch(e=>{ console.warn('attSaveLogs', e); return 0; }); }
+let attMineMonth = null, attMineUid = null;
+function openAttMine(uid, month){ const me = currentUser(); if(!me) return; attMineUid = uid || attMineUid || me.id; if(me.role!=='general_manager') attMineUid = me.id; attMineMonth = month || attMineMonth || todayStr().slice(0,7); attMineRender(); }
+function attMineShift(k){ const [y, m] = attMineMonth.split('-').map(Number), dt = new Date(y, m - 1 + k, 1); attMineMonth = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`; attMineRender(); }
+function attMineRender(){
+  const me = currentUser(); if(!me) return;
+  let m = document.getElementById('attMineModal'); if(!m){ m = document.createElement('div'); m.id = 'attMineModal'; m.className = 'modal-backdrop'; m.addEventListener('click', e=>{ if(e.target===m) m.classList.remove('show'); }); document.body.appendChild(m); }
+  const u = state.users.find(x=>x.id===attMineUid) || me, isGM = me.role==='general_manager', mon = attMineMonth;
+  const shell = body=>`<div class="modal" style="max-width:760px; width:100%; max-height:92vh; overflow-y:auto;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><h2 style="margin:0;">⏰ Chấm công ${isGM && u.id!==me.id ? 'của ' + escHtml(u.name) : 'của tôi'}</h2><button class="btn-ghost btn-small" onclick="document.getElementById('attMineModal').classList.remove('show')">Đóng</button></div>
+    ${isGM ? `<select style="margin-top:10px; width:100%;" onchange="openAttMine(this.value)">${state.users.filter(x=>ATT_ROLES.includes(x.role) && !x.loginBlocked).sort((a,b)=>a.name.localeCompare(b.name,'vi')).map(x=>`<option value="${x.id}" ${x.id===u.id ? 'selected' : ''}>${escHtml(x.name)}</option>`).join('')}</select>` : ''}
+    <div style="display:flex; align-items:center; justify-content:center; gap:14px; margin:12px 0;"><button class="btn-ghost btn-small" onclick="attMineShift(-1)">‹ Tháng trước</button><b>Tháng ${mon.slice(5)}/${mon.slice(0,4)}</b><button class="btn-ghost btn-small" onclick="attMineShift(1)" ${mon >= todayStr().slice(0,7) ? 'disabled style="opacity:.4"' : ''}>Tháng sau ›</button></div>${body}</div>`;
+  m.innerHTML = shell('<div class="lk-sub" style="padding:20px; text-align:center;">Đang tải…</div>'); m.classList.add('show');
+  Promise.all([fbRoot.child(`attLog/${u.id}/${mon}`).once('value'), fbRoot.child('attLogMeta').once('value')]).then(([sn, ms])=>{
+    if(attMineMonth!==mon || attMineUid!==u.id) return;
+    const rec = sn.val() || {}, meta = ms.val() || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {a: attMin(c.inTime || '07:30') + g, c: attMin(c.inNoon || '13:00') + g};
+    const [y, mo] = mon.split('-').map(Number), last = new Date(y, mo, 0).getDate(), today = todayStr(), WD = ['CN','T2','T3','T4','T5','T6','T7'];
+    let work = 0, onT = 0, late = 0, lateMin = 0, miss = 0; const rows = [];
+    for(let dd = 1; dd <= last; dd++){ const ds = `${mon}-${String(dd).padStart(2,'0')}`; if(ds > today) break;
+      const r = rec[String(dd).padStart(2,'0')], wd = WD[new Date(y, mo-1, dd).getDay()];
+      if(!r){ rows.push(`<tr style="opacity:.55;"><td>${dd}/${mo} <span class="lk-sub">${wd}</span></td><td colspan="4" class="lk-sub">Nghỉ / không chấm</td><td></td></tr>`); continue; }
+      work++; const notes = [];
+      const cell = (t, k)=>{ if(k!=='a' && k!=='c') return t ? escHtml(t) : '<span class="lk-sub">—</span>';
+        if(!t){ miss++; notes.push(`<span style="color:#FF7A7A;">quên chấm ${k==='a' ? 'sáng' : 'chiều'}</span>`); return '<span style="color:#FF7A7A;">—</span>'; }
+        const over = attMin(t) - lim[k]; if(over > 0){ late++; lateMin += over; notes.push(`<span style="color:#FF7A7A;">muộn ${over}p ${k==='a' ? 'sáng' : 'chiều'}</span>`); return `<b style="color:#FF7A7A;">${escHtml(t)}</b>`; }
+        onT++; return `<span style="color:#4BE08A;">${escHtml(t)}</span>`; };
+      rows.push(`<tr><td>${dd}/${mo} <span class="lk-sub">${wd}</span></td><td class="num">${cell(r.a,'a')}</td><td class="num">${cell(r.b,'b')}</td><td class="num">${cell(r.c,'c')}</td><td class="num">${cell(r.d,'d')}</td><td style="font-size:12px;">${notes.join(' · ') || '<span style="color:#4BE08A;">✓ đúng giờ</span>'}</td></tr>`); }
+    const box = (v, l, col)=>`<div style="flex:1 1 120px; border:1px solid var(--line); border-radius:12px; padding:10px 12px;"><div style="font-size:22px; font-weight:800; ${col ? 'color:' + col : ''}">${v}</div><div class="lk-sub">${l}</div></div>`;
+    m.innerHTML = shell(`<div style="display:flex; gap:10px; flex-wrap:wrap;">${box(work, 'ngày có chấm công')}${box(onT, 'buổi đúng giờ', '#4BE08A')}${box(late, `buổi muộn (${lateMin} phút)`, late ? '#FF7A7A' : '')}${box(miss, 'buổi quên chấm', miss ? '#FF7A7A' : '')}</div>
+      <div class="lk-sub" style="margin:8px 0;">Giờ vào: sáng ≤ ${escHtml(c.inTime || '07:30')}, chiều ≤ ${escHtml(c.inNoon || '13:00')}${g ? ` (cho trễ ${g} phút)` : ''} · Cập nhật từ máy chấm công${meta.at ? ` lúc ${new Date(Number(meta.at)).toLocaleString('vi-VN')}` : ''}${mon < ATT_FROM.slice(0,7) ? ' · <b>Tháng này chỉ để xem, chưa tính lượt quay</b>' : ''}</div>
+      ${Object.keys(rec).length ? `<div class="table-wrap"><table class="lk-ptable"><thead><tr><th>Ngày</th><th class="num">Vào sáng</th><th class="num">Ra trưa</th><th class="num">Vào chiều</th><th class="num">Ra chiều</th><th>Ghi chú</th></tr></thead><tbody>${rows.reverse().join('')}</tbody></table></div>` : '<div class="lk-sub" style="padding:16px; text-align:center;">Chưa có dữ liệu chấm công tháng này.</div>'}`);
+  }).catch(e=>{ console.error(e); m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa tải được dữ liệu — kiểm tra mạng.</div>'); });
 }
 let luckyHonorF = 'pend';
 function renderLuckyMgrCard(force){
@@ -18342,6 +18384,7 @@ function enterApp(){
   document.getElementById('navManager').style.display = (isManagerRole && !isMkt && !isMktManager) ? 'block' : 'none';
   // 🎯 Mục tiêu: Sale + Quản lý team tự đặt mục tiêu; Quản lý chung xem tất cả + chọn lịch nghỉ CN
   document.getElementById('navGoals').style.display = ['staff','team_manager','general_manager'].includes(user.role) ? 'block' : 'none';
+  { const na = document.getElementById('navAttMine'); if(na) na.style.display = ['staff','team_manager','mkt','mkt_manager','general_manager'].includes(user.role) ? 'block' : 'none'; } // ⏰ xem công của mình
   { const ri = document.getElementById('navItem_mgrRecare'); if(ri) ri.style.display = ['general_manager','data_manager'].includes(user.role) ? 'flex' : 'none'; } // ♻️ nhập data chăm sóc lại
   document.getElementById('navInbox').style.display = user.role!=='packer' ? 'block' : 'none'; // 💬 hộp thư riêng (đóng gói dùng chat ngay trong bàn đóng)
   { const li = document.getElementById('navItem_mgrLoyal'); if(li) li.style.display = user.role==='general_manager' ? 'flex' : 'none'; } // ⭐ khách thân thiết của Sale — CHỈ Quản lý chung xem
