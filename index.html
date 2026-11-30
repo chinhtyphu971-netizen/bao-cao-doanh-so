@@ -12829,7 +12829,7 @@ function attImportHtml(){
     ${list.map(b=>`<tr><td>${escHtml(b.u.name)} <span class="lk-sub">· máy: ${escHtml(attImp.names[b.mid]||'')}</span></td><td class="num">${b.days}${b.off ? ` <span class="lk-sub">(+${b.off} nghỉ)</span>` : ''}</td><td class="num" style="color:#4BE08A;">${b.ok}</td><td class="num" style="color:#FF7A7A;">${b.late}</td><td class="num" style="color:#FF7A7A;">${b.miss}</td><td class="num"><b style="color:${b.delta >= 0 ? '#4BE08A' : '#FF7A7A'};">${b.delta > 0 ? '+' : ''}${b.delta}</b></td><td class="lk-sub">${b.todo ? '' : '✓ đã nhập'}${b.done && b.todo ? `${b.done} buổi đã nhập trước` : ''}</td></tr>`).join('')}
     </tbody></table></div>
     <button class="btn-primary btn-small" style="margin-top:10px;" ${todo.length && !attBusy ? '' : 'disabled style="opacity:.5; margin-top:10px;"'} onclick="attApply()">✅ Cộng / trừ lượt cho ${todo.length} người</button>
-    <div class="lk-sub" style="margin-top:6px;">Âm tối đa ${Number(luckyConf('att').maxNeg)||0} lượt · 5 buổi đúng giờ liên tiếp → +1 lượt VIP · vòng Chuyên cần ${luckyConf('att').enabled ? 'đang BẬT' : '<b style="color:#FF7A7A;">đang TẮT — nhớ bật để mọi người quay được</b>'}</div>` : '<div class="lk-sub" style="margin-top:8px;">Không có Sale/MKT nào trong file để tính.</div>'}</div>`;
+    <div class="lk-sub" style="margin-top:6px;">Âm tối đa ${Number(luckyConf('att').maxNeg)||0} lượt · 5 buổi đúng giờ liên tiếp → +1 lượt đặc biệt vòng VIP Sale / MKT · vòng Chuyên cần ${luckyConf('att').enabled ? 'đang BẬT' : '<b style="color:#FF7A7A;">đang TẮT — nhớ bật để mọi người quay được</b>'}</div>` : '<div class="lk-sub" style="margin-top:8px;">Không có Sale/MKT nào trong file để tính.</div>'}</div>`;
 }
 function attSaveMap(){ const up = {}; let miss = 0;
   document.querySelectorAll('.attMapSel').forEach(sel=>{ if(sel.value) up['attMap/' + sel.dataset.mid] = sel.value; else miss++; });
@@ -12846,10 +12846,12 @@ async function attApply(){
     let n = 0;
     for(const [uid, list] of Object.entries(byU)){
       const L = list.sort((a,b)=>a.d.localeCompare(b.d) || (a.ses==='am' ? -1 : 1)); if(!L.length) continue;
-      const res = await fbRoot.child('attBal/' + uid).transaction(cur=>{ cur = Object.assign({}, cur || {}); let left = Number(cur.left)||0, streak = Number(cur.streak)||0, vip = Number(cur.vip)||0;
-        L.forEach(r=>{ if(r.s==='off') return; if(r.s==='ok'){ left += 1; streak += 1; if(streak >= 5){ vip += 1; streak = 0; } } else { left = Math.max(-maxNeg, left - 2); streak = 0; } });
-        cur.left = left; cur.streak = streak; cur.vip = vip; return cur; });
+      const uu = state.users.find(x=>x.id===uid) || {}, toSale = uu.role!=='general_manager'; let gained = 0; // 5 buổi liên tiếp → +1 lượt đặc biệt ở vòng VIP Sale / MKT (Quản lý chung: lượt VIP chuyên cần)
+      const res = await fbRoot.child('attBal/' + uid).transaction(cur=>{ cur = Object.assign({}, cur || {}); let left = Number(cur.left)||0, streak = Number(cur.streak)||0, vip = Number(cur.vip)||0; gained = 0;
+        L.forEach(r=>{ if(r.s==='off') return; if(r.s==='ok'){ left += 1; streak += 1; if(streak >= 5){ gained += 1; streak = 0; } } else { left = Math.max(-maxNeg, left - 2); streak = 0; } });
+        cur.left = left; cur.streak = streak; cur.vip = toSale ? vip : vip + gained; return cur; });
       if(!res.committed) continue;
+      if(gained && toSale) await fbRoot.child(`luckyBonus/${uid}/left`).set(firebase.database.ServerValue.increment(gained));
       const up = {}; L.forEach(r=>{ const k = `attDays/${r.d}/${uid}/`; up[k + r.ses] = r.v[r.ses] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = r.s==='ok' ? 1 : r.s==='off' ? 0 : -2; up[k + 'mid'] = r.mid; up[k + 'at'] = now; up[k + 'by'] = me.name || ''; });
       await fbRoot.update(up); n++;
     }
@@ -12868,8 +12870,9 @@ function attSaveLogs(){ if(!attImp || !attMap) return Promise.resolve(0); const 
 let attMineMonth = null, attMineUid = null, attAllRows = null, attVipCand = null;
 function attVipAward(){ const me = currentUser(); if(!me || me.role!=='general_manager' || !attVipCand) return; const {mon, ids} = attVipCand;
   fbRoot.child('attVipMonth/' + mon).once('value').then(sn=>{ const done = sn.val() || {}, todo = ids.filter(id=>!done[id]); if(!todo.length){ showToast('Đã trao hết rồi'); return; }
-    const up = {}, now = nowMs(); todo.forEach(id=>{ up[`attBal/${id}/vip`] = firebase.database.ServerValue.increment(1); up[`attVipMonth/${mon}/${id}`] = {at: now, by: me.name || '', why: `Đủ công tháng ${mon.slice(5)}/${mon.slice(0,4)}, không muộn, không quên chấm`}; });
-    return fbRoot.update(up).then(()=>{ showToast(`🌟 Đã trao 1 lượt VIP cho ${todo.length} người`); attAllRender(mon); }); }).catch(()=>showToast('Chưa trao được — kiểm tra mạng')); }
+    const up = {}, now = nowMs(); todo.forEach(id=>{ const u = state.users.find(x=>x.id===id) || {}, gm = u.role==='general_manager'; // Sale / MKT: +1 lượt đặc biệt ở vòng VIP Sale / VIP MKT của mình · Quản lý chung (không có vòng Sale) → lượt VIP chuyên cần
+      up[gm ? `attBal/${id}/vip` : `luckyBonus/${id}/left`] = firebase.database.ServerValue.increment(1); up[`attVipMonth/${mon}/${id}`] = {at: now, by: me.name || '', to: gm ? 'attvip' : 'saleBonus', why: `Đủ công tháng ${mon.slice(5)}/${mon.slice(0,4)}, không muộn, không quên chấm`}; });
+    return fbRoot.update(up).then(()=>{ showToast(`🌟 Đã trao 1 lượt đặc biệt vòng VIP Sale / MKT cho ${todo.length} người`); attAllRender(mon); }); }).catch(()=>showToast('Chưa trao được — kiểm tra mạng')); }
 // 📊 Quản lý chung: bảng công cả công ty theo tháng (ngày công, đúng giờ, muộn, quên chấm) + xuất Excel
 function attDayStat(r, ds, lim){ // trả về {a:'ok'|'late'|'miss'|'wait', c:..., lateA, lateC}
   const pend = ds===todayStr() && new Date().getHours() < 14, one = (t, k)=>{ if(!t) return (k==='c' && pend) ? ['wait', 0] : ['miss', 0]; const o = attMin(t) - lim[k]; return o > 0 ? ['late', o] : ['ok', 0]; };
@@ -12891,7 +12894,7 @@ function attAllRender(mon){
     const perfect = withMon.filter(u=>{ const rec = all[u.id][mon]; if(workDays.some(d=>!rec[d])) return false;
       return Object.entries(rec).every(([dd, r])=>{ const x = attDayStat(r, `${mon}-${dd}`, lim); return ![x.a, x.c].some(k=>k==='late' || k==='miss'); }); });
     attVipCand = {mon, ids: perfect.map(u=>u.id)};
-    const monthOver = mon < todayStr().slice(0,7), vipBox = `<div style="margin:8px 0 10px; padding:10px 12px; border:1px solid #FFC25C; border-radius:12px;"><b style="color:#FFC25C;">🏅 Thưởng đủ công tháng ${mon.slice(5)}</b> <span class="lk-sub">(đi mọi ngày công ty làm — ${workDays.length} ngày, không muộn, không quên chấm buổi nào → +1 lượt quay VIP)</span><div style="margin-top:6px;">${perfect.length ? perfect.map(u=>`${escHtml(u.name)}${vipDone[u.id] ? ' <span class="lk-sub">✓ đã trao</span>' : ''}`).join(' · ') : '<span class="lk-sub">Chưa có ai đạt</span>'}</div>${perfect.some(u=>!vipDone[u.id]) ? `<button class="btn-primary btn-small" style="margin-top:8px;" onclick="attVipAward()">🌟 Trao lượt VIP cho ${perfect.filter(u=>!vipDone[u.id]).length} người${monthOver ? '' : ' (tháng chưa hết — nên trao cuối tháng)'}</button>` : ''}</div>`;
+    const monthOver = mon < todayStr().slice(0,7), vipBox = `<div style="margin:8px 0 10px; padding:10px 12px; border:1px solid #FFC25C; border-radius:12px;"><b style="color:#FFC25C;">🏅 Thưởng đủ công tháng ${mon.slice(5)}</b> <span class="lk-sub">(đi mọi ngày công ty làm — ${workDays.length} ngày, không muộn, không quên chấm buổi nào → +1 lượt đặc biệt ở vòng VIP Sale / VIP MKT)</span><div style="margin-top:6px;">${perfect.length ? perfect.map(u=>`${escHtml(u.name)}${vipDone[u.id] ? ' <span class="lk-sub">✓ đã trao</span>' : ''}`).join(' · ') : '<span class="lk-sub">Chưa có ai đạt</span>'}</div>${perfect.some(u=>!vipDone[u.id]) ? `<button class="btn-primary btn-small" style="margin-top:8px;" onclick="attVipAward()">🌟 Trao lượt VIP cho ${perfect.filter(u=>!vipDone[u.id]).length} người${monthOver ? '' : ' (tháng chưa hết — nên trao cuối tháng)'}</button>` : ''}</div>`;
     attAllRows = users.map(u=>{ const rec = (all[u.id] || {})[mon] || {}; const st = {name: u.name, team: u.branchId ? branchName(u.branchId) : (u.mktBranchId ? mktBranchName(u.mktBranchId) : ''), work: 0, cong: 0, ok: 0, late: 0, lateMin: 0, miss: 0, full: 0};
       Object.entries(rec).forEach(([dd, r])=>{ if(!r) return; const x = attDayStat(r, `${mon}-${dd}`, lim); st.work++; let good = 0; st.cong += ((r.a ? 1 : 0) + (r.c ? 1 : 0)) / 2; // 💼 công: mỗi buổi có chấm vào = 0,5 công
         [x.a, x.c].forEach(k=>{ if(k==='ok'){ st.ok++; good++; } else if(k==='late') st.late++; else if(k==='miss') st.miss++; }); st.lateMin += x.late; if(good===2) st.full++; });
