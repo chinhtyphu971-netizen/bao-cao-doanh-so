@@ -58,7 +58,7 @@ module.exports = async (req, res) => {
     const uid = dec.uid;
     const u = (await D.ref('users/' + uid).once('value')).val();
     let body = req.body || {}; if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
-    if (body.pool === 'attvip') return res.status(400).json({error: 'Không có vòng chuyên cần VIP — đủ 5 ngày đúng giờ thì Sale / MKT được thêm lượt ở vòng của mình.'});
+    if (body.pool === 'attvip') return await attSpin(D, uid, u, 'attvip', res); // 🌟 lượt VIP chuyên cần (thưởng đủ công tháng / 5 buổi đúng giờ liên tiếp)
     if (body.pool === 'att') return await attSpin(D, uid, u, 'att', res);
     if (u && u.role === 'packer') return await packSpin(D, uid, u, res); // 📦 vòng quay kho
     // Vòng quay Sale (staff / team_manager) hoặc vòng quay MKT (mkt / mkt_manager) — theo vai trò, không tin vào máy gửi lên
