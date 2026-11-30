@@ -12877,21 +12877,21 @@ function attAllRender(mon){
   fbRoot.child('attLog').once('value').then(sn=>{
     const all = sn.val() || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {a: attMin(c.inTime || '07:30') + g, c: attMin(c.inNoon || '13:00') + g};
     const users = state.users.filter(u=>ATT_ROLES.includes(u.role) && !u.loginBlocked && all[u.id]);
-    attAllRows = users.map(u=>{ const rec = (all[u.id] || {})[mon] || {}; const st = {name: u.name, team: u.branchId ? branchName(u.branchId) : (u.mktBranchId ? mktBranchName(u.mktBranchId) : ''), work: 0, ok: 0, late: 0, lateMin: 0, miss: 0, full: 0};
-      Object.entries(rec).forEach(([dd, r])=>{ if(!r) return; const x = attDayStat(r, `${mon}-${dd}`, lim); st.work++; let good = 0;
+    attAllRows = users.map(u=>{ const rec = (all[u.id] || {})[mon] || {}; const st = {name: u.name, team: u.branchId ? branchName(u.branchId) : (u.mktBranchId ? mktBranchName(u.mktBranchId) : ''), work: 0, cong: 0, ok: 0, late: 0, lateMin: 0, miss: 0, full: 0};
+      Object.entries(rec).forEach(([dd, r])=>{ if(!r) return; const x = attDayStat(r, `${mon}-${dd}`, lim); st.work++; let good = 0; st.cong += ((r.a ? 1 : 0) + (r.c ? 1 : 0)) / 2; // 💼 công: mỗi buổi có chấm vào = 0,5 công
         [x.a, x.c].forEach(k=>{ if(k==='ok'){ st.ok++; good++; } else if(k==='late') st.late++; else if(k==='miss') st.miss++; }); st.lateMin += x.late; if(good===2) st.full++; });
       return st; }).filter(r=>r.work).sort((a,b)=>a.team.localeCompare(b.team,'vi') || a.name.localeCompare(b.name,'vi'));
     if(!attAllRows.length){ m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa có dữ liệu chấm công tháng này.</div>'); return; }
     const red = v=>v ? `<b style="color:#FF7A7A;">${v}</b>` : '<span class="lk-sub">0</span>';
-    m.innerHTML = shell(`<div class="lk-sub" style="margin:8px 0;">Giờ vào: sáng ≤ ${escHtml(c.inTime || '07:30')} · chiều (chấm từ 12:00) ≤ ${escHtml(c.inNoon || '13:00')}${g ? ` · cho trễ ${g} phút` : ''} · ${attAllRows.length} người · bấm tên để xem chi tiết từng ngày</div>
-      <div class="table-wrap"><table class="lk-ptable"><thead><tr><th>#</th><th>Người</th><th>Team</th><th class="num">Ngày công</th><th class="num">Ngày đủ 2 buổi đúng giờ</th><th class="num">Buổi đúng giờ</th><th class="num">Buổi muộn</th><th class="num">Phút muộn</th><th class="num">Buổi quên chấm</th></tr></thead><tbody>
-      ${attAllRows.map((r, i)=>`<tr><td>${i+1}</td><td><span class="history-link" onclick="openAttMine('${users.find(u=>u.name===r.name).id}', '${mon}')">${escHtml(r.name)}</span></td><td class="lk-sub">${escHtml(r.team)}</td><td class="num"><b>${r.work}</b></td><td class="num">${r.full}</td><td class="num" style="color:#4BE08A;">${r.ok}</td><td class="num">${red(r.late)}</td><td class="num">${red(r.lateMin)}</td><td class="num">${red(r.miss)}</td></tr>`).join('')}
+    m.innerHTML = shell(`<div class="lk-sub" style="margin:8px 0;">Giờ vào: sáng ≤ ${escHtml(c.inTime || '07:30')} · chiều (chấm từ 12:00) ≤ ${escHtml(c.inNoon || '13:00')}${g ? ` · cho trễ ${g} phút` : ''} · công = số buổi có chấm vào ÷ 2 · ${attAllRows.length} người · bấm tên để xem chi tiết từng ngày</div>
+      <div class="table-wrap"><table class="lk-ptable"><thead><tr><th>#</th><th>Người</th><th>Team</th><th class="num">Công <span class="lk-sub">(2 buổi = 1)</span></th><th class="num">Buổi đúng giờ</th><th class="num">Buổi muộn</th><th class="num">Phút muộn</th><th class="num">Buổi quên chấm</th></tr></thead><tbody>
+      ${attAllRows.map((r, i)=>`<tr><td>${i+1}</td><td><span class="history-link" onclick="openAttMine('${users.find(u=>u.name===r.name).id}', '${mon}')">${escHtml(r.name)}</span></td><td class="lk-sub">${escHtml(r.team)}</td><td class="num"><b>${String(r.cong).replace('.', ',')}</b></td><td class="num" style="color:#4BE08A;">${r.ok}</td><td class="num">${red(r.late)}</td><td class="num">${red(r.lateMin)}</td><td class="num">${red(r.miss)}</td></tr>`).join('')}
       </tbody></table></div>`);
   }).catch(e=>{ console.error(e); m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa tải được dữ liệu — kiểm tra mạng.</div>'); });
 }
 function attAllShift(mon, k){ const [y, mo] = mon.split('-').map(Number), dt = new Date(y, mo - 1 + k, 1); attAllRender(`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`); }
 function attAllExport(mon){ if(!attAllRows || !attAllRows.length){ showToast('Chưa có dữ liệu để xuất'); return; }
-  exportRowsToExcel(attAllRows.map((r, i)=>Object.assign({stt: i+1}, r)), [{key:'stt', header:'STT'}, {key:'name', header:'Họ tên'}, {key:'team', header:'Team'}, {key:'work', header:'Ngày công'}, {key:'full', header:'Ngày đủ 2 buổi đúng giờ'}, {key:'ok', header:'Buổi đúng giờ'}, {key:'late', header:'Buổi muộn'}, {key:'lateMin', header:'Phút muộn'}, {key:'miss', header:'Buổi quên chấm'}], `bang-cong-${mon}.xlsx`); }
+  exportRowsToExcel(attAllRows.map((r, i)=>Object.assign({stt: i+1}, r)), [{key:'stt', header:'STT'}, {key:'name', header:'Họ tên'}, {key:'team', header:'Team'}, {key:'cong', header:'Công (2 buổi = 1 công)'}, {key:'ok', header:'Buổi đúng giờ'}, {key:'late', header:'Buổi muộn'}, {key:'lateMin', header:'Phút muộn'}, {key:'miss', header:'Buổi quên chấm'}], `bang-cong-${mon}.xlsx`); }
 function openAttMine(uid, month){ const me = currentUser(); if(!me) return; attMineUid = uid || attMineUid || me.id; if(me.role!=='general_manager') attMineUid = me.id; attMineMonth = month || attMineMonth || todayStr().slice(0,7); attMineRender(); }
 function attMineShift(k){ const [y, m] = attMineMonth.split('-').map(Number), dt = new Date(y, m - 1 + k, 1); attMineMonth = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`; attMineRender(); }
 function attMineRender(){
@@ -12908,11 +12908,11 @@ function attMineRender(){
     if(attMineMonth!==mon || attMineUid!==u.id) return;
     const rec = sn.val() || {}, meta = ms.val() || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {a: attMin(c.inTime || '07:30') + g, c: attMin(c.inNoon || '13:00') + g};
     const [y, mo] = mon.split('-').map(Number), last = new Date(y, mo, 0).getDate(), today = todayStr(), WD = ['CN','T2','T3','T4','T5','T6','T7'];
-    let work = 0, onT = 0, late = 0, lateMin = 0, miss = 0; const rows = [];
+    let work = 0, cong = 0, onT = 0, late = 0, lateMin = 0, miss = 0; const rows = [];
     for(let dd = 1; dd <= last; dd++){ const ds = `${mon}-${String(dd).padStart(2,'0')}`; if(ds > today) break;
       const r = rec[String(dd).padStart(2,'0')], wd = WD[new Date(y, mo-1, dd).getDay()];
       if(!r){ rows.push(`<tr style="opacity:.55;"><td>${dd}/${mo} <span class="lk-sub">${wd}</span></td><td colspan="4" class="lk-sub">Nghỉ / không chấm</td><td></td></tr>`); continue; }
-      work++; const notes = [], pend = ds===today && new Date().getHours() < 14; // hôm nay trước 14h: chưa tới giờ vào chiều → chưa báo quên chấm chiều
+      work++; cong += ((r.a ? 1 : 0) + (r.c ? 1 : 0)) / 2; const notes = [], pend = ds===today && new Date().getHours() < 14; // hôm nay trước 14h: chưa tới giờ vào chiều → chưa báo quên chấm chiều
       const cell = (t, k)=>{ if(k!=='a' && k!=='c') return t ? escHtml(t) : '<span class="lk-sub">—</span>';
         if(!t && k==='c' && pend) return '<span class="lk-sub">…</span>';
         if(!t){ miss++; notes.push(`<span style="color:#FF7A7A;">quên chấm ${k==='a' ? 'sáng' : 'chiều'}</span>`); return '<span style="color:#FF7A7A;">—</span>'; }
@@ -12920,7 +12920,7 @@ function attMineRender(){
         onT++; return `<span style="color:#4BE08A;">${escHtml(t)}</span>`; };
       rows.push(`<tr><td>${dd}/${mo} <span class="lk-sub">${wd}</span></td><td class="num">${cell(r.a,'a')}</td><td class="num">${cell(r.b,'b')}</td><td class="num">${cell(r.c,'c')}</td><td class="num">${cell(r.d,'d')}</td><td style="font-size:12px;">${notes.join(' · ') || '<span style="color:#4BE08A;">✓ đúng giờ</span>'}</td></tr>`); }
     const box = (v, l, col)=>`<div style="flex:1 1 120px; border:1px solid var(--line); border-radius:12px; padding:10px 12px;"><div style="font-size:22px; font-weight:800; ${col ? 'color:' + col : ''}">${v}</div><div class="lk-sub">${l}</div></div>`;
-    m.innerHTML = shell(`<div style="display:flex; gap:10px; flex-wrap:wrap;">${box(work, 'ngày có chấm công')}${box(onT, 'buổi đúng giờ', '#4BE08A')}${box(late, `buổi muộn (${lateMin} phút)`, late ? '#FF7A7A' : '')}${box(miss, 'buổi quên chấm', miss ? '#FF7A7A' : '')}</div>
+    m.innerHTML = shell(`<div style="display:flex; gap:10px; flex-wrap:wrap;">${box(String(cong).replace('.', ','), `công (2 buổi = 1 công) · ${work} ngày có chấm`)}${box(onT, 'buổi đúng giờ', '#4BE08A')}${box(late, `buổi muộn (${lateMin} phút)`, late ? '#FF7A7A' : '')}${box(miss, 'buổi quên chấm', miss ? '#FF7A7A' : '')}</div>
       <div class="lk-sub" style="margin:8px 0;">Giờ vào: sáng ≤ ${escHtml(c.inTime || '07:30')}, chiều ≤ ${escHtml(c.inNoon || '13:00')}${g ? ` (cho trễ ${g} phút)` : ''} · Cập nhật từ máy chấm công${meta.at ? ` lúc ${new Date(Number(meta.at)).toLocaleString('vi-VN')}` : ''}${mon < ATT_FROM.slice(0,7) ? ' · <b>Tháng này chỉ để xem, chưa tính lượt quay</b>' : ''}</div>
       ${Object.keys(rec).length ? `<div class="table-wrap"><table class="lk-ptable"><thead><tr><th>Ngày</th><th class="num">Vào sáng</th><th class="num">Ra trưa</th><th class="num">Vào chiều</th><th class="num">Ra chiều</th><th>Ghi chú</th></tr></thead><tbody>${rows.reverse().join('')}</tbody></table></div>` : '<div class="lk-sub" style="padding:16px; text-align:center;">Chưa có dữ liệu chấm công tháng này.</div>'}`);
   }).catch(e=>{ console.error(e); m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa tải được dữ liệu — kiểm tra mạng.</div>'); });
