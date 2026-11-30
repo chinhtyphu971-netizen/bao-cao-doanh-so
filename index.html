@@ -12532,9 +12532,11 @@ function luckyAttFab(){
   const s = luckyAttState(); let el = document.getElementById('attLuckyFab');
   if(!s){ if(el) el.remove(); return; }
   if(!el){ el = document.createElement('button'); el.id = 'attLuckyFab'; el.className = 'att-fab'; document.body.appendChild(el); }
-  el.onclick = ()=>luckyOpenAtt();
-  el.classList.toggle('neg', s.left < 0);
-  el.innerHTML = `⏰ <b>${s.left < 0 ? '−' + Math.abs(s.left) : s.left}</b> lượt chuyên cần`;
+  const vipOnly = s.vip > 0 && s.left <= 0;
+  el.onclick = ()=>vipOnly ? luckyOpenAttVip() : luckyOpenAtt();
+  el.classList.toggle('neg', s.left < 0 && !vipOnly); el.classList.toggle('vip', s.vip > 0);
+  el.innerHTML = vipOnly ? `🌟 <b>${s.vip}</b> lượt quay VIP` : `⏰ <b>${s.left < 0 ? '−' + Math.abs(s.left) : s.left}</b> lượt chuyên cần${s.vip > 0 ? ` · 🌟 ${s.vip} VIP` : ''}`;
+  if(s.vip > 0) luckyAutoOnce('lucky_attvip_auto_' + (currentUser()||{}).id + '_' + s.vip, luckyOpenAttVip, '🌟 Chúc mừng! Bạn được thưởng lượt quay VIP chuyên cần — mời quay!');
   if(s.left > 0){ const me = currentUser() || {}, sf = luckyPoolOf(me)==='sale' ? selfSpinInfo(me.id) : {earned: 0};
     const plus = luckyRecs().filter(r=>r.uid===me.id && r.pool==='att' && r.prize && r.prize.kind==='attspin').length;
     luckyAutoOnce('lucky_att_auto_' + me.id + '_' + todayStr() + '_' + sf.earned + '_' + plus, luckyOpenAtt, s.selfOnly ? `🎉 Chúc mừng! Bạn đủ ${SELF_SPIN_PER} data tự tìm đã liên hệ — được quay vòng chuyên cần!` : '🎉 Bạn có lượt quay chuyên cần — mời quay!'); }
@@ -12554,6 +12556,7 @@ function luckyCelebrate(openFn, intro){
 }
 function luckyAutoOnce(k, openFn, intro){ try{ if(localStorage.getItem(k)) return; }catch(e){} if(luckyCelebrate(openFn, intro)) try{ localStorage.setItem(k, '1'); }catch(e){} }
 function luckyOpenPack(){ luckyIntro = ''; if(!luckyPackState()) return; luckyModalPool = 'pack'; luckyResult = null; luckyModalRender(); document.getElementById('luckyModal').classList.add('show'); }
+function luckyOpenAttVip(){ luckyIntro = ''; const s = luckyAttState(); if(!s || !(s.vip > 0)) return; luckyModalPool = 'attvip'; luckyResult = null; luckyModalRender(); document.getElementById('luckyModal').classList.add('show'); }
 function luckyOpenAtt(){ luckyIntro = ''; const s = luckyAttState(); if(!s) return; luckyModalPool = 'att'; luckyResult = null; luckyModalRender(); document.getElementById('luckyModal').classList.add('show'); }
 // 🎉 Có người trúng JACKPOT → báo cho CẢ CÔNG TY (mọi máy đang mở app): băng rôn + pháo giấy + chuông
 // Jackpot = giải có mã 'jackpot' hoặc tên có chữ "Jackpot". Mỗi máy báo 1 lần / lượt trúng; mở app trong 3 tiếng sau vẫn thấy.
@@ -12669,7 +12672,7 @@ function luckyModalRender0(){
     const a = luckyAttState(), P = luckyModalPool, c = luckyConf(P), bal = a ? (P==='attvip' ? a.vip : a.left) : 0;
     const res = luckyResult, k = res && res.prize ? res.prize.kind : '';
     const btn = bal > 0 ? `<button class="btn-primary lucky-spin-btn" ${luckySpinning ? 'disabled' : ''} onclick="luckySpinGo()">${luckySpinning ? 'Đang quay…' : (P==='attvip' ? `📱 QUAY LƯỢT VIP (còn ${bal})` : `⏰ QUAY NGAY (còn ${bal} lượt)`)}</button>` : '';
-    const sw = '';
+    const sw = !a || luckySpinning ? '' : (P==='att' && a.vip > 0 ? `<button class="btn-ghost" style="margin-top:8px; width:100%;" onclick="luckyOpenAttVip()">🌟 Sang vòng VIP — bạn có ${a.vip} lượt VIP</button>` : (P==='attvip' && a.left > 0 ? `<button class="btn-ghost" style="margin-top:8px; width:100%;" onclick="luckyOpenAtt()">⏰ Về vòng Chuyên cần (${a.left} lượt)</button>` : ''));
     let act = res && res.prize && !luckySpinning ? `<div class="lucky-result"><div class="lucky-res-t">CHÚC MỪNG BẠN TRÚNG</div><div class="lucky-res-n">${escHtml(luckyIcon(res.prize))} ${escHtml(luckyPrizeLabel(res.prize))}</div><div class="lucky-muted">${escHtml((LUCKY_KIND_NOTE[k] || LUCKY_KIND_NOTE.manual)(res.prize.n))}</div>${res.gift ? '<div class="lucky-teaser" style="margin-top:8px;">🎁 Đủ 5 lượt — bạn được tặng <b>1 lượt đặc biệt</b> ở vòng quay Sale / MKT của mình!</div>' : ''}</div>${btn}` : btn;
     if(!act) act = `<div class="lucky-muted" style="text-align:center;">${a && a.selfOnly ? `Hết lượt — thêm ${selfSpinInfo((currentUser()||{}).id).need} SĐT / link FB mới (trạng thái Đã liên hệ / nhắn tin) vào Data tự tìm hôm nay để có lượt tiếp (mỗi 15 số = 1 lượt).` : a && a.left < 0 ? `Bạn đang âm ${Math.abs(a.left)} lượt (vào muộn). Ngày đúng giờ tiếp theo sẽ bù dần về 0.` : `Vào làm đúng giờ cả buổi sáng và buổi chiều để có lượt quay. Đúng giờ 5 ngày liên tiếp được thêm 1 lượt ở 👑 vòng VIP của bạn (có giải 8.868.000đ 💰).`}</div>`;
     const rows = luckyRecs().filter(r=>r.pool===P).sort((x,y)=>(x.at||0)-(y.at||0));
@@ -12862,7 +12865,11 @@ function attSaveLogs(){ if(!attImp || !attMap) return Promise.resolve(0); const 
   if(!Object.keys(up).length) return Promise.resolve(0);
   up['attLogMeta'] = {at: nowMs(), by: (currentUser()||{}).name || '', file: attImp.file || ''};
   return fbRoot.update(up).then(()=>{ showToast(`📒 Đã lưu bảng công cho ${who.size} người — mọi người tự xem ở "⏰ Chấm công của tôi"`); return who.size; }).catch(e=>{ console.warn('attSaveLogs', e); return 0; }); }
-let attMineMonth = null, attMineUid = null, attAllRows = null;
+let attMineMonth = null, attMineUid = null, attAllRows = null, attVipCand = null;
+function attVipAward(){ const me = currentUser(); if(!me || me.role!=='general_manager' || !attVipCand) return; const {mon, ids} = attVipCand;
+  fbRoot.child('attVipMonth/' + mon).once('value').then(sn=>{ const done = sn.val() || {}, todo = ids.filter(id=>!done[id]); if(!todo.length){ showToast('Đã trao hết rồi'); return; }
+    const up = {}, now = nowMs(); todo.forEach(id=>{ up[`attBal/${id}/vip`] = firebase.database.ServerValue.increment(1); up[`attVipMonth/${mon}/${id}`] = {at: now, by: me.name || '', why: `Đủ công tháng ${mon.slice(5)}/${mon.slice(0,4)}, không muộn, không quên chấm`}; });
+    return fbRoot.update(up).then(()=>{ showToast(`🌟 Đã trao 1 lượt VIP cho ${todo.length} người`); attAllRender(mon); }); }).catch(()=>showToast('Chưa trao được — kiểm tra mạng')); }
 // 📊 Quản lý chung: bảng công cả công ty theo tháng (ngày công, đúng giờ, muộn, quên chấm) + xuất Excel
 function attDayStat(r, ds, lim){ // trả về {a:'ok'|'late'|'miss'|'wait', c:..., lateA, lateC}
   const pend = ds===todayStr() && new Date().getHours() < 14, one = (t, k)=>{ if(!t) return (k==='c' && pend) ? ['wait', 0] : ['miss', 0]; const o = attMin(t) - lim[k]; return o > 0 ? ['late', o] : ['ok', 0]; };
@@ -12874,9 +12881,17 @@ function attAllRender(mon){
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><h2 style="margin:0;">📊 Bảng công tháng ${mon.slice(5)}/${mon.slice(0,4)}</h2>
     <div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn-ghost btn-small" onclick="attAllShift('${mon}', -1)">‹ Tháng trước</button><button class="btn-ghost btn-small" onclick="attAllShift('${mon}', 1)" ${mon >= todayStr().slice(0,7) ? 'disabled style="opacity:.4"' : ''}>Tháng sau ›</button><button class="btn-ghost btn-small" onclick="attAllExport('${mon}')">⬇️ Xuất Excel</button><button class="btn-ghost btn-small" onclick="openAttMine(null, '${mon}')">← Xem từng người</button><button class="btn-ghost btn-small" onclick="document.getElementById('attMineModal').classList.remove('show')">Đóng</button></div></div>${body}</div>`;
   m.innerHTML = shell('<div class="lk-sub" style="padding:20px; text-align:center;">Đang tải…</div>');
-  fbRoot.child('attLog').once('value').then(sn=>{
+  Promise.all([fbRoot.child('attLog').once('value'), fbRoot.child('attVipMonth/' + mon).once('value')]).then(([sn, vs])=>{
+    const vipDone = vs.val() || {};
     const all = sn.val() || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {a: attMin(c.inTime || '07:30') + g, c: attMin(c.inNoon || '13:00') + g};
     const users = state.users.filter(u=>ATT_ROLES.includes(u.role) && !u.loginBlocked && all[u.id]);
+    // 🏅 Ngày công ty làm việc = ngày có ít nhất 1/2 số người chấm công · đủ công = có mặt mọi ngày đó, không muộn, không quên chấm buổi nào → +1 lượt VIP
+    const dayCnt = {}, withMon = users.filter(u=>(all[u.id] || {})[mon]); withMon.forEach(u=>Object.keys(all[u.id][mon]).forEach(d=>{ dayCnt[d] = (dayCnt[d]||0) + 1; }));
+    const workDays = Object.keys(dayCnt).filter(d=>dayCnt[d] >= withMon.length / 2);
+    const perfect = withMon.filter(u=>{ const rec = all[u.id][mon]; if(workDays.some(d=>!rec[d])) return false;
+      return Object.entries(rec).every(([dd, r])=>{ const x = attDayStat(r, `${mon}-${dd}`, lim); return ![x.a, x.c].some(k=>k==='late' || k==='miss'); }); });
+    attVipCand = {mon, ids: perfect.map(u=>u.id)};
+    const monthOver = mon < todayStr().slice(0,7), vipBox = `<div style="margin:8px 0 10px; padding:10px 12px; border:1px solid #FFC25C; border-radius:12px;"><b style="color:#FFC25C;">🏅 Thưởng đủ công tháng ${mon.slice(5)}</b> <span class="lk-sub">(đi mọi ngày công ty làm — ${workDays.length} ngày, không muộn, không quên chấm buổi nào → +1 lượt quay VIP)</span><div style="margin-top:6px;">${perfect.length ? perfect.map(u=>`${escHtml(u.name)}${vipDone[u.id] ? ' <span class="lk-sub">✓ đã trao</span>' : ''}`).join(' · ') : '<span class="lk-sub">Chưa có ai đạt</span>'}</div>${perfect.some(u=>!vipDone[u.id]) ? `<button class="btn-primary btn-small" style="margin-top:8px;" onclick="attVipAward()">🌟 Trao lượt VIP cho ${perfect.filter(u=>!vipDone[u.id]).length} người${monthOver ? '' : ' (tháng chưa hết — nên trao cuối tháng)'}</button>` : ''}</div>`;
     attAllRows = users.map(u=>{ const rec = (all[u.id] || {})[mon] || {}; const st = {name: u.name, team: u.branchId ? branchName(u.branchId) : (u.mktBranchId ? mktBranchName(u.mktBranchId) : ''), work: 0, cong: 0, ok: 0, late: 0, lateMin: 0, miss: 0, full: 0};
       Object.entries(rec).forEach(([dd, r])=>{ if(!r) return; const x = attDayStat(r, `${mon}-${dd}`, lim); st.work++; let good = 0; st.cong += ((r.a ? 1 : 0) + (r.c ? 1 : 0)) / 2; // 💼 công: mỗi buổi có chấm vào = 0,5 công
         [x.a, x.c].forEach(k=>{ if(k==='ok'){ st.ok++; good++; } else if(k==='late') st.late++; else if(k==='miss') st.miss++; }); st.lateMin += x.late; if(good===2) st.full++; });
@@ -12884,7 +12899,7 @@ function attAllRender(mon){
     if(!attAllRows.length){ m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa có dữ liệu chấm công tháng này.</div>'); return; }
     const red = v=>v ? `<b style="color:#FF7A7A;">${v}</b>` : '<span class="lk-sub">0</span>';
     m.innerHTML = shell(`<div class="lk-sub" style="margin:8px 0;">Giờ vào: sáng ≤ ${escHtml(c.inTime || '07:30')} · chiều (chấm từ 12:00) ≤ ${escHtml(c.inNoon || '13:00')}${g ? ` · cho trễ ${g} phút` : ''} · công = số buổi có chấm vào ÷ 2 · ${attAllRows.length} người · bấm tên để xem chi tiết từng ngày</div>
-      <div class="table-wrap"><table class="lk-ptable"><thead><tr><th>#</th><th>Người</th><th>Team</th><th class="num">Công <span class="lk-sub">(2 buổi = 1)</span></th><th class="num">Buổi đúng giờ</th><th class="num">Buổi muộn</th><th class="num">Phút muộn</th><th class="num">Buổi quên chấm</th></tr></thead><tbody>
+      ${vipBox}<div class="table-wrap"><table class="lk-ptable"><thead><tr><th>#</th><th>Người</th><th>Team</th><th class="num">Công <span class="lk-sub">(2 buổi = 1)</span></th><th class="num">Buổi đúng giờ</th><th class="num">Buổi muộn</th><th class="num">Phút muộn</th><th class="num">Buổi quên chấm</th></tr></thead><tbody>
       ${attAllRows.map((r, i)=>`<tr><td>${i+1}</td><td><span class="history-link" onclick="openAttMine('${users.find(u=>u.name===r.name).id}', '${mon}')">${escHtml(r.name)}</span></td><td class="lk-sub">${escHtml(r.team)}</td><td class="num"><b>${String(r.cong).replace('.', ',')}</b></td><td class="num" style="color:#4BE08A;">${r.ok}</td><td class="num">${red(r.late)}</td><td class="num">${red(r.lateMin)}</td><td class="num">${red(r.miss)}</td></tr>`).join('')}
       </tbody></table></div>`);
   }).catch(e=>{ console.error(e); m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa tải được dữ liệu — kiểm tra mạng.</div>'); });
