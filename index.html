@@ -12963,7 +12963,7 @@ function penaltyMgrHtml(){ // Quản lý: team nào đang bị cắt
   state.users.forEach(u=>{ if(u.branchId && isLeadEligibleRole(u) && Number((penaltyDebt[u.id]||{}).left) > 0) bids.add(u.branchId); }); // team còn nợ dồn
   const rows = [...bids].filter(b=>!sc || b===sc);
   if(!rows.length) return `<div style="margin-top:10px; font-size:12.5px; color:var(--ink-soft);">✂️ Báo cáo ngày ${fmtDate(p.for)}: các team nộp đủ — không team nào bị cắt lượt data.</div>`;
-  return `<div class="recall-banner" style="display:block; margin-top:10px;"><b>✂️ Đang cắt lượt data đầu</b> (thiếu báo cáo: mỗi người trong team −3 lượt × số bạn chưa nộp — lượt chưa cắt hết dồn sang ngày sau):` +
+  return `<div class="recall-banner" style="display:block; margin-top:10px;"><b>✂️ Đang cắt lượt data đầu</b> (thiếu báo cáo: mỗi người trong team −3 lượt × số bạn chưa nộp — lượt chưa cắt hết dồn sang ngày sau; nếu team nào cũng đang bị cắt thì người nợ ít được chia trước):` +
     rows.map(b=>{ const v = (p.branches||{})[b], mem = penaltyMembers(b);
       const done = mem.reduce((a, u)=>a + (Number(penaltySkips[u.id])||0), 0), left = mem.reduce((a, u)=>a + penaltyLeftOf(u), 0);
       const since = mem.map(u=>(penaltyDebt[u.id]||{}).since).filter(Boolean).sort()[0];
@@ -12974,15 +12974,19 @@ function runDistribution(){
   const unassigned = state.leads.filter(l=>!l.assignedTo);
   if(unassigned.length===0) return 0;
   const rotation = getOrComputeTodayRotation();
-  if(!rotation) return 0;
+  // 🎡 Data thưởng vòng quay: người trúng chỉ cần ĐIỂM DANH là được chia — kể cả khi Quản lý chưa chọn team / chưa xác nhận ai
+  const prioOk = u=>luckyPrioLeft(u) > 0 && isLeadEligibleRole(u) && !u.loginBlocked && u.active!==false && (isCheckedInToday(u.id, today) || isManagerConfirmed(u.id, today));
+  const prioAvail = ()=>Object.keys(luckyPerksToday||{}).length > 0 && state.users.some(prioOk);
+  if(!rotation && !prioAvail()) return 0;
   try{ fixFutureLastDataAt(); }catch(e){}
   let assignedCount = 0;
 
   // ✂️ Chưa nhận được bản phạt hôm nay từ máy chủ (vừa mở app / vừa qua 0h) → tự tính ngay tại máy để lần chia này vẫn áp dụng đúng
   if(penaltyTodayDate!==today || !penaltyToday){ try{ if(reportsFirstLoaded){ const y = toLocalDateStr(new Date(new Date(today + 'T00:00:00').getTime() - 86400000));
     if(penaltyTodayDate!==today){ penaltyTodayDate = today; penaltySkips = {}; } penaltyToday = {for: y, branches: penaltyCompute(y)}; penaltyEnsure(); } }catch(e){ console.error(e); } }
-  let pool = buildLeadPool(rotation.branchIds, today).concat(buildAdminPool(today));
-  const otherBranchIds = state.branches.map(b=>b.id).filter(id=>!rotation.branchIds.includes(id));
+  const rotIds = rotation ? (rotation.branchIds||[]) : [];
+  let pool = rotation ? buildLeadPool(rotIds, today).concat(buildAdminPool(today)) : [];
+  const otherBranchIds = rotation ? state.branches.map(b=>b.id).filter(id=>!rotIds.includes(id)) : [];
   let overflowPool = null;
 
   // Đếm số đã nhận HÔM NAY để kiểm tra giới hạn 50/ngày (KHÔNG dùng để ưu tiên thứ tự nhận nữa —
@@ -13006,7 +13010,7 @@ function runDistribution(){
       }
       pool = overflowPool;
     }
-    if(pool.length===0) break; // khong con ai du dieu kien (chua ai diem danh / da het han muc) -> data cho lai
+    if(pool.length===0 && !prioAvail()) break; // khong con ai du dieu kien (chua ai diem danh / da het han muc) -> data cho lai
 
     // Data trung so dien thoai voi ai do da tung nhan truoc day -> ne nguoi do ra, uu tien nguoi khac trong hang doi
     const priorAssignees = priorAssigneesForPhone(lead);
@@ -13017,15 +13021,22 @@ function runDistribution(){
     if(Object.keys(luckyPerksToday||{}).length){
       // người trúng có thể đã đủ 50 data thường hoặc team KHÔNG nằm trong lượt chia hôm nay → vẫn được chia data thưởng
       // (ngoài hạn mức 50, ngoài phần chia team): tìm trong MỌI Sale đã xác nhận nhận data hôm nay, không theo team đang chia
-      const prioCands = state.users.filter(u=>luckyPrioLeft(u) > 0 && isLeadEligibleRole(u) && !u.loginBlocked && u.active!==false && isEligibleForNewData(u.id, today));
+      const prioCands = state.users.filter(prioOk); // 🎡 data thưởng: chỉ cần ĐIỂM DANH, không cần Quản lý xác nhận
       const lp = prioCands.find(p=>!priorAssignees.has(p.id)) || prioCands[0];
       if(lp){ person = lp; src = pool; isPrio = true; luckyPrioUse(lp); }
     }
+    if(!person) break; // hàng chờ thường trống và không còn ai có data thưởng
     // ✂️ Team bị phạt thiếu báo cáo: người tới lượt còn lượt bị cắt → mất lượt này, data chuyển cho người KHÔNG bị cắt
     if(!isPrio && penaltySkipLeft(person) > 0){
       const pick = arr=>arr.find(p=>penaltySkipLeft(p)===0 && !priorAssignees.has(p.id)) || arr.find(p=>penaltySkipLeft(p)===0);
       let alt = pick(pool), altSrc = pool;
       if(!alt){ if(overflowPool===null){ overflowPool = buildLeadPool(otherBranchIds, today); sortPool(overflowPool); } alt = pick(overflowPool); altSrc = overflowPool; }
+      if(!alt){ // ✂️ AI CŨNG đang bị cắt → ưu tiên người NỢ ÍT HƠN (team nợ 3 lượt được chia trước team nợ 54 lượt); bằng nhau → chia bình thường, lượt cắt giữ lại
+        const myLeft = penaltySkipLeft(person); let best = null;
+        [[pool, pool], [overflowPool||[], overflowPool]].forEach(([arr, from])=>arr.forEach(p=>{ if(p===person) return; const l = penaltySkipLeft(p), pr = priorAssignees.has(p.id);
+          if(l < myLeft && (!best || l < best.l || (l===best.l && best.pr && !pr))) best = {p, l, pr, from}; }));
+        if(best){ alt = best.p; altSrc = best.from; }
+      }
       if(alt){ // không còn ai khác → không cắt, chia bình thường (không để data nằm chờ)
         penaltyRecordSkip(person);
         person.lastDataAt = nowMs(); fbUpdateUser(person.id, {lastDataAt: person.lastDataAt}); // mất lượt → lùi cuối hàng chờ
