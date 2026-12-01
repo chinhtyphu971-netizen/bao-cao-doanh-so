@@ -30,7 +30,11 @@ const isGrand = p => !!(p && (p.key === 'iphone' || p.key === 'grand' || /iphone
 // 28/11: giải đặc biệt đổi từ iPhone → TIỀN MẶT 8.868.000đ (giữ nguyên tỉ lệ khoá + 1 giải / năm; key nội bộ vẫn là 'iphone' để khớp cài đặt cũ)
 const GRAND_NAME = 'Tiền mặt 8.868.000đ', GRAND_SHORT = '8,868 triệu';
 const grandName = p => isGrand(p) ? Object.assign({}, p, {name: GRAND_NAME, short: GRAND_SHORT, icon: '💰'}) : p;
-const GRAND_W = 0.00001; // 🔒 tỉ lệ iPhone tối đa 0,00001% — dù cài đặt bị sửa cao hơn, máy chủ vẫn ép về mức này
+const GRAND_W = 0.00001;
+// 🎁 1/12: lượt tặng Sale / MKT / Chuyên cần: cứ 6 lượt (đếm gộp qua các ngày) tặng 1 — trước đây 5. Lưu mốc tặng kế tiếp ở luckyBonus/{uid}/next
+// (người đang đếm dở theo luật 5: giữ phần đã đếm, chỉ cần đủ 6) · KHO vẫn 5 lượt tặng 1
+const BONUS6 = 6;
+const bonusStep = cur => { cur = cur || {}; const n0 = Number(cur.n) || 0; let next = Number(cur.next) || (n0 + BONUS6 - (n0 % 5)); const n = n0 + 1; let gift = false; if (n >= next) { gift = true; next += BONUS6; } return {val: Object.assign({}, cur, {n, next, left: (Number(cur.left) || 0) + (gift ? 1 : 0)}), gift}; }; // 🔒 tỉ lệ iPhone tối đa 0,00001% — dù cài đặt bị sửa cao hơn, máy chủ vẫn ép về mức này
 // ⏰ Vòng quay CHUYÊN CẦN (làm sẵn, bật/tắt ở luckyCfgAtt.enabled): quay bằng lượt trong attBal/{uid} (left = thường, vip = VIP)
 const DEF_ATT = [
   {key:'luck', name:'Chúc bạn may mắn lần sau', short:'May mắn sau', kind:'none', w:30}, {key:'early30', name:'Phiếu về sớm 30 phút', short:'Về sớm 30p', kind:'early', n:30, w:20},
@@ -140,7 +144,7 @@ module.exports = async (req, res) => {
     if (bonusHeld && !rec.bonus) { try { await bRef.child('left').transaction(v => (Number(v) || 0) + 1); } catch (e) {} } // không dùng lượt tặng → trả lại
     let bonusLeft = null;
     if (tx.committed && rec.tier) { // quay theo mốc → cộng dồn; đủ 5 / 10 / 15… lượt → tặng 1 lượt
-      const b = await bRef.transaction(cur => { cur = cur || {}; const n = (Number(cur.n) || 0) + 1; return Object.assign({}, cur, {n, left: (Number(cur.left) || 0) + (n % BONUS_EVERY === 0 ? 1 : 0)}); });
+      const b = await bRef.transaction(cur => bonusStep(cur).val);
       bonusLeft = b.snapshot.val();
     }
     if (!tx.committed) {
@@ -220,7 +224,7 @@ async function attSpin(D, uid, u, pool, res) {
   if (Object.keys(up).length) await D.ref().update(up);
   // 🎁 Lượt chuyên cần (kể cả lượt từ Data tự tìm) cũng ĐẾM GỘP vào "5 lượt tặng 1 lượt đặc biệt" (luckyBonus — quay ở vòng Sale / MKT của mình)
   let gift = false;
-  if (pool === 'att' && u.role !== 'general_manager') { try { await D.ref('luckyBonus/' + uid).transaction(cur => { cur = cur || {}; const n = (Number(cur.n) || 0) + 1; gift = n % 5 === 0; return Object.assign({}, cur, {n, left: (Number(cur.left) || 0) + (gift ? 1 : 0)}); }); } catch (e) {} }
+  if (pool === 'att' && u.role !== 'general_manager') { try { await D.ref('luckyBonus/' + uid).transaction(cur => { const r = bonusStep(cur); gift = r.gift; return r.val; }); } catch (e) {} }
   return res.json({ok: true, prize, pool, gift});
 }
 
