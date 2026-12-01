@@ -166,7 +166,8 @@ module.exports = async (req, res) => {
 // 📋 DATA TỰ TÌM → lượt chuyên cần: Sale điền mỗi 15 SĐT hợp lệ (mới, không trùng) trong NGÀY vào "Data tự tìm" = +1 lượt chuyên cần
 // (tính từ 28/11/2026, để dành được; quay khi vòng chuyên cần được bật). Máy chủ tự đếm lại từ selfLeads mỗi lần quay → không sửa tay được.
 const SELF_ROLES = ['staff', 'team_manager', 'general_manager']; // ai được quay chuyên cần từ Data tự tìm (Quản lý chung: từ 28/11)
-const SELF_FROM = '2026-11-28', SELF_PER = 15, SELF_MAX_DAY = 9999; // KHÔNG giới hạn lượt / ngày (28/11); dán hàng loạt CŨNG được tính (28/11)
+const SELF_FROM = '2026-11-28', SELF_PER = 15, SELF_MAX_DAY = 9999, SELF_PER2_FROM = '2026-12-02', SELF_PER2 = 20; // từ 2/12: 20 số = 1 lượt
+const selfPerOf = d => d >= SELF_PER2_FROM ? SELF_PER2 : SELF_PER; // KHÔNG giới hạn lượt / ngày (28/11); dán hàng loạt CŨNG được tính (28/11)
 const selfNorm = raw => { let d = String(raw || '').replace(/[^\d+]/g, ''); if (d.startsWith('+84')) d = '0' + d.slice(3); else if (d.startsWith('84') && d.length === 11) d = '0' + d.slice(2);
   d = d.replace(/\D/g, ''); if (d.length === 9 && /^[35789]/.test(d)) d = '0' + d; return /^0[35789]\d{8}$/.test(d) ? d : null; };
 const selfFb = raw => { const m = String(raw || '').trim().toLowerCase().match(/(?:https?:\/\/)?(?:www\.|m\.|web\.|mbasic\.|business\.)?(facebook\.com|fb\.com|fb\.me|m\.me)\/([^\s?#]+)(\?[^\s#]*)?/);
@@ -182,7 +183,7 @@ async function selfEarned(D, uid) {
   const isBulk = r => !!r.bulk || sec[Math.floor((Number(r.createdAt) || 0) / 1000)] >= 5;
   const seen = new Set(), perDay = {};
   rows.forEach(r => { const ph = selfKey(r && r.phone); if (!ph || seen.has(ph) || !SELF_OK_STATUS.includes(String(r.status || '').trim().toLowerCase())) return; seen.add(ph); const d = vnDay(Number(r.createdAt) || 0); if (d >= SELF_FROM) perDay[d] = (perDay[d] || 0) + 1; });
-  return Object.values(perDay).reduce((a, n) => a + Math.min(SELF_MAX_DAY, Math.floor(n / SELF_PER)), 0);
+  return Object.entries(perDay).reduce((a, [d, n]) => a + Math.min(SELF_MAX_DAY, Math.floor(n / selfPerOf(d))), 0);
 }
 async function attSpin(D, uid, u, pool, res) {
   if (!u || u.active === false || u.loginBlocked || !['staff', 'team_manager', 'mkt', 'mkt_manager', 'general_manager'].includes(u.role)) return res.status(403).json({error: 'Vòng quay chuyên cần chỉ dành cho Sale và MKT.'});
@@ -202,7 +203,7 @@ async function attSpin(D, uid, u, pool, res) {
     held = await bRef.transaction(cur => { cur = cur || {}; const sp = Number(cur.selfSpun) || 0, neg = Math.min(0, Number(cur.left) || 0); return earned - sp + neg > 0 ? Object.assign({}, cur, {selfSpun: sp + 1}) : undefined; });
     viaSelf = held.committed;
   }
-  if (!held.committed) return res.status(400).json({error: pool === 'attvip' ? 'Bạn chưa có lượt VIP — đúng giờ 5 ngày liên tiếp để có.' : 'Bạn chưa có lượt quay chuyên cần — vào làm đúng giờ' + (SELF_ROLES.includes(u.role) ? ' hoặc có đủ 15 SĐT / link FB mới đã liên hệ / nhắn tin trong Data tự tìm hôm nay' : '') + ' để có.'});
+  if (!held.committed) return res.status(400).json({error: pool === 'attvip' ? 'Bạn chưa có lượt VIP — đúng giờ 5 ngày liên tiếp để có.' : 'Bạn chưa có lượt quay chuyên cần — vào làm đúng giờ' + (SELF_ROLES.includes(u.role) ? ' hoặc có đủ ' + selfPerOf(vnDay(Date.now())) + ' SĐT / link FB mới đã liên hệ / nhắn tin trong Data tự tìm hôm nay' : '') + ' để có.'});
   const pick = list => { const tot = list.reduce((a, x) => a + Number(x.w), 0); let r = Math.random() * tot, k = 0;
     for (; k < list.length; k++) { r -= Number(list[k].w); if (r < 0) break; } return list[Math.min(k, list.length - 1)]; };
   let p = pick(prizes);
