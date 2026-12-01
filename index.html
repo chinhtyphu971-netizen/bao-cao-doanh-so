@@ -1717,7 +1717,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   .lucky-board-t{ margin:14px 0 6px; font-size:12px; font-weight:800; letter-spacing:.08em; color:var(--ink-soft); }
   .lucky-row{ display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:rgba(255,255,255,.04); margin-bottom:4px; font-size:13px; } .lucky-row b{ flex:1; } .lucky-row.revoked{ opacity:.5; }
   .lucky-rank{ width:20px; height:20px; border-radius:50%; background:#FF9A5C; color:#1a1206; font-weight:900; font-size:11px; display:flex; align-items:center; justify-content:center; } .lucky-prize{ color:#FFC25C; font-weight:700; }
-  .att-fab{ position:fixed; left:14px; bottom:84px; z-index:900; border:1px solid rgba(75,224,138,.5); background:#10261B; color:#4BE08A; border-radius:999px; padding:9px 14px; font-size:13.5px; font-weight:700; box-shadow:0 6px 18px rgba(0,0,0,.35); cursor:pointer; } .att-fab.neg{ border-color:rgba(255,107,107,.55); background:#2A1416; color:#FF8A8A; } .att-fab.vip{ border-color:#FFC25C; color:#FFC25C; }
+  .att-fab{ position:fixed; right:18px; bottom:78px; z-index:900; border:1px solid rgba(75,224,138,.5); background:#10261B; color:#4BE08A; border-radius:999px; padding:9px 14px; font-size:13.5px; font-weight:700; box-shadow:0 6px 18px rgba(0,0,0,.35); cursor:pointer; } .att-fab.neg{ border-color:rgba(255,107,107,.55); background:#2A1416; color:#FF8A8A; } .att-fab.vip{ border-color:#FFC25C; color:#FFC25C; }
   .lucky-teaser{ font-size:13.5px; line-height:1.5; padding:2px 0; }
   .lucky-jp{ position:fixed; inset:0; z-index:9999; display:none; align-items:flex-start; justify-content:center; padding-top:12vh; background:rgba(5,8,18,.55); cursor:pointer; overflow:hidden; } .lucky-jp.show{ display:flex; }
   .lucky-jp-box{ position:relative; max-width:min(560px,92vw); text-align:center; padding:22px 26px; border-radius:20px; background:linear-gradient(135deg,#FF7A3D,#FFC25C); color:#1a1206; box-shadow:0 20px 60px rgba(0,0,0,.5); animation:luckyJpPop .5s cubic-bezier(.2,1.4,.4,1); }
@@ -12534,6 +12534,7 @@ function luckyAttFab(){
     return; }
   const s = luckyAttState(); let el = document.getElementById('attLuckyFab');
   if(!s){ if(el) el.remove(); return; }
+  if(!s.left && !(s.vip > 0)){ if(el) el.remove(); return; } // 0 lượt → ẩn nút (không che menu) · âm lượt vẫn hiện để biết
   if(!el){ el = document.createElement('button'); el.id = 'attLuckyFab'; el.className = 'att-fab'; document.body.appendChild(el); }
   const vipOnly = s.vip > 0 && s.left <= 0;
   el.onclick = ()=>vipOnly ? luckyOpenAttVip() : luckyOpenAtt();
@@ -12574,7 +12575,7 @@ function luckyWheelList(c){ return (c.prizes||[]).filter(p=>!(luckyGrandYear && 
 function luckyJackpotCheck(){
   const me = currentUser(); if(!me) return;
   let seen = {}; try{ seen = JSON.parse(localStorage.getItem('lucky_jp_seen') || '{}'); }catch(e){}
-  const fresh = luckyRecs().filter(r=>!r.revoked && luckyIsJackpot(r.prize) && !seen[luckyDate + '/' + r._k] && nowMs() - Number(r.at||0) < 3*3600000).sort((a,b)=>(a.at||0)-(b.at||0));
+  const fresh = luckyMineOnly(luckyRecs()).filter(r=>!r.revoked && luckyIsJackpot(r.prize) && !seen[luckyDate + '/' + r._k] && nowMs() - Number(r.at||0) < 3*3600000).sort((a,b)=>(a.at||0)-(b.at||0));
   if(!fresh.length) return;
   fresh.forEach(r=>{ seen[luckyDate + '/' + r._k] = 1; }); try{ localStorage.setItem('lucky_jp_seen', JSON.stringify(seen)); }catch(e){}
   const r = fresh[fresh.length-1], mine = r.uid===me.id;
@@ -12644,10 +12645,14 @@ function luckyWheelSvg(prizes){
   });
   return `<svg viewBox="0 0 300 300" width="100%" height="100%" aria-hidden="true">${out}<circle cx="150" cy="150" r="28" fill="#0F1424" stroke="#FF9A5C" stroke-width="4"/></svg>`;
 }
+// 🙈 Kết quả quay là RIÊNG TƯ: mỗi bạn chỉ thấy lượt của mình · Quản lý chung thấy tất cả
+function luckySeeAll(){ const me = currentUser(); return !!(me && me.role==='general_manager'); }
+function luckyMineOnly(rows){ const me = currentUser() || {}; return luckySeeAll() ? rows : rows.filter(r=>r.uid===me.id); }
+function luckyBoardT(label, n){ return luckySeeAll() ? `${label} HÔM NAY (${n})` : `LƯỢT CỦA BẠN HÔM NAY (${n})`; }
 function luckyBoardHtml(pool){
   pool = pool || 'sale';
-  const rows = luckyRecs().filter(r=>(r.pool||'sale')===pool).sort((a,b)=>(a.at||0)-(b.at||0));
-  if(!rows.length) return '<div class="lucky-muted" style="padding:6px 0;">Chưa có ai — bạn hãy là người đầu tiên!</div>';
+  const rows = luckyMineOnly(luckyRecs().filter(r=>(r.pool||'sale')===pool)).sort((a,b)=>(a.at||0)-(b.at||0));
+  if(!rows.length) return '<div class="lucky-muted" style="padding:6px 0;">Bạn chưa quay lượt nào hôm nay.</div>';
   return rows.map(r=>`<div class="lucky-row ${r.revoked ? 'revoked' : ''}"><span class="lucky-rank">${escHtml(String(luckyRankLabel(r)))}</span><b>${escHtml(r.name||'')}</b><span class="lucky-muted">${packTimeShort(r.at)}</span><span class="lucky-prize">${r.revoked ? 'đã thu hồi' : escHtml((r.prize && (r.prize.short || r.prize.name)) || '')}</span></div>`).join('');
 }
 function luckyOpen(){ luckyIntro = ''; const s0 = luckyMyState(); if(!s0 || !(s0.canSpin || s0.mine)) return; luckyModalPool = null; luckyResult = null; luckyModalRender(); document.getElementById('luckyModal').classList.add('show'); }
@@ -12702,9 +12707,9 @@ function luckyModalRender0(){
     const btn = bal > 0 ? `<button class="btn-primary lucky-spin-btn" ${luckySpinning ? 'disabled' : ''} onclick="luckySpinGo()">${luckySpinning ? 'Đang quay…' : spNext ? `🌟 QUAY VÒNG ĐẶC BIỆT (còn ${bal})` : `📦 QUAY NGAY (còn ${bal} lượt)`}</button>` : '';
     let act = res && res.prize && !luckySpinning ? `<div class="lucky-result"><div class="lucky-res-t">${k==='none' ? 'KẾT QUẢ' : 'CHÚC MỪNG BẠN TRÚNG'}</div><div class="lucky-res-n">${escHtml(luckyIcon(res.prize))} ${escHtml(luckyPrizeLabel(res.prize))}</div><div class="lucky-muted">${escHtml((LUCKY_KIND_NOTE[k] || LUCKY_KIND_NOTE.manual)(res.prize.n))}${(k||'manual')==='manual' && luckyEarlyExp(todayStr(), res.prize) ? ` Hạn dùng ${LUCKY_EARLY_DAYS} ngày — đến hết ${escHtml(fmtDate(luckyEarlyExp(todayStr(), res.prize)))}. Hôm muốn về sớm, vào 🎁 Quà của tôi bấm "Dùng hôm nay".` : ''}</div></div>${btn}` : btn;
     const info = (sp && !luckyGrandYear ? `<div class="lucky-teaser">💰 <b>Vòng đặc biệt</b> — lượt tặng khi đủ 5 lượt quay, có cơ hội trúng <b>${LUCKY_GRAND_NAME}</b>!</div>` : '') + (a ? `<div class="lucky-muted" style="text-align:center;">Đã nhặt từ ${fmtDate(PACK_LUCKY_FROM)}: <b style="color:var(--ink);">${fmtMoney(a.qty)} sp</b> · mỗi ${fmtMoney(a.thr)} sp = 1 lượt · còn ${fmtMoney(a.need)} sp nữa → +1 lượt · quay thêm ${a.toBonus} lượt được tặng 1 lượt 🌟 vòng đặc biệt (có giải 8.868.000đ)</div>` : '');
-    const rows = luckyRecs().filter(r=>r.pool==='pack').sort((x,y)=>(x.at||0)-(y.at||0));
+    const rows = luckyMineOnly(luckyRecs().filter(r=>r.pool==='pack')).sort((x,y)=>(x.at||0)-(y.at||0));
     box.innerHTML = `<div class="lucky-wheel-wrap"><div class="lucky-pointer"></div><div id="luckyWheel" class="lucky-wheel" style="transform:rotate(${luckyRot}deg);">${luckyWheelSvg(packWheelList(sp))}</div></div>
-      ${act}${info}<div class="lucky-board-t">KHO HÔM NAY (${rows.length} lượt)</div>${rows.length ? rows.map(r=>`<div class="lucky-row"><span class="lucky-rank">📦</span><b>${escHtml(r.name||'')}</b><span class="lucky-muted">${packTimeShort(r.at)}</span><span class="lucky-prize">${escHtml((r.prize && (r.prize.short || r.prize.name)) || '')}</span></div>`).join('') : '<div class="lucky-muted" style="padding:6px 0;">Chưa có ai quay hôm nay.</div>'}`;
+      ${act}${info}<div class="lucky-board-t">${luckyBoardT('KHO', rows.length + ' lượt')}</div>${rows.length ? rows.map(r=>`<div class="lucky-row"><span class="lucky-rank">📦</span><b>${escHtml(r.name||'')}</b><span class="lucky-muted">${packTimeShort(r.at)}</span><span class="lucky-prize">${escHtml((r.prize && (r.prize.short || r.prize.name)) || '')}</span></div>`).join('') : '<div class="lucky-muted" style="padding:6px 0;">Chưa có ai quay hôm nay.</div>'}`;
     return;
   }
   if(luckyModalPool){ // ⏰ vòng quay chuyên cần (thường / VIP)
@@ -12714,9 +12719,9 @@ function luckyModalRender0(){
     const sw = !a || luckySpinning ? '' : (P==='att' && a.vip > 0 ? `<button class="btn-ghost" style="margin-top:8px; width:100%;" onclick="luckyOpenAttVip()">🌟 Sang vòng VIP — bạn có ${a.vip} lượt VIP</button>` : (P==='attvip' && a.left > 0 ? `<button class="btn-ghost" style="margin-top:8px; width:100%;" onclick="luckyOpenAtt()">⏰ Về vòng Chuyên cần (${a.left} lượt)</button>` : ''));
     let act = res && res.prize && !luckySpinning ? `<div class="lucky-result"><div class="lucky-res-t">CHÚC MỪNG BẠN TRÚNG</div><div class="lucky-res-n">${escHtml(luckyIcon(res.prize))} ${escHtml(luckyPrizeLabel(res.prize))}</div><div class="lucky-muted">${escHtml((LUCKY_KIND_NOTE[k] || LUCKY_KIND_NOTE.manual)(res.prize.n))}${(k||'manual')==='manual' && luckyEarlyExp(todayStr(), res.prize) ? ` Hạn dùng ${LUCKY_EARLY_DAYS} ngày — đến hết ${escHtml(fmtDate(luckyEarlyExp(todayStr(), res.prize)))}. Hôm muốn về sớm, vào 🎁 Quà của tôi bấm "Dùng hôm nay".` : ''}</div>${res.gift ? '<div class="lucky-teaser" style="margin-top:8px;">🎁 Đủ 5 lượt — bạn được tặng <b>1 lượt đặc biệt</b> ở vòng quay Sale / MKT của mình!</div>' : ''}</div>${btn}` : btn;
     if(!act) act = `<div class="lucky-muted" style="text-align:center;">${a && a.selfOnly ? `Hết lượt — thêm ${selfSpinInfo((currentUser()||{}).id).need} SĐT / link FB mới (trạng thái Đã liên hệ / nhắn tin) vào Data tự tìm hôm nay để có lượt tiếp (mỗi 15 số = 1 lượt).` : a && a.left < 0 ? `Bạn đang âm ${Math.abs(a.left)} lượt (vào muộn). Ngày đúng giờ tiếp theo sẽ bù dần về 0.` : `Vào làm đúng giờ cả buổi sáng và buổi chiều để có lượt quay. Đúng giờ 5 ngày liên tiếp được thêm 1 lượt ở 👑 vòng VIP của bạn (có giải 8.868.000đ 💰).`}</div>`;
-    const rows = luckyRecs().filter(r=>r.pool===P).sort((x,y)=>(x.at||0)-(y.at||0));
+    const rows = luckyMineOnly(luckyRecs().filter(r=>r.pool===P)).sort((x,y)=>(x.at||0)-(y.at||0));
     box.innerHTML = `${sw}<div class="lucky-wheel-wrap"><div class="lucky-pointer"></div><div id="luckyWheel" class="lucky-wheel" style="transform:rotate(${luckyRot}deg);">${luckyWheelSvg(luckyWheelList(c))}</div></div>
-      ${act}<div class="lucky-board-t">${P==='attvip' ? 'VÒNG VIP' : 'CHUYÊN CẦN'} HÔM NAY (${rows.length} lượt)</div>${rows.length ? rows.map(r=>`<div class="lucky-row"><span class="lucky-rank">${P==='attvip' ? '📱' : '⏰'}</span><b>${escHtml(r.name||'')}</b><span class="lucky-muted">${packTimeShort(r.at)}</span><span class="lucky-prize">${escHtml((r.prize && (r.prize.short || r.prize.name)) || '')}</span></div>`).join('') : '<div class="lucky-muted" style="padding:6px 0;">Chưa có ai quay hôm nay.</div>'}`;
+      ${act}<div class="lucky-board-t">${luckyBoardT(P==='attvip' ? 'VÒNG VIP' : 'CHUYÊN CẦN', rows.length + ' lượt')}</div>${rows.length ? rows.map(r=>`<div class="lucky-row"><span class="lucky-rank">${P==='attvip' ? '📱' : '⏰'}</span><b>${escHtml(r.name||'')}</b><span class="lucky-muted">${packTimeShort(r.at)}</span><span class="lucky-prize">${escHtml((r.prize && (r.prize.short || r.prize.name)) || '')}</span></div>`).join('') : '<div class="lucky-muted" style="padding:6px 0;">Chưa có ai quay hôm nay.</div>'}`;
     return;
   }
   const s = luckyMyState(), c = luckyConf(s ? s.pool : 'sale');
@@ -12727,7 +12732,7 @@ function luckyModalRender0(){
   else if(spinBtn) act = spinBtn;
   else if(s) act = `<div class="lucky-muted" style="text-align:center;">${s.top >= 1 ? `Còn ${luckyNeedText(s)} nữa để quay lượt ${s.top + 1}.` : (c.pool==='mkt' ? `Nhập ≥ ${fmtMoney(c.threshold)} số hợp lệ, hoặc doanh thu Sale chốt theo nguồn ≥ ${fmtMoney(Number(c.thrRev)||10000000)}đ trong ngày để được quay.` : `Đạt ${fmtMoney(c.threshold)}đ đã cọc trong ngày để được quay.`)}</div>`;
   box.innerHTML = `<div class="lucky-wheel-wrap"><div class="lucky-pointer"></div><div id="luckyWheel" class="lucky-wheel" style="transform:rotate(${luckyRot}deg);">${luckyWheelSvg(luckyWheelList(c))}</div></div>
-    ${act}<div class="lucky-board-t">VINH DANH HÔM NAY (${luckyUsed(c.pool)} người)</div>${luckyBoardHtml(c.pool)}`;
+    ${act}<div class="lucky-board-t">${luckySeeAll() ? `VINH DANH HÔM NAY (${luckyUsed(c.pool)} người)` : 'LƯỢT CỦA BẠN HÔM NAY'}</div>${luckyBoardHtml(c.pool)}`;
 }
 async function luckySpinGo(){
   if(luckySpinning) return; luckyIntro = ''; if(luckyModalPool==='pack'){ luckyResult = null; luckyPackSpFlag = packIsSpecial(); } luckySpinning = true; luckyResult = null; luckyModalRender();
