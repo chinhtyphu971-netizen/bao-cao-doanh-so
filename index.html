@@ -7376,6 +7376,7 @@ function packCurrentList(){
   const yd = new Date(nowMs()); yd.setDate(yd.getDate()-1); const yesterday = toLocalDateStr(yd);
   const d7 = new Date(nowMs()); d7.setHours(0,0,0,0); d7.setDate(d7.getDate()-6); const from7 = d7.getTime();
   let base = (state.invoices||[]).filter(inv=>inv && inv.depositLink);
+  if(packKhoRole()) base = base.filter(inv=>!invPickWaiting(inv)); // ⏰ Kho KHÔNG thấy đơn Sale hẹn nhặt — đúng ngày hẹn mới hiện để nhận
   base = base.filter(inv=>{
     const ms = packDepositMs(inv); const day = toLocalDateStr(new Date(ms));
     if(range==='today') return day===today;
@@ -8546,6 +8547,7 @@ async function packClaimSpecific(invId){
   const mine = packMyClaim();
   if(mine && mine.id!==invId){ showToast(`Bạn đang giữ đơn ${mine.invoiceNumber} — làm xong (hoặc báo thiếu) rồi nhận đơn khách chờ.`); packPanelOpen(mine.id); return; }
   const inv = packInvById(invId); if(!inv) return;
+  if(invPickBlocked(inv)) return; // ⏰ đơn hẹn nhặt: chưa tới ngày thì không ai nhận được
   const cur = packActiveClaimOf(invId); if(cur && cur.by!==me.id){ showToast(`${cur.byName} đã nhận đơn này rồi.`); return; }
   const now = nowMs(); const rec = {id: invId, invoiceNumber: inv.invoiceNumber||'', saleId: inv.saleId||'', by: me.id, byName: me.name||'', at: now, touchAt: now};
   try{
@@ -8867,6 +8869,9 @@ function packOosRemove(id){
 // ⏰ HẸN NGÀY NHẶT: khách cọc nhưng chưa cần gửi → Sale chọn ngày, kho chưa nhặt tới ngày đó.
 // invoices/{id}.pickAfter = 'YYYY-MM-DD' (+ pickAfterNote, pickAfterBy, pickAfterAt). Tới ngày → vào hàng chờ theo đúng giờ cọc.
 function invPickDeferred(inv){ return !!(inv && inv.pickAfter && String(inv.pickAfter) > todayStr()); }
+function packKhoRole(){ return ['warehouse','packer'].includes((currentUser()||{}).role); }
+function invPickWaiting(inv){ return invPickDeferred(inv) && !packStatusMap()[inv.id]; } // hẹn nhặt mà kho CHƯA làm gì (đơn đã đóng / đang bù thì không chặn)
+function invPickBlocked(inv){ if(!invPickWaiting(inv)) return false; showToast(`⏰ Đơn ${inv.invoiceNumber||''} Sale hẹn nhặt ngày ${invPickAfterDM(inv)} — tới ngày đó mới nhận được.`); return true; }
 function invPickAfterDM(inv){ const p = String((inv && inv.pickAfter) || '').split('-'); return p.length===3 ? `${p[2]}/${p[1]}` : ''; }
 function invDeferOpen(invId){
   const inv = (state.invoices||[]).find(x=>x && x.id===invId); if(!inv) return;
@@ -10022,6 +10027,7 @@ let packPanel = null; // {invId, staffId, mode:'view'|'short', miss:{key:n}, not
 let packOpenedByCam = false, packLastCamCode = '', packLastCamAt = 0;
 function packPanelOpen(invId, viewOnly){
   const inv = packInvById(invId); if(!inv) return;
+  if(!viewOnly && packKhoRole() && !packActiveClaimOf(invId) && invPickBlocked(inv)) return; // ⏰ Kho quét / mở đơn hẹn nhặt trước ngày → chặn
   packAttachPresence();
   const allStaff = packActiveStaff();
   const devMe = packDeviceMe(); const isMine = !!devMe && devMe!=='shared';
@@ -10064,6 +10070,7 @@ function packSaleClaim(invId){
 async function packClaimAutoForSale(invId){
   const me = currentUser(); if(!me || !packIsSale(me) || !fbPackClaims) return;
   const inv = packInvById(invId); if(!inv || !inv.depositLink) return;
+  if(invPickBlocked(inv)) return; // ⏰ đơn hẹn nhặt
   const st = packStatusMap()[invId]; if(st && (st.state==='packed' || st.state==='partial')) return;
   const cur = packActiveClaimOf(invId); if(cur && cur.by!==me.id) return; // người khác đang giữ → màn hình đã báo chặn
   const now = nowMs();
