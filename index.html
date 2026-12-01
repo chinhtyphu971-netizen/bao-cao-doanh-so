@@ -6014,6 +6014,9 @@ function finishSaveInvoiceDraft(d, invoiceNumber){
     const linkedLead = state.leads.find(l=>l.id===depositLink.leadId);
     if(linkedLead){
       const patch = {closedAmount: totals.totalAmount, customerName: d.customerName};
+      // Sale chọn / sửa Nguồn SAU KHI đã báo cọc → dòng "Đã chốt" chưa có Nguồn thì nhận Nguồn của hoá đơn (để MKT nguồn đó thấy doanh thu)
+      const invSrc = String(finalInvoice.leadSource||'').trim();
+      if(invSrc && invSrc!==returningSourceName() && (!linkedLead.source || leadSource(linkedLead)==='—')) patch.source = invSrc;
       Object.assign(linkedLead, patch);
       fbUpdateLead(linkedLead.id, patch);
     }
