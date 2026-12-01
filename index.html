@@ -13350,10 +13350,10 @@ function runDistribution(){
       // người trúng có thể đã đủ 50 data thường hoặc team KHÔNG nằm trong lượt chia hôm nay → vẫn được chia data thưởng
       // (ngoài hạn mức 50, ngoài phần chia team): tìm trong MỌI Sale đã xác nhận nhận data hôm nay, không theo team đang chia
       const prioCands = state.users.filter(prioOk); // 🎡 data thưởng: chỉ cần ĐIỂM DANH, không cần Quản lý xác nhận
-      const lp = prioCands.find(p=>!priorAssignees.has(p.id)) || prioCands[0];
+      const lp = prioCands.find(p=>!priorAssignees.has(p.id)); // 🎡 data thưởng KHÔNG BAO GIỜ trùng số người đó đã từng nhận — ai cũng đã nhận số này → số này chia thường, data thưởng chờ số kế tiếp
       if(lp){ person = lp; src = pool; isPrio = true; luckyPrioUse(lp); }
     }
-    if(!person) break; // hàng chờ thường trống và không còn ai có data thưởng
+    if(!person) continue; // hàng chờ thường trống, người có data thưởng đều đã từng nhận số này → bỏ qua số này, xét số kế tiếp
     // ✂️ Team bị phạt thiếu báo cáo: người tới lượt còn lượt bị cắt → mất lượt này, data chuyển cho người KHÔNG bị cắt
     if(!isPrio && penaltySkipLeft(person) > 0){
       const pick = arr=>arr.find(p=>penaltySkipLeft(p)===0 && !priorAssignees.has(p.id)) || arr.find(p=>penaltySkipLeft(p)===0);
