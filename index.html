@@ -12873,7 +12873,7 @@ function attCalc(){ // trả về từng BUỔI chưa tính: vào sáng tính ng
   Object.keys(attImp.days).sort().forEach(d=>{
     if(d < ATT_FROM || d > today) return;
     const day = attImp.days[d]; if(!Object.values(day).some(v=>v.am || v.amOut || v.pm || v.pmOut)) return; // cả công ty nghỉ
-    const full = d < today || hh >= 14, dayEnd = d < today || hh >= 19; // đã qua giờ vào chiều / đã hết ngày làm
+    const past = d < today, dayEnd = past || hh >= 19; // ⏱ 1/12: tải lúc nào tính lúc đó — ai ĐÃ chấm thì tính ngay; ai CHƯA chấm thì chờ tới lần tải hôm sau mới kết luận quên / nghỉ
     Object.entries(day).forEach(([mid, v])=>{ const uid = attMap[mid], u = uid && uid!=='-' && state.users.find(x=>x.id===uid);
       if(!u || !ATT_ROLES.includes(u.role)) return;
       const prev = (attDaysDone[d] && attDaysDone[d][u.id]) || {}, off = !(v.am || v.amOut || v.pm || v.pmOut);
@@ -12883,14 +12883,15 @@ function attCalc(){ // trả về từng BUỔI chưa tính: vào sáng tính ng
         if(!v[key]) return {s: 'miss'}; const early = olim[ses] - attMin(v[key]); if(early <= 0) return {s: 'ok'};
         const pk = attPickPass(pool, d); return pk ? (Number(pool[pk].min) >= early ? {s: 'pass', early, pass: pk} : {s: 'early', early, pass: pk}) : {s: 'early', early}; };
       let amS = prev.amS || null, amNew = false;
-      if(!amS){ if(v.am) amS = st('am'); else if(full) amS = off ? 'off' : st('am'); amNew = !!amS; }
+      const aftStarted = !!(v.pm || v.pmOut); // đã chấm buổi chiều → buổi sáng đã khép lại
+      if(!amS){ if(v.am) amS = st('am'); else if(past || aftStarted) amS = off ? 'off' : st('am'); amNew = !!amS; }
       const duty = !!(v.am && attDuty && attDuty[attWeekKey(d)] && attDuty[attWeekKey(d)]===attTeamKey(u) && attMin(v.am) <= attMin(c.inTime || '07:30') - ATT_DUTY_EARLY); // 🧹 trực nhật: vào ≤ 07:15
       if(amS) rows.push({d, ses: 'am', mid, u, v, s: amS, duty, done: !amNew});
       if(!amS) return; // buổi sáng chưa rõ → các buổi sau cũng chờ
       if(prev.aoS) rows.push({d, ses: 'ao', mid, u, v, s: prev.aoS, done: true});
-      else if(full) rows.push(Object.assign({d, ses: 'ao', mid, u, v, done: false}, outSt('ao', 'amOut', 'am')));
+      else if(past || aftStarted) rows.push(Object.assign({d, ses: 'ao', mid, u, v, done: false}, outSt('ao', 'amOut', 'am')));
       if(prev.pmS) rows.push({d, ses: 'pm', mid, u, v, s: prev.pmS, done: true});
-      else if(full) rows.push({d, ses: 'pm', mid, u, v, s: off ? 'off' : st('pm'), done: false});
+      else if(v.pm || past) rows.push({d, ses: 'pm', mid, u, v, s: off ? 'off' : st('pm'), done: false});
       if(prev.poS) rows.push({d, ses: 'po', mid, u, v, s: prev.poS, done: true});
       else if(dayEnd) rows.push(Object.assign({d, ses: 'po', mid, u, v, done: false}, outSt('po', 'pmOut', 'pm'))); });
   });
@@ -12908,7 +12909,7 @@ function attDutyHtml(){
 function attImportHtml(){
   const me = currentUser(); if(!me || me.role!=='general_manager') return '';
   const head = `<div class="lk-box" style="margin-top:14px;"><h3>📥 Nhập file chấm công</h3>
-    <div class="lk-sub" style="margin:-4px 0 10px;">Tải "Tất cả báo cáo" (.xls) từ máy chấm công rồi chọn file. Tính từ ${fmtDate(ATT_FROM)} · tải lúc <b>8h</b> → vào sáng hôm nay + ra chiều hôm qua · tải sau <b>14h</b> → ra trưa, vào chiều + người quên chấm sáng · mỗi lần chấm chỉ tính 1 lần · nghỉ cả ngày thì bỏ qua · muộn / về sớm / quên chấm: mỗi lỗi −2 · về sớm mà hôm đó đã bấm "Dùng phiếu" → không trừ (mỗi ngày 1 phiếu, không cộng dồn).</div>
+    <div class="lk-sub" style="margin:-4px 0 10px;">Tải "Tất cả báo cáo" (.xls) từ máy chấm công rồi chọn file. Tính từ ${fmtDate(ATT_FROM)} · tải lúc nào tính lúc đó: ai đã chấm thì tính ngay (vào sáng, ra trưa, vào chiều) · ai chưa chấm / ra chiều → tính ở lần tải sáng hôm sau · mỗi lần chấm chỉ tính 1 lần · nghỉ cả ngày thì bỏ qua · muộn / về sớm / quên chấm: mỗi lỗi −2 · về sớm mà hôm đó đã bấm "Dùng phiếu" → không trừ (mỗi ngày 1 phiếu, không cộng dồn).</div>
     ${attDutyHtml()}
     <input type="file" accept=".xls,.xlsx" onchange="attParseFile(this)">`;
   if(!attImp || !attMap) return head + '</div>';
