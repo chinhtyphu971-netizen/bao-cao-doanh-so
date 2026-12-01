@@ -2473,7 +2473,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             <p style="color:var(--ink-soft); font-size:13.5px; margin-top:-2px;">Data bạn tự kiếm được (không phải hệ thống tự chia) — tự ghi lại để theo dõi riêng</p>
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 10px;">
               <button class="btn-primary" onclick="addSelfLeadRow()">+ Thêm dòng</button>
-              <button class="btn-ghost" onclick="selfBulkOpen()">📋 Nhập nhiều SĐT</button>
+              <button class="btn-ghost" id="selfBulkOpenBtn" style="display:none;" onclick="selfBulkOpen()">📋 Nhập nhiều SĐT</button>
             </div>
             <div class="table-wrap"><table id="selfLeadsTable" class="rtable"></table></div>
           </div>
@@ -15987,7 +15987,9 @@ function selfBulkParse(text){
   });
   return {ok, dup, bad};
 }
+function selfBulkOk(){ const me = currentUser(); return !!(me && me.role==='general_manager'); } // 🔒 1/12: chỉ Quản lý chung được nhập hàng loạt Data tự tìm
 function selfBulkOpen(){
+  if(!selfBulkOk()){ showToast('Chỉ Quản lý chung được nhập nhiều SĐT cùng lúc — bạn thêm từng dòng nhé'); return; }
   document.getElementById('loyalModalBody').innerHTML = `<h2>📋 Nhập nhiều SĐT</h2>
     <p class="goal-hint" style="margin:0 0 8px;">Dán danh sách số điện thoại hoặc link Facebook — mỗi dòng 1 số / 1 link (có thể ghi tên khách phía sau, VD <b>0912345678 Chị Hoa</b>), hoặc cách nhau bằng dấu phẩy. App tự làm sạch số, bỏ số trùng.</p>
     <textarea id="selfBulkText" rows="8" style="width:100%; box-sizing:border-box;" placeholder="0912345678 Chị Hoa&#10;0987 654 321&#10;+84 903 111 222 Shop Lan" oninput="selfBulkPreview()"></textarea>
@@ -16007,7 +16009,7 @@ function selfBulkPreview(){
   if(btn){ btn.disabled = !r.ok.length; btn.textContent = r.ok.length ? `Thêm ${r.ok.length} số` : 'Thêm'; }
 }
 function selfBulkSave(){
-  const me = currentUser(); if(!me) return;
+  const me = currentUser(); if(!me || !selfBulkOk()) return;
   const r = selfBulkParse((document.getElementById('selfBulkText')||{}).value); if(!r.ok.length) return;
   const source = (document.getElementById('selfBulkSource')||{}).value || '', status = (document.getElementById('selfBulkStatus')||{}).value || '', note = String((document.getElementById('selfBulkNote')||{}).value||'').trim();
   const now = nowMs(), up = {};
@@ -18561,6 +18563,7 @@ function enterApp(){
   document.getElementById('navManager').style.display = (isManagerRole && !isMkt && !isMktManager) ? 'block' : 'none';
   // 🎯 Mục tiêu: Sale + Quản lý team tự đặt mục tiêu; Quản lý chung xem tất cả + chọn lịch nghỉ CN
   document.getElementById('navGoals').style.display = ['staff','team_manager','general_manager'].includes(user.role) ? 'block' : 'none';
+  { const sb = document.getElementById('selfBulkOpenBtn'); if(sb) sb.style.display = user.role==='general_manager' ? '' : 'none'; } // 🔒 nhập hàng loạt Data tự tìm: chỉ Quản lý chung
   { const na = document.getElementById('navAttMine'); if(na) na.style.display = ['staff','team_manager','mkt','mkt_manager','general_manager'].includes(user.role) ? 'block' : 'none'; } // ⏰ xem công của mình
   { const ri = document.getElementById('navItem_mgrRecare'); if(ri) ri.style.display = ['general_manager','data_manager'].includes(user.role) ? 'flex' : 'none'; } // ♻️ nhập data chăm sóc lại
   document.getElementById('navInbox').style.display = user.role!=='packer' ? 'block' : 'none'; // 💬 hộp thư riêng (đóng gói dùng chat ngay trong bàn đóng)
