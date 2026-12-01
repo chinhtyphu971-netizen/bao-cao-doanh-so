@@ -197,9 +197,9 @@ async function attSpin(D, uid, u, pool, res) {
   if (!prizes.length) return res.status(500).json({error: 'Chưa cài giải thưởng.'});
   const f = pool === 'attvip' ? 'vip' : 'left', bRef = D.ref('attBal/' + uid);
   let held = await txTake(bRef, cur => Number(cur[f]) > 0 ? Object.assign({}, cur, {[f]: Number(cur[f]) - 1}) : undefined), viaSelf = false;
-  if (!held.committed && pool === 'att' && SELF_ROLES.includes(u.role) && Number((held.snapshot && held.snapshot.val() || {}).left || 0) >= 0) { // hết lượt chấm công → dùng lượt từ Data tự tìm (đang ÂM lượt vì đi muộn thì không)
+  if (!held.committed && pool === 'att' && SELF_ROLES.includes(u.role)) { // hết lượt chấm công → dùng lượt từ Data tự tìm · 1/12: TÍNH CHUNG — lượt Data tự tìm bù vào phần ÂM (âm 1 + 2 lượt data → còn quay được 1)
     const earned = await selfEarned(D, uid);
-    held = await bRef.transaction(cur => { cur = cur || {}; const sp = Number(cur.selfSpun) || 0; return sp < earned ? Object.assign({}, cur, {selfSpun: sp + 1}) : undefined; });
+    held = await bRef.transaction(cur => { cur = cur || {}; const sp = Number(cur.selfSpun) || 0, neg = Math.min(0, Number(cur.left) || 0); return earned - sp + neg > 0 ? Object.assign({}, cur, {selfSpun: sp + 1}) : undefined; });
     viaSelf = held.committed;
   }
   if (!held.committed) return res.status(400).json({error: pool === 'attvip' ? 'Bạn chưa có lượt VIP — đúng giờ 5 ngày liên tiếp để có.' : 'Bạn chưa có lượt quay chuyên cần — vào làm đúng giờ' + (SELF_ROLES.includes(u.role) ? ' hoặc có đủ 15 SĐT / link FB mới đã liên hệ / nhắn tin trong Data tự tìm hôm nay' : '') + ' để có.'});
