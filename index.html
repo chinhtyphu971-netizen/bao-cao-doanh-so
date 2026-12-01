@@ -12491,7 +12491,8 @@ function luckyRevenueOf(uid, day){ let s = 0; (state.invoices||[]).forEach(inv=>
 // Lượt 1 (đạt mốc đầu) vẫn giới hạn N người sớm nhất / ngày; ai đã có lượt 1 thì lên 2×, 3× mốc… được quay tiếp.
 // Bản ghi: luckySpin/{ngày}/{khoá} — lượt 1 = uid (cũ), lượt n = uid_t{n}, lượt quay thêm (giải +1 lượt) = uid_x
 function luckyRecs(){ return Object.entries(luckyToday||{}).filter(([k,r])=>r && r.uid).map(([k,r])=>Object.assign({_k: k}, r)); }
-const LUCKY_BONUS_EVERY = 5; // 🎁 cứ quay đủ 5 lượt theo mốc (ĐẾM GỘP qua các ngày) → tặng thêm 1 lượt, để dành được — máy chủ giữ ở luckyBonus/{uid} = {n, left}
+const LUCKY_BONUS_EVERY = 5, LUCKY_BONUS_SM = 6; // 1/12: Sale / MKT / Chuyên cần = 6 lượt tặng 1 (kho vẫn 5) · mốc kế tiếp lưu ở luckyBonus/{uid}/next
+function luckyBonusNext(b){ b = b || {}; const n = Number(b.n)||0; return Number(b.next) || (n + LUCKY_BONUS_SM - (n % 5)); } // 🎁 cứ quay đủ 5 lượt theo mốc (ĐẾM GỘP qua các ngày) → tặng thêm 1 lượt, để dành được — máy chủ giữ ở luckyBonus/{uid} = {n, left}
 let luckyBonusMe = {};
 function luckyTier(r){ return r && (r.extra || r.bonus) ? 0 : (Number(r && r.tier) || 1); }
 function luckyRankLabel(r){ return r.bonus ? '🎁' : r.extra ? '+' : (luckyTier(r) > 1 ? 'L' + luckyTier(r) : (r.rank || '•')); }
@@ -12510,7 +12511,7 @@ function luckyMyState(){
   else if(!tiers.has(1)){ if(earned >= 1) next = 1; } // không giới hạn số người
   else for(let t = 2; t <= earned; t++) if(!tiers.has(t)){ next = t; break; }
   const top = Math.max(0, ...[...tiers]); // lượt cao nhất đã quay
-  const toBonus = LUCKY_BONUS_EVERY - (bonusN % LUCKY_BONUS_EVERY); // còn mấy lượt nữa thì được tặng (đếm gộp nhiều ngày)
+  const toBonus = Math.max(1, luckyBonusNext(luckyBonusMe) - bonusN); // còn mấy lượt nữa thì được tặng (đếm gộp nhiều ngày, 6 lượt tặng 1)
   return {pool, c, rev, rev2, mine, recs, extra, used, next, toBonus, bonusLeft, bonusN, earned, top, nextGoal: (top + 1) * c.threshold, left: Math.max(0, c.maxPerDay - used), canSpin: !!next};
 }
 function luckyPrizeLabel(p){ return p ? (p.name || p.short || '') : ''; }
@@ -12624,7 +12625,7 @@ function luckyAutoPrompt(){
   if(document.querySelector('.modal-backdrop.show')) return;
   if(!luckyCelebrate(luckyOpen, s.next==='bonus' ? '🎁 Bạn được tặng 1 lượt ĐẶC BIỆT — mời quay!' : '🎉 Chúc mừng! Bạn đã đạt mốc — mời quay 👑 Vòng quay VIP!')) return;
   luckyAutoShown = k; try{ localStorage.setItem(k, '1'); }catch(e){}
-  showToast(s.next==='bonus' ? `🎁 Bạn có ${s.bonusLeft} lượt quay tặng (cứ đủ ${LUCKY_BONUS_EVERY} lượt được tặng 1) — mời quay!` : s.next > 1 ? `🎉 Bạn đạt mốc lượt ${s.next} — mời quay tiếp!` : '🎉 Bạn đã đạt mốc — mời quay 👑 Vòng quay VIP!');
+  showToast(s.next==='bonus' ? `🎁 Bạn có ${s.bonusLeft} lượt quay tặng (cứ đủ ${LUCKY_BONUS_SM} lượt được tặng 1) — mời quay!` : s.next > 1 ? `🎉 Bạn đạt mốc lượt ${s.next} — mời quay tiếp!` : '🎉 Bạn đã đạt mốc — mời quay 👑 Vòng quay VIP!');
 }
 // 🎨 Biểu tượng trên từng ô vòng quay: quản lý tự chọn (ô "Hình"), bỏ trống thì app tự đoán theo tên giải
 function luckyIcon(p){
@@ -12718,7 +12719,7 @@ function luckyModalRender0(){
     const res = luckyResult, k = res && res.prize ? res.prize.kind : '';
     const btn = bal > 0 ? `<button class="btn-primary lucky-spin-btn" ${luckySpinning ? 'disabled' : ''} onclick="luckySpinGo()">${luckySpinning ? 'Đang quay…' : (P==='attvip' ? `📱 QUAY LƯỢT VIP (còn ${bal})` : `⏰ QUAY NGAY (còn ${bal} lượt)`)}</button>` : '';
     const sw = !a || luckySpinning ? '' : (P==='att' && a.vip > 0 ? `<button class="btn-ghost" style="margin-top:8px; width:100%;" onclick="luckyOpenAttVip()">🌟 Sang vòng VIP — bạn có ${a.vip} lượt VIP</button>` : (P==='attvip' && a.left > 0 ? `<button class="btn-ghost" style="margin-top:8px; width:100%;" onclick="luckyOpenAtt()">⏰ Về vòng Chuyên cần (${a.left} lượt)</button>` : ''));
-    let act = res && res.prize && !luckySpinning ? `<div class="lucky-result"><div class="lucky-res-t">CHÚC MỪNG BẠN TRÚNG</div><div class="lucky-res-n">${escHtml(luckyIcon(res.prize))} ${escHtml(luckyPrizeLabel(res.prize))}</div><div class="lucky-muted">${escHtml((LUCKY_KIND_NOTE[k] || LUCKY_KIND_NOTE.manual)(res.prize.n))}${(k||'manual')==='manual' && luckyEarlyExp(todayStr(), res.prize) ? ` Hạn dùng ${LUCKY_EARLY_DAYS} ngày — đến hết ${escHtml(fmtDate(luckyEarlyExp(todayStr(), res.prize)))}. Hôm muốn về sớm, vào 🎁 Quà của tôi bấm "Dùng hôm nay".` : ''}</div>${res.gift ? '<div class="lucky-teaser" style="margin-top:8px;">🎁 Đủ 5 lượt — bạn được tặng <b>1 lượt đặc biệt</b> ở vòng quay Sale / MKT của mình!</div>' : ''}</div>${btn}` : btn;
+    let act = res && res.prize && !luckySpinning ? `<div class="lucky-result"><div class="lucky-res-t">CHÚC MỪNG BẠN TRÚNG</div><div class="lucky-res-n">${escHtml(luckyIcon(res.prize))} ${escHtml(luckyPrizeLabel(res.prize))}</div><div class="lucky-muted">${escHtml((LUCKY_KIND_NOTE[k] || LUCKY_KIND_NOTE.manual)(res.prize.n))}${(k||'manual')==='manual' && luckyEarlyExp(todayStr(), res.prize) ? ` Hạn dùng ${LUCKY_EARLY_DAYS} ngày — đến hết ${escHtml(fmtDate(luckyEarlyExp(todayStr(), res.prize)))}. Hôm muốn về sớm, vào 🎁 Quà của tôi bấm "Dùng hôm nay".` : ''}</div>${res.gift ? '<div class="lucky-teaser" style="margin-top:8px;">🎁 Đủ 6 lượt — bạn được tặng <b>1 lượt đặc biệt</b> ở vòng quay Sale / MKT của mình!</div>' : ''}</div>${btn}` : btn;
     if(!act) act = `<div class="lucky-muted" style="text-align:center;">${a && a.selfOnly ? `Hết lượt — thêm ${selfSpinInfo((currentUser()||{}).id).need} SĐT / link FB mới (trạng thái Đã liên hệ / nhắn tin) vào Data tự tìm hôm nay để có lượt tiếp (mỗi ${selfPerOf(todayStr())} số = 1 lượt).` : a && a.left < 0 ? `Bạn đang âm ${Math.abs(a.left)} lượt (vào muộn). Bù bằng cách vào đúng giờ, hoặc tìm thêm Data tự tìm (mỗi ${selfPerOf(todayStr())} số hợp lệ = 1 lượt).` : `Vào làm đúng giờ cả buổi sáng và buổi chiều để có lượt quay. Đúng giờ 5 ngày liên tiếp được thêm 1 lượt ở 👑 vòng VIP của bạn (có giải 8.868.000đ 💰).`}</div>`;
     const rows = luckyMineOnly(luckyRecs().filter(r=>r.pool===P)).sort((x,y)=>(x.at||0)-(y.at||0));
     box.innerHTML = `${sw}<div class="lucky-wheel-wrap"><div class="lucky-pointer"></div><div id="luckyWheel" class="lucky-wheel" style="transform:rotate(${luckyRot}deg);">${luckyWheelSvg(luckyWheelList(c))}</div></div>
@@ -12927,7 +12928,7 @@ function attImportHtml(){
     if(r.s==='ok'){ if(r.ses==='am' || r.ses==='pm') b.ok++; } else b[r.s]++; b.delta += attPts(r); if(r.duty){ b.duty = (b.duty||0) + 1; b.delta += 1; } });
   const list = Object.values(by).sort((a,b)=>a.u.name.localeCompare(b.u.name,'vi')), todo = list.filter(b=>b.todo);
   const ds = Array.from(new Set(rows.map(r=>r.d))).sort();
-  return head + `<div style="margin-top:12px;">File <b>${escHtml(attImp.file)}</b> · ${ds.length ? `ngày ${fmtDate(ds[0])} → ${fmtDate(ds[ds.length-1])}` : `chưa có buổi nào từ ${fmtDate(ATT_FROM)}`} · <span class="history-link" onclick="attMap = Object.fromEntries(Object.entries(attMap).filter(([k,v])=>!attImp.names[k])); renderLuckyMgrCard(true)">sửa ghép người</span></div>
+  return head + `<div style="margin-top:12px;">File <b>${escHtml(attImp.file)}</b> · ${ds.length ? `ngày ${fmtDate(ds[0])} → ${fmtDate(ds[ds.length-1])}` : `chưa có buổi nào từ ${fmtDate(ATT_FROM)}`} · <span class="history-link" onclick="askConfirm('Ghép lại người trên máy chấm công?', 'Bảng ghép sẽ hiện ra để chọn lại tài khoản cho TẤT CẢ người trong file. Chỉ dùng khi ghép sai. Nếu lỡ mở: đừng bấm Lưu, tải lại trang là về như cũ.', ()=>{ attMap = Object.fromEntries(Object.entries(attMap).filter(([k,v])=>!attImp.names[k])); renderLuckyMgrCard(true); })">sửa ghép người</span></div>
     ${list.length ? `<div class="table-wrap" style="max-height:440px; overflow:auto; margin-top:8px;"><table class="lk-ptable"><thead><tr><th>Người</th><th class="num">Ngày</th><th class="num">Đúng giờ</th><th class="num">Muộn</th><th class="num">Về sớm</th><th class="num">Quên chấm</th><th class="num">Lượt ±</th><th></th></tr></thead><tbody>
     ${list.map(b=>`<tr><td>${escHtml(b.u.name)} <span class="lk-sub">· máy: ${escHtml(attImp.names[b.mid]||'')}</span></td><td class="num">${b.days}${b.off ? ` <span class="lk-sub">(+${b.off} nghỉ)</span>` : ''}${b.absent ? ` <span class="lk-sub" title="Nghỉ buổi — không chấm lần nào trong buổi: không trừ lượt, mất 0,5 công">(${b.absent} buổi nghỉ)</span>` : ''}</td><td class="num" style="color:#4BE08A;">${b.ok}${b.duty ? ` <span title="Trực nhật — vào trước ${ATT_DUTY_EARLY} phút">🧹+${b.duty}</span>` : ''}</td><td class="num" style="color:#FF7A7A;">${b.late}</td><td class="num" style="color:#FF7A7A;">${b.early}${b.pass ? ` <span class="lk-sub" title="Đã bấm dùng phiếu về sớm hôm đó — không trừ">(+${b.pass} dùng phiếu)</span>` : ''}</td><td class="num" style="color:#FF7A7A;">${b.miss}</td><td class="num"><b style="color:${b.delta >= 0 ? '#4BE08A' : '#FF7A7A'};">${b.delta > 0 ? '+' : ''}${b.delta}</b></td><td class="lk-sub">${b.todo ? '' : '✓ đã nhập'}${b.done && b.todo ? `${b.done} buổi đã nhập trước` : ''}</td></tr>`).join('')}
     </tbody></table></div>
@@ -13182,7 +13183,8 @@ function luckyRevokeDo(r, tm, rev){ {
     const src = luckyToday[r._k]; if(src) src.revoked = true;
     fbRoot.update(up).then(()=>fbRoot.child('luckyBonus/' + r.uid).transaction(cur=>{ // bớt 1 lượt khỏi bộ đếm 🎁; lượt bị thu hồi từng làm tròn 5 → bớt lượt tặng (nếu còn)
       if(!cur) return cur; const n = Number(cur.n)||0; if(n <= 0) return cur;
-      return Object.assign({}, cur, {n: n - 1, left: Math.max(0, (Number(cur.left)||0) - (n % LUCKY_BONUS_EVERY === 0 ? 1 : 0))});
+      const nx = luckyBonusNext(cur), wasGift = n === nx - LUCKY_BONUS_SM; // lượt bị thu hồi đúng là lượt vừa làm tròn mốc tặng → bớt lượt tặng, lùi mốc
+      return Object.assign({}, cur, {n: n - 1, next: wasGift ? nx - LUCKY_BONUS_SM : nx, left: Math.max(0, (Number(cur.left)||0) - (wasGift ? 1 : 0))});
     })).catch(()=>{ if(src) src.revoked = false; });
   }
 }
