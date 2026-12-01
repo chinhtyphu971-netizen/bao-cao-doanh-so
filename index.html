@@ -4003,6 +4003,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <input type="checkbox" id="editUserCanPackers" style="width:auto; min-height:0;">
       <span>🔑 Được tạo / quản lý tài khoản <b>Nhân viên đóng gói</b></span>
     </label>
+    <div class="field" id="editUserCoverRow" style="display:none;">
+      <label>🤝 Quản lý thêm data của <span style="font-weight:400; color:var(--ink-soft);">(lên đơn cho khách của người này vẫn tự nhận đúng Nguồn MKT — data không bị chuyển)</span></label>
+      <div id="editUserCoverList" style="display:flex; flex-wrap:wrap; gap:4px 12px; max-height:140px; overflow:auto;"></div>
+    </div>
     <label class="field" id="editUserCanDepositsRow" style="display:none; flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
       <input type="checkbox" id="editUserCanDeposits" style="width:auto; min-height:0;">
       <span>💰 Kế toán: xem <b>Tổng hợp hoá đơn đã cọc</b> (kèm ảnh chuyển khoản)</span>
@@ -5722,6 +5726,10 @@ function invPhoneInput(el){
     refreshInvoiceSourceBox();
     applyOldCustomerDeposit();
     autofillInvoiceCustomerName(detectLeadName(sid, cp));
+    coverPhoneLookup(sid, cp).then(hit=>{ // 🤝 Sale đang quản lý thêm data của người khác → lấy Nguồn / tên khách từ data của người đó
+      if(!hit || currentInvoiceDraft!==d || cleanPhone(d.customerPhone)!==cp) return;
+      if(hit.source && !d.leadSource && !d._sourcePicked){ d.leadSource = hit.source; d._sourcePicked = false; refreshInvoiceSourceBox(); }
+      if(hit.name) autofillInvoiceCustomerName(hit.name); });
     closedPhoneLookup(cp).then(found=>{ // SĐT từng được Sale KHÁC chốt → Nguồn "Khách cũ"
       if(!found || currentInvoiceDraft!==d || cleanPhone(d.customerPhone)!==cp) return;
       const src2 = detectInvoiceSource(sid, cp, d.id) || '';
@@ -5739,6 +5747,19 @@ function invPhoneInput(el){
 //  1) SĐT đã từng được chốt ở BẤT KỲ Sale nào → "Khách cũ"
 //  2) Không thì CHỈ lấy Nguồn từ data của chính Sale lên hoá đơn (data được chia, rồi tới Data tự tìm)
 //  3) Không có → để trống (không mượn Nguồn từ data của Sale khác, tránh ghi sai nguồn/lộ data)
+// 🤝 QUẢN LÝ THÊM DATA: users/{id}/coverFor = {uidKhác: true} (Quản lý chung chọn ở Sửa tài khoản) → khi lên hoá đơn,
+// SĐT không có trong data của chính mình thì tra thêm data được chia + Data tự tìm của người được quản lý thêm (data KHÔNG bị chuyển)
+const coverSelfCache = {};
+function coverPhoneLookup(saleId, phone){
+  const u = state.users.find(x=>x.id===saleId), ids = Object.keys((u && u.coverFor) || {}), norm = normalizePhone(phone);
+  if(!ids.length || !norm || !fbLeads) return Promise.resolve(null);
+  return Promise.all([fbLeads.orderByChild('phoneNorm').equalTo(norm).once('value'), fbLeads.orderByChild('phone').equalTo('0' + norm).once('value')]).then(snaps=>{
+    let hit = null; snaps.forEach(sn=>sn.forEach(ch=>{ const v = ch.val() || {}; if(hit || !ids.includes(v.assignedTo)) return; const src = leadSource(v); hit = {source: src && src!=='—' ? src : '', name: String(v.customerName||'').trim()}; }));
+    if(hit && hit.source) return hit;
+    return Promise.all(ids.map(id=>coverSelfCache[id] ? Promise.resolve(coverSelfCache[id]) : fbSelfLeads.orderByChild('userId').equalTo(id).once('value').then(s=>(coverSelfCache[id] = Object.values(s.val()||{}))))).then(lists=>{
+      const r = [].concat(...lists).filter(l=>l && normalizePhone(l.phone)===norm).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0];
+      return r ? {source: (r.source && r.source!=='—') ? r.source : (hit && hit.source) || '', name: String(r.customerName||'').trim() || (hit && hit.name) || ''} : hit; });
+  }).catch(()=>null); }
 function detectInvoiceSource(saleId, phone, invoiceId){
   const norm = normalizePhone(phone);
   if(!norm) return '';
@@ -23865,6 +23886,8 @@ function openEditUserModal(userId){
   document.getElementById('editUserCanPackers').checked = !!u.canManagePackers;
   document.getElementById('editUserCanDepositsRow').style.display = document.getElementById('editUserCanPackersRow').style.display;
   document.getElementById('editUserCanDeposits').checked = !!u.canViewDeposits;
+  { const showCover = !!(me0 && me0.role==='general_manager' && (u.role==='staff' || u.role==='team_manager')); const cr = document.getElementById('editUserCoverRow'); cr.style.display = showCover ? 'block' : 'none';
+    if(showCover){ const cf = u.coverFor || {}; document.getElementById('editUserCoverList').innerHTML = state.users.filter(x=>x.id!==u.id && (x.role==='staff' || x.role==='team_manager')).sort((a,b)=>a.name.localeCompare(b.name,'vi')).map(x=>`<label style="display:inline-flex; gap:4px; align-items:center; font-size:13px; cursor:pointer;"><input type="checkbox" class="editUserCoverCb" value="${x.id}" ${cf[x.id] ? 'checked' : ''} style="width:auto; min-height:0;">${escHtml(x.name)}${x.loginBlocked ? ' <span class="lk-sub">(nghỉ)</span>' : ''}</label>`).join(''); } }
   document.getElementById('editUserError').textContent = '';
   document.getElementById('editUserModal').classList.add('show');
 }
@@ -23912,6 +23935,10 @@ function saveEditUser(){
     patch.canManagePackers = u.canManagePackers || null;
     u.canViewDeposits = !!document.getElementById('editUserCanDeposits').checked;
     patch.canViewDeposits = u.canViewDeposits || null;
+  }
+  if(document.getElementById('editUserCoverRow').style.display!=='none'){ // 🤝 quản lý thêm data của người khác
+    const cf = {}; document.querySelectorAll('.editUserCoverCb:checked').forEach(cb=>{ cf[cb.value] = true; });
+    u.coverFor = Object.keys(cf).length ? cf : null; patch.coverFor = u.coverFor;
   }
   fbUpdateUser(u.id, patch);
   showToast(`Đã cập nhật thông tin của ${newName}`);
