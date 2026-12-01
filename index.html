@@ -24108,11 +24108,15 @@ function applyPermissionChange(userId){
     : isMktRole ? `${roleLabel(newRole)} (${mktBranchName(newMktBranchId)})`
     : roleLabel(newRole);
   askConfirm('Đổi quyền', `Đổi vai trò của ${u.name} thành ${desc}?`, ()=>{
+    const oldBranch = u.branchId || '';
     u.role = newRole;
     u.branchId = newBranchId;
     u.mktBranchId = newMktBranchId;
     u.assignedSources = newAssignedSources;
     fbUpdateUser(u.id, {role:newRole, branchId:newBranchId, mktBranchId:newMktBranchId, assignedSources:newAssignedSources});
+    if((newBranchId||'') !== oldBranch){ // 🎯 chuyển team → mục tiêu THÁNG NÀY + việc hôm nay đi theo sang team mới (Quản lý team mới thấy được) · tháng cũ giữ ở team cũ
+      const m = todayStr().slice(0,7), d = todayStr();
+      [`goals/${m}/${u.id}`, `goalDaily/${d}/${u.id}`].forEach(path=>fbRoot.child(path).once('value').then(sn=>{ if(sn.exists()) return fbRoot.child(path + '/branchId').set(newBranchId || ''); }).catch(()=>{})); }
     showToast(`Đã cập nhật quyền cho ${u.name}`);
     if(isSelf){ enterApp(); } else { renderMgrSettings(); }
   });
