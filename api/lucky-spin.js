@@ -74,13 +74,13 @@ module.exports = async (req, res) => {
     const dayStart = Date.parse(day + 'T00:00:00+07:00'), tomorrow = vnDay(dayStart + 86400000 + 3600000);
     let revenue = 0, revenue2 = 0; // revenue2: doanh thu nguồn (chỉ MKT)
     if (pool === 'mkt') { // MKT: số SĐT hợp lệ đã nhập hôm nay (chỉ số hợp lệ, đã lọc trùng mới được ghi vào kho)
-      const ls = await D.ref('leads').orderByChild('createdBy').equalTo(uid).once('value');
-      ls.forEach(c => { const v = c.val(); const t = Number(v && v.importedAt); if (t >= dayStart && t < dayStart + 86400000) revenue++; });
+      // 💾 Chỉ đọc data CÓ THAY ĐỔI HÔM NAY (_u ≥ 0h) — data nhập hôm nay chắc chắn nằm trong đây. Trước đây đọc TOÀN BỘ data MKT này từng nhập (rất nặng, tốn dung lượng mỗi lần quay)
+      const cs = await D.ref('leads').orderByChild('_u').startAt(dayStart).once('value');
+      cs.forEach(c => { const v = c.val(); const t = Number(v && v.importedAt); if (v && v.createdBy === uid && t >= dayStart && t < dayStart + 86400000) revenue++; });
       // 💵 + doanh thu Sale chốt HÔM NAY từ các Nguồn MKT này phụ trách (data chốt hôm nay đều được sửa hôm nay → lọc theo _u)
       const clean = x => String(x || '').normalize('NFC').replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ').replace(/\s+/g, ' ').trim();
       const srcs = new Set((u.assignedSources || []).map(clean).filter(Boolean));
       if (srcs.size) {
-        const cs = await D.ref('leads').orderByChild('_u').startAt(dayStart).once('value');
         cs.forEach(c => { const v = c.val(); if (!v || v.status !== 'Đã chốt' || v.recare || v.closedDate !== day) return;
           let src = v.source; if (!src && v.raw) { const k = Object.keys(v.raw).find(k => /ngu[oôồ]n/i.test(k) || /source/i.test(k)); if (k) src = v.raw[k]; }
           if (srcs.has(clean(src))) revenue2 += Number(v.closedAmount) || 0; });
