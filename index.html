@@ -12575,8 +12575,8 @@ function luckyWheelList(c){ return (c.prizes||[]).filter(p=>!(luckyGrandYear && 
 function luckyJackpotCheck(){
   const me = currentUser(); if(!me) return;
   let seen = {}; try{ seen = JSON.parse(localStorage.getItem('lucky_jp_seen') || '{}'); }catch(e){}
-  const fresh = luckyMineOnly(luckyRecs()).filter(r=>!r.revoked && luckyIsJackpot(r.prize) && !seen[luckyDate + '/' + r._k] && nowMs() - Number(r.at||0) < 3*3600000).sort((a,b)=>(a.at||0)-(b.at||0));
-  if(!fresh.length) return;
+  const fresh = luckyRecs().filter(r=>!r.revoked && luckyIsJackpot(r.prize) && !seen[luckyDate + '/' + r._k] && nowMs() - Number(r.at||0) < 3*3600000).sort((a,b)=>(a.at||0)-(b.at||0));
+  if(!fresh.length) return; // 🎆 Jackpot: VẪN báo pháo hoa cho mọi người (chỉ bảng kết quả là riêng tư)
   fresh.forEach(r=>{ seen[luckyDate + '/' + r._k] = 1; }); try{ localStorage.setItem('lucky_jp_seen', JSON.stringify(seen)); }catch(e){}
   const r = fresh[fresh.length-1], mine = r.uid===me.id;
   const pz = (r.prize && (r.prize.short || r.prize.name)) || 'Jackpot';
