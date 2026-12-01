@@ -12831,7 +12831,8 @@ function attMin(t){ const a = String(t).split(':'); return Number(a[0])*60 + Num
 // 🕛 Tự chia buổi theo GIỜ CHẤM (không theo cách máy xếp cột): trước 12:30 = buổi sáng · 12:30–16:00 = vào chiều · sau 16:00 = ra về
 const ATT_NOON = 12*60 + 30, ATT_PM_END = 16*60; // 🕧 1/12: vào chiều chỉ tính từ 12:30 (chấm 12:00–12:29 = vẫn là ra trưa) → chặn chấm 12:01 rồi đi ăn tiếp
 function attSplit(list){ const P = Array.from(new Set(list.filter(Boolean))).sort((x, y)=>attMin(x) - attMin(y)), mn = P.map(attMin);
-  const amI = mn.findIndex(x=>x < ATT_NOON), pmI = mn.findIndex(x=>x >= ATT_NOON && x < ATT_PM_END);
+  let amI = mn.findIndex(x=>x < ATT_NOON); const pmI = mn.findIndex(x=>x >= ATT_NOON && x < ATT_PM_END);
+  if(amI >= 0 && mn.filter(x=>x < ATT_NOON).length===1 && mn[amI] >= 10*60) amI = -1; // 🍱 cả buổi sáng chỉ có 1 lần chấm, lúc 10:00–12:29 → đó là RA TRƯA (quên chấm vào sáng), không phải vào sáng muộn
   const am = amI >= 0 ? P[amI] : null, pm = pmI >= 0 ? P[pmI] : null;
   const amOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] < ATT_NOON && i!==amI) return P[i]; return null; })();
   const pmOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] >= ATT_NOON && i!==pmI) return P[i]; return null; })();
