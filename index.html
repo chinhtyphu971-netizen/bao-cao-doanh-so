@@ -16950,6 +16950,7 @@ function renderMgrSelfLeadsList(){
     rows = rows.filter(l=>idsInScope.has(l.userId));
   }
 
+  { const df = document.getElementById('mgrSelfLeadsDateFilter'); if(df && !df.dataset.init){ df.dataset.init = '1'; df.value = todayStr(); } } // 📅 mở lần đầu: mặc định xem HÔM NAY ("Xoá hết bộ lọc" → xem tất cả)
   const dateFilter = document.getElementById('mgrSelfLeadsDateFilter').value;
   if(dateFilter){
     rows = rows.filter(l=>toLocalDateStr(new Date(l.createdAt||0))===dateFilter);
