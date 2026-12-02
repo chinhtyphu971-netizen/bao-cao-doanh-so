@@ -13023,8 +13023,15 @@ function attAllRender(mon){
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><h2 style="margin:0;">📊 Bảng công tháng ${mon.slice(5)}/${mon.slice(0,4)}</h2>
     <div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn-ghost btn-small" onclick="attAllShift('${mon}', -1)">‹ Tháng trước</button><button class="btn-ghost btn-small" onclick="attAllShift('${mon}', 1)" ${mon >= todayStr().slice(0,7) ? 'disabled style="opacity:.4"' : ''}>Tháng sau ›</button><button class="btn-ghost btn-small" onclick="attAllExport('${mon}')">⬇️ Xuất Excel</button><button class="btn-ghost btn-small" onclick="openAttMine(null, '${mon}')">← Xem từng người</button><button class="btn-ghost btn-small" onclick="document.getElementById('attMineModal').classList.remove('show')">Đóng</button></div></div>${body}</div>`;
   m.innerHTML = shell('<div class="lk-sub" style="padding:20px; text-align:center;">Đang tải…</div>');
-  Promise.all([fbRoot.child('attLog').once('value'), fbRoot.child('attVipMonth/' + mon).once('value')]).then(([sn, vs])=>{
+  Promise.all([fbRoot.child('attLog').once('value'), fbRoot.child('attVipMonth/' + mon).once('value'), fbRoot.child('earlyPasses').once('value')]).then(([sn, vs, eps])=>{
     const vipDone = vs.val() || {};
+    // 🕐 Ai đã bấm dùng phiếu về sớm (trong tháng đang xem) — mới nhất trước
+    const passUse = []; Object.entries(eps.val() || {}).forEach(([uid, ps])=>Object.values(ps || {}).forEach(p=>{ if(p && p.use && String(p.use).slice(0,7)===mon) passUse.push({uid, d: p.use, min: Number(p.min)||30, at: Number(p.useAt)||0}); }));
+    passUse.sort((a,b)=>(b.d.localeCompare(a.d)) || (b.at - a.at));
+    const fmtMin = m=>m >= 60 && m % 60===0 ? (m/60) + ' tiếng' : m + ' phút', hm = ts=>ts ? new Date(ts).toTimeString().slice(0,5) : '';
+    const passBox = `<div style="margin:8px 0 10px; padding:10px 12px; border:1px solid rgba(194,65,12,.6); border-radius:12px;"><b style="color:#FB923C;">🕐 Phiếu về sớm đã dùng tháng ${mon.slice(5)}</b> <span class="lk-sub">(${passUse.length} lần)</span>
+      <div style="margin-top:6px;">${passUse.length ? passUse.map(x=>{ const u = state.users.find(y=>y.id===x.uid); const isToday = x.d===todayStr();
+        return `<div style="font-size:13px;${isToday ? ' font-weight:700;' : ''}">${isToday ? '🟠 Hôm nay' : fmtDate(x.d).slice(0,5)} · ${escHtml(u ? u.name : x.uid)} · về sớm ${fmtMin(x.min)} <span class="lk-sub">(được ra từ ${(t=>String(Math.floor(t/60)).padStart(2,'0') + ':' + String(t%60).padStart(2,'0'))(attMin(luckyConf('att').outTime || '17:00') - x.min)}${x.at ? ' · bấm lúc ' + hm(x.at) : ''})</span></div>`; }).join('') : '<span class="lk-sub">Chưa ai dùng</span>'}</div></div>`;
     const all = sn.val() || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {a: attMin(c.inTime || '07:30') + g, c: attMin(c.inNoon || '13:00') + g};
     const users = state.users.filter(u=>ATT_ROLES.includes(u.role) && !u.loginBlocked && all[u.id]);
     // 🏅 Ngày công ty làm việc = ngày có ít nhất 1/2 số người chấm công · đủ công = có mặt mọi ngày đó, không muộn, không quên chấm buổi nào → +1 lượt VIP
@@ -13048,7 +13055,7 @@ function attAllRender(mon){
     if(!attAllRows.length){ m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa có dữ liệu chấm công tháng này.</div>'); return; }
     const red = v=>v ? `<b style="color:#FF7A7A;">${v}</b>` : '<span class="lk-sub">0</span>';
     m.innerHTML = shell(`<div class="lk-sub" style="margin:8px 0;">Giờ vào: sáng ≤ ${escHtml(c.inTime || '07:30')} · chiều (chấm từ 12:30) ≤ ${escHtml(c.inNoon || '13:00')}${g ? ` · cho trễ ${g} phút` : ''} · ra: trưa ≥ ${escHtml(c.outNoon || '11:30')}, chiều ≥ ${escHtml(c.outTime || '17:00')} · công = số buổi có chấm ÷ 2 · ${attAllRows.length} người · bấm tên để xem chi tiết từng ngày</div>
-      ${vipBox}<div class="table-wrap"><table class="lk-ptable"><thead><tr><th>#</th><th>Người</th><th>Team</th><th class="num">Công <span class="lk-sub">(2 buổi = 1)</span></th><th class="num">Buổi đúng giờ</th><th class="num">Buổi muộn</th><th class="num">Phút muộn</th><th class="num">Lần về sớm</th><th class="num">Lần quên chấm</th><th class="num">Buổi nghỉ</th></tr></thead><tbody>
+      ${passBox}${vipBox}<div class="table-wrap"><table class="lk-ptable"><thead><tr><th>#</th><th>Người</th><th>Team</th><th class="num">Công <span class="lk-sub">(2 buổi = 1)</span></th><th class="num">Buổi đúng giờ</th><th class="num">Buổi muộn</th><th class="num">Phút muộn</th><th class="num">Lần về sớm</th><th class="num">Lần quên chấm</th><th class="num">Buổi nghỉ</th></tr></thead><tbody>
       ${attAllRows.map((r, i)=>`<tr><td>${i+1}</td><td><span class="history-link" onclick="openAttMine('${users.find(u=>u.name===r.name).id}', '${mon}')">${escHtml(r.name)}</span></td><td class="lk-sub">${escHtml(r.team)}</td><td class="num"><b>${String(r.cong).replace('.', ',')}</b></td><td class="num" style="color:#4BE08A;">${r.ok}</td><td class="num">${red(r.late)}</td><td class="num">${red(r.lateMin)}</td><td class="num">${red(r.early)}</td><td class="num">${red(r.miss)}</td><td class="num">${r.absent || '<span class="lk-sub">0</span>'}</td></tr>`).join('')}
       </tbody></table></div>`);
   }).catch(e=>{ console.error(e); m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa tải được dữ liệu — kiểm tra mạng.</div>'); });
@@ -15956,12 +15963,26 @@ function mergeManualClosedIntoExisting(manualLeadId, existingLeadId){
 const SELF_LEAD_LEGACY_STATUS = ['Đã nhắn tin','Đã gọi'];
 const SELF_LEAD_STATUS_OPTIONS = LEAD_STATUS_OPTIONS;
 function selfLeadStatusOpts(cur){ return SELF_LEAD_STATUS_OPTIONS.concat(cur && !SELF_LEAD_STATUS_OPTIONS.includes(cur) ? [cur] : []); }
+// 📅 Bộ lọc ngày cho Data tự tìm (mặc định: hôm nay) — theo ngày thêm dòng
+let selfLeadsDay = 'today';
+function selfLeadDayOf(l){ const t = Number(l.createdAt)||0; if(!t) return ''; const x = new Date(t); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; }
+function selfLeadsDaySet(v){ selfLeadsDay = v || 'today'; renderSelfLeadsTable(); }
+function selfLeadsInRange(l){ const d = selfLeadDayOf(l), t = todayStr();
+  if(selfLeadsDay==='all') return true; if(selfLeadsDay==='today') return d===t;
+  if(selfLeadsDay==='yesterday'){ const y = new Date(); y.setDate(y.getDate()-1); return d===`${y.getFullYear()}-${String(y.getMonth()+1).padStart(2,'0')}-${String(y.getDate()).padStart(2,'0')}`; }
+  if(selfLeadsDay==='7d'){ const y = new Date(); y.setDate(y.getDate()-6); const from = `${y.getFullYear()}-${String(y.getMonth()+1).padStart(2,'0')}-${String(y.getDate()).padStart(2,'0')}`; return d >= from && d <= t; }
+  return d===selfLeadsDay; } // một ngày cụ thể (YYYY-MM-DD)
 function renderSelfLeadsTable(){
   const user = currentUser();
   if(!user) return;
-  const mine = state.selfLeads.filter(l=>l.userId===user.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)); // dòng MỚI NHẤT trên cùng
+  const mineAll = state.selfLeads.filter(l=>l.userId===user.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)); // dòng MỚI NHẤT trên cùng
+  const mine = mineAll.filter(selfLeadsInRange);
   const countEl = document.getElementById('selfLeadsCount');
-  if(countEl) countEl.textContent = mine.length>0 ? `(${mine.length})` : '';
+  if(countEl) countEl.textContent = mineAll.length>0 ? `(${mine.length}${selfLeadsDay==='all' ? '' : '/' + mineAll.length})` : '';
+  try{ const tb = document.getElementById('selfLeadsTable'); let fb = document.getElementById('selfLeadsDayBar');
+    if(!fb && tb){ fb = document.createElement('div'); fb.id = 'selfLeadsDayBar'; fb.style.cssText = 'display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0 8px;'; (tb.closest('.table-wrap') || tb).insertAdjacentElement('beforebegin', fb); }
+    if(fb){ const opt = (v, t)=>`<button class="${selfLeadsDay===v ? 'btn-primary' : 'btn-ghost'} btn-small" onclick="selfLeadsDaySet('${v}')">${t}</button>`; const custom = /^\d{4}-/.test(selfLeadsDay) ? selfLeadsDay : '';
+      fb.innerHTML = `<span class="lk-sub">📅 Xem:</span>${opt('today', 'Hôm nay')}${opt('yesterday', 'Hôm qua')}${opt('7d', '7 ngày')}${opt('all', 'Tất cả')}<input type="date" value="${custom}" max="${todayStr()}" onchange="selfLeadsDaySet(this.value || 'today')" style="min-height:30px; padding:3px 6px; font-size:12.5px; width:auto;" title="Chọn 1 ngày"> <span class="lk-sub">${mine.length} dòng</span>`; } }catch(e){}
   try{ let sp = document.getElementById('selfSpinLine'); if(luckyPoolOf(user)==='sale' || user.role==='general_manager'){ const f = selfSpinInfo(user.id);
       if(!sp && countEl){ sp = document.createElement('div'); sp.id = 'selfSpinLine'; sp.className = 'lucky-teaser'; sp.style.margin = '6px 0 8px'; countEl.closest('h2').insertAdjacentElement('afterend', sp); }
       if(sp) sp.innerHTML = `🎡 Hôm nay có <b>${f.today}</b> SĐT / link FB mới <b>đã liên hệ hoặc đã nhắn tin</b> ${f.maxed ? ' · <b>đã đủ 2 lượt tối đa hôm nay</b>' : ` · còn <b>${f.need}</b> nữa → <b>+1 lượt quay chuyên cần</b>`} (mỗi ${f.per} số = 1 lượt, không giới hạn; cứ quay đủ 5 lượt được tặng 1 lượt đặc biệt).${f.left > 0 ? ` Đang có <b>${f.left}</b> lượt. <button class="btn-primary" style="margin-left:6px; padding:6px 14px;" onclick="luckyOpenAtt()">⏰ Quay ngay</button>` : ''}`; }
@@ -15970,7 +15991,7 @@ function renderSelfLeadsTable(){
   const table = document.getElementById('selfLeadsTable');
   if(!table) return;
   if(mine.length===0){
-    table.innerHTML = '<tr><td class="empty-note">Chưa có dòng nào — bấm "+ Thêm dòng" (phía trên) để bắt đầu ghi lại data bạn tự tìm được.</td></tr>';
+    table.innerHTML = mineAll.length ? `<tr><td class="empty-note">Không có dòng nào trong ngày đang chọn — bấm <b>Tất cả</b> để xem hết ${mineAll.length} dòng.</td></tr>` : '<tr><td class="empty-note">Chưa có dòng nào — bấm "+ Thêm dòng" (phía trên) để bắt đầu ghi lại data bạn tự tìm được.</td></tr>';
     return;
   }
   table.innerHTML = `<thead><tr><th>STT</th><th>SĐT / Link FB</th><th>Tên khách</th><th>Nguồn</th><th>Trạng thái</th><th>Ghi chú</th><th></th></tr></thead><tbody>` +
@@ -16077,6 +16098,7 @@ function addSelfLeadRow(){
     createdAt: nowMs(),
   };
   state.selfLeads.push(row);
+  if(selfLeadsDay!=='all' && selfLeadsDay!=='7d') selfLeadsDay = 'today'; // thêm dòng mới → luôn thấy ngay
   fbSetSelfLead(row);
   renderSelfLeadsTable();
   setTimeout(()=>{ try{ const t = document.getElementById('selfLeadsTable'); const inp = t && t.querySelector('tbody tr input'); if(inp){ inp.focus(); inp.scrollIntoView({block:'center', behavior:'smooth'}); } }catch(e){} }, 50); // dòng mới ở trên cùng → gõ luôn
