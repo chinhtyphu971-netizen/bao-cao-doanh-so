@@ -1,0 +1,151 @@
+// MÁY CHỦ DỮ LIỆU bao-cao-doanh-so — thay Firebase Realtime Database (chi phí cố định trên VPS)
+// HTTP: /health · /api/login · /upload · /files/* · /admin/* (khoá ADMIN_KEY)   WebSocket: /ws (đọc/ghi/lắng nghe thời gian thực)
+'use strict';
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const {WebSocketServer} = require('ws');
+const C = require('./core');
+const Store = require('./store');
+
+const PORT = +process.env.PORT || 8080;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const ADMIN_KEY = process.env.ADMIN_KEY || 'dev-admin-key';
+const PUBLIC_HOST = process.env.PUBLIC_HOST || ('localhost:' + PORT);
+const FILES_DIR = path.join(DATA_DIR, 'files');
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://bao-cao-doanh-so.vercel.app').split(',');
+fs.mkdirSync(FILES_DIR, {recursive: true});
+
+const store = new Store(path.join(DATA_DIR, 'db'));
+const START = Date.now();
+
+// ---------- vé đăng nhập (HMAC) ----------
+const TOKEN_KEY = crypto.createHash('sha256').update('token:' + ADMIN_KEY).digest();
+const b64u = b => Buffer.from(b).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+function signToken(uid, role, days = 30) { const body = b64u(JSON.stringify({uid, r: role, exp: Date.now() + days * 86400000})); return body + '.' + b64u(crypto.createHmac('sha256', TOKEN_KEY).update(body).digest()); }
+function verifyToken(t) {
+  if (typeof t !== 'string') return null; const [body, sig] = t.split('.'); if (!body || !sig) return null;
+  const want = b64u(crypto.createHmac('sha256', TOKEN_KEY).update(body).digest());
+  if (want.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(sig))) return null;
+  try { const j = JSON.parse(Buffer.from(body.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()); return j.exp > Date.now() ? j : null; } catch (e) { return null; }
+}
+
+// ---------- tiện ích HTTP ----------
+function cors(req, res) {
+  const o = req.headers.origin;
+  if (o && (ALLOWED_ORIGINS.includes(o) || /^https:\/\/bao-cao-doanh-so[\w-]*\.vercel\.app$/.test(o) || /^http:\/\/localhost(:\d+)?$/.test(o))) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin'); }
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Key');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+}
+function send(res, code, obj) { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(obj)); }
+function readBody(req, limit = 60 * 1024 * 1024) {
+  return new Promise((ok, bad) => { const chunks = []; let n = 0;
+    req.on('data', c => { n += c.length; if (n > limit) { bad(new Error('Dữ liệu quá lớn')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => ok(Buffer.concat(chunks))); req.on('error', bad); });
+}
+async function readJson(req, limit) { const b = await readBody(req, limit); if (!b.length) return {}; if (req.headers['content-encoding'] === 'gzip') return JSON.parse(require('zlib').gunzipSync(b).toString('utf8')); return JSON.parse(b.toString('utf8')); }
+const isAdmin = req => { const k = req.headers['x-admin-key'] || ''; return k.length === ADMIN_KEY.length && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(ADMIN_KEY)); };
+const authOf = req => verifyToken(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+
+// ---------- đăng nhập (giống api/login.js) ----------
+const MAX_FAIL = 5, LOCK_MS = 10 * 60 * 1000;
+const normName = s => String(s || '').trim().normalize('NFC').toLowerCase();
+async function handleLogin(req, res) {
+  let body = {}; try { body = await readJson(req, 64 * 1024); } catch (e) {}
+  const name = String(body.name || '').slice(0, 80), pin = String(body.pin || '');
+  if (!/^\d{4}$/.test(pin) || (!name && !body.uid)) return send(res, 400, {error: 'Nhập tên và mã PIN gồm đúng 4 số.'});
+  const users = store.get('/users') || {};
+  const list = Object.keys(users).map(k => Object.assign({id: k}, users[k] || {}));
+  const u = body.uid ? list.find(x => x.id === String(body.uid)) : list.find(x => normName(x.name) === normName(name));
+  if (!u) return send(res, 404, {error: 'Chưa có tài khoản với tên này. Liên hệ Quản lý để được tạo tài khoản trước khi đăng nhập.'});
+  const f = store.get('/loginFails/' + u.id) || {}; const now = Date.now();
+  if ((f.n || 0) >= MAX_FAIL && now - (f.at || 0) < LOCK_MS) return send(res, 429, {error: `Nhập sai PIN quá nhiều lần. Thử lại sau ${Math.ceil((LOCK_MS - (now - f.at)) / 60000)} phút.`});
+  const secret = store.get('/userPins/' + u.id); const realPin = String(secret != null ? secret : (u.pin || ''));
+  if (!realPin || realPin !== pin) {
+    const n = ((f.n || 0) >= MAX_FAIL ? 0 : (f.n || 0)) + 1; store.set('/loginFails/' + u.id, {n, at: now});
+    return send(res, 401, {error: n >= MAX_FAIL ? 'Sai mã PIN. Tên này bị khoá 10 phút.' : `Sai mã PIN cho tên này. (còn ${MAX_FAIL - n} lần thử)`});
+  }
+  if (u.loginBlocked) return send(res, 403, {error: 'Tài khoản này đã ngừng hoạt động. Liên hệ Quản lý nếu cần mở lại.'});
+  if (f.n) store.set('/loginFails/' + u.id, null);
+  if (body.verify) return send(res, 200, {ok: true, userId: u.id});
+  return send(res, 200, {ok: true, token: signToken(u.id, String(u.role || 'staff')), userId: u.id});
+}
+
+// ---------- ảnh (thay Firebase Storage) ----------
+const safeRel = p => C.splitPath(p).filter(s => s !== '..' && s !== '.').map(s => s.replace(/[^\w.\-]/g, '_')).join('/');
+async function handleUpload(req, res) {
+  const a = authOf(req); if (!a && !isAdmin(req)) return send(res, 401, {error: 'Chưa đăng nhập'});
+  let body; try { body = await readJson(req, 25 * 1024 * 1024); } catch (e) { return send(res, 400, {error: 'Ảnh không hợp lệ'}); }
+  const rel = safeRel(body.path || ''); const m = /^data:([\w/+.-]+);base64,(.+)$/s.exec(String(body.dataUrl || ''));
+  if (!rel || !m) return send(res, 400, {error: 'Thiếu đường dẫn hoặc ảnh'});
+  const file = path.join(FILES_DIR, rel); fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, Buffer.from(m[2], 'base64'));
+  return send(res, 200, {ok: true, url: `https://${PUBLIC_HOST}/files/${rel}`, sp: rel});
+}
+function handleDeleteFile(req, res, rel) { const a = authOf(req); if (!a && !isAdmin(req)) return send(res, 401, {error: 'Chưa đăng nhập'}); try { fs.unlinkSync(path.join(FILES_DIR, safeRel(rel))); } catch (e) {} return send(res, 200, {ok: true}); }
+const MIME = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', pdf: 'application/pdf'};
+function serveFile(req, res, rel) {
+  const file = path.join(FILES_DIR, safeRel(rel)); if (!file.startsWith(FILES_DIR)) return send(res, 403, {});
+  fs.stat(file, (e, st) => { if (e || !st.isFile()) return send(res, 404, {error: 'Không có ảnh'});
+    res.setHeader('Content-Type', MIME[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream'); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); res.setHeader('Content-Length', st.size);
+    fs.createReadStream(file).pipe(res); });
+}
+
+// ---------- quản trị ----------
+async function handleAdmin(req, res, sub, url) {
+  if (!isAdmin(req)) return send(res, 401, {error: 'Sai khoá quản trị'});
+  if (sub === 'status') { const mu = process.memoryUsage(); return send(res, 200, {ok: true, seq: store.seq, uptimeS: Math.round((Date.now() - START) / 1000), rssMB: Math.round(mu.rss / 1048576), heapMB: Math.round(mu.heapUsed / 1048576), listeners: store.listeners.size, clients: wss.clients.size, walMB: Math.round(store.walBytes / 1048576)}); }
+  if (sub === 'get') { const p = url.searchParams.get('path') || '/'; const shallow = url.searchParams.get('shallow'); const v = store.get(p); return send(res, 200, shallow && v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).map(k => [k, true])) : v); }
+  if (sub === 'set' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.set(b.path || '/', b.value); return send(res, 200, {ok: true, seq: store.seq}); }
+  if (sub === 'update' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.update(b.path || '/', b.value || {}); return send(res, 200, {ok: true, seq: store.seq}); }
+  if (sub === 'snapshot' && req.method === 'POST') { store.snapshot(); return send(res, 200, {ok: true}); }
+  if (sub === 'backup' && req.method === 'POST') { return send(res, 200, {ok: true, file: store.backup(path.join(DATA_DIR, 'backup'))}); }
+  if (sub === 'token' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, {token: signToken(b.uid, b.role || 'general_manager', b.days || 30)}); }
+  return send(res, 404, {error: 'Không có lệnh này'});
+}
+
+// ---------- HTTP ----------
+const server = http.createServer(async (req, res) => {
+  cors(req, res); if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
+  const url = new URL(req.url, 'http://x'); const p = url.pathname;
+  try {
+    if (p === '/health') return send(res, 200, {ok: true, seq: store.seq, now: Date.now()});
+    if (p === '/api/login' && req.method === 'POST') return await handleLogin(req, res);
+    if (p === '/upload' && req.method === 'POST') return await handleUpload(req, res);
+    if (p.startsWith('/files/')) return req.method === 'DELETE' ? handleDeleteFile(req, res, p.slice(7)) : serveFile(req, res, decodeURIComponent(p.slice(7)));
+    if (p.startsWith('/admin/')) return await handleAdmin(req, res, p.slice(7), url);
+    return send(res, 404, {error: 'Không tìm thấy'});
+  } catch (e) { console.error(p, e); return send(res, 500, {error: 'Máy chủ lỗi: ' + (e && e.message || e)}); }
+});
+
+// ---------- WebSocket: giao thức đọc/ghi/lắng nghe ----------
+// app → máy chủ: {t:'auth',token} {t:'l',q,p,o} {t:'u',q} {t:'g',id,p,o} {t:'w',id,w:[[p,v]]} {t:'x',id,p,h,v} {t:'ping'}
+// máy chủ → app: {t:'hello',now} {t:'auth',ok,uid} {t:'d',q,v} {t:'c',q,c:[[k,v]]} {t:'r',id,ok,v,err}
+const wss = new WebSocketServer({server, path: '/ws', perMessageDeflate: {threshold: 1024}, maxPayload: 64 * 1024 * 1024});
+wss.on('connection', (ws, req) => {
+  const sess = {uid: null, role: null, L: new Map()}; ws.isAlive = true;
+  const out = m => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
+  out({t: 'hello', now: Date.now()});
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('message', raw => {
+    let m; try { m = JSON.parse(raw); } catch (e) { return; }
+    try {
+      if (m.t === 'ping') return out({t: 'pong', now: Date.now()});
+      if (m.t === 'auth') { const a = verifyToken(m.token); if (a) { sess.uid = a.uid; sess.role = a.r; } return out({t: 'auth', ok: !!a, uid: a ? a.uid : null, id: m.id}); }
+      if (!sess.uid) return out({t: 'r', id: m.id, ok: false, err: 'permission_denied'}); // như Rules: auth != null
+      if (m.t === 'l') { if (sess.L.has(m.q)) store.removeListener(sess.L.get(m.q)); const L = {path: m.p, q: m.o || null, qid: m.q, send: out}; sess.L.set(m.q, L); store.addListener(L); return; }
+      if (m.t === 'u') { const L = sess.L.get(m.q); if (L) { store.removeListener(L); sess.L.delete(m.q); } return; }
+      if (m.t === 'g') { const v = store.get(m.p); const r = C.hasQuery(m.o) ? C.runQuery(v, m.o) : null; return out({t: 'r', id: m.id, ok: true, v: r ? (r.length ? Object.fromEntries(r) : null) : v}); }
+      if (m.t === 'w') { const w = (m.w || []).filter(x => Array.isArray(x) && typeof x[0] === 'string'); for (const [p] of w) if (C.splitPath(p).some(s => !C.validKey(s))) return out({t: 'r', id: m.id, ok: false, err: 'invalid_key'}); store.write(w); return out({t: 'r', id: m.id, ok: true}); }
+      if (m.t === 'x') { const r = store.cas(m.p, m.h, m.v); return out({t: 'r', id: m.id, ok: true, committed: r.ok, v: r.ok ? r.val : r.cur}); }
+    } catch (e) { console.error('ws', e); out({t: 'r', id: m.id, ok: false, err: String(e && e.message || e)}); }
+  });
+  ws.on('close', () => { for (const L of sess.L.values()) store.removeListener(L); sess.L.clear(); });
+});
+setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; try { ws.ping(); } catch (e) {} } }, 30000);
+
+// ảnh chụp mỗi 15 phút, sao lưu mỗi 6 giờ (giữ 14 bản)
+setInterval(() => { try { store.snapshot(); } catch (e) { console.error('snapshot', e); } }, 15 * 60000);
+setInterval(() => { try { const dir = path.join(DATA_DIR, 'backup'); store.backup(dir); const fl = fs.readdirSync(dir).filter(f => f.startsWith('snap-')).sort(); fl.slice(0, Math.max(0, fl.length - 14)).forEach(f => fs.unlinkSync(path.join(dir, f))); } catch (e) { console.error('backup', e); } }, 6 * 3600000);
+const shutdown = () => { try { store.snapshot(); } catch (e) {} process.exit(0); };
+process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
+
+server.listen(PORT, '127.0.0.1', () => console.log(`[server] chạy ở cổng ${PORT}, host ${PUBLIC_HOST}`));
+module.exports = {store, signToken};
