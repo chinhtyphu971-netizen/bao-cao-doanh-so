@@ -162,6 +162,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/health') return send(res, 200, {ok: true, seq: store.seq, now: Date.now()});
     if (p === '/api/login' && req.method === 'POST') return await handleLogin(req, res);
+    if (p.startsWith('/api/') && fbsync.proxyNames.has(p.slice(5).replace(/\/+$/, '')) && fbsync.canProxy()) { const a = authOf(req); const body = req.method === 'GET' ? null : await readBody(req, 10 * 1024 * 1024); return await fbsync.proxyApi(p.slice(5).replace(/\/+$/, ''), req, res, body, a && a.uid); }
     if (p.startsWith('/api/')) { const body = req.method === 'GET' ? null : await readBody(req, 10 * 1024 * 1024); return await apihost.run(p.slice(5).replace(/\/+$/, ''), req, res, body); }
     if (p === '/client.js') { res.setHeader('Content-Type', 'application/javascript; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache'); return res.end(clientBundle()); }
     if (p === '/upload' && req.method === 'POST') return await handleUpload(req, res);

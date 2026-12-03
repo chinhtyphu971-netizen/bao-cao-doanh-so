@@ -61,7 +61,12 @@ async function refreshNodes(first) {
     if (del.length) { store.write(del, 'fb'); st.removedOnStart += del.length; }
   }
   for (const n of names) if (!attached.has(n)) { if (!first) st.nodes++; attachNode(n, top[n] === true); }
+  if (!first) { // nhánh cấp 1 đã bị xoá hẳn trên Firebase → xoá ở VPS
+    for (const n of [...attached.keys()]) if (!(n in top) && !pendingTop.has(n)) { try { attached.get(n)(); } catch (e) {} attached.delete(n); st.nodes--; st.readyNodes--; if (store.get('/' + n) !== null) store.write([['/' + n, null]], 'fb'); }
+    pendingTop.clear();
+  }
 }
+const pendingTop = new Set();
 
 // VPS → Firebase: gọi sau mỗi lần ghi vào kho (trừ ghi từ Firebase)
 function onWrite(resolved, origin) {
@@ -70,6 +75,7 @@ function onWrite(resolved, origin) {
   for (const [p, v] of resolved) { const k = C.splitPath(p).join('/'); if (!k) { rootWrite = true; continue; } upd[k] = v; }
   if (rootWrite || !Object.keys(upd).length) return;
   const keys = Object.keys(upd);
+  for (const k of keys) { const top = k.split('/')[0]; if (!attached.has(top) && !KEEP_LOCAL.has(top)) { pendingTop.add(top); st.nodes++; attachNode(top, true); } } // nhánh mới do VPS tạo → nghe luôn
   const nested = keys.some(a => keys.some(b => a !== b && b.startsWith(a + '/')));
   const done = () => { st.toFb++; }, fail = e => { st.toFbErr++; st.lastErr = 'ghi ' + keys[0] + ': ' + (e && e.message || e); console.error('[fbsync] ghi lỗi', keys[0], e && e.message); };
   if (!nested) db.ref().update(upd).then(done, fail);
@@ -103,7 +109,7 @@ async function start() {
     st.enabled = true; st.ready = false; st.readyNodes = 0; st.startedAt = Date.now();
     store.casImpl = cas;
     await refreshNodes(true);
-    pollTimer = setInterval(() => { refreshNodes(false).catch(e => { st.lastErr = 'poll: ' + e.message; }); }, 60000);
+    pollTimer = setInterval(() => { refreshNodes(false).catch(e => { st.lastErr = 'poll: ' + e.message; }); }, 30000);
     console.log('[fbsync] bắt đầu đồng bộ', st.nodes, 'nhánh');
   } catch (e) { st.lastErr = 'start: ' + (e && e.message || e); console.error('[fbsync] lỗi khởi động', e); }
 }
@@ -115,7 +121,29 @@ async function stop() {
   if (app) { try { await app.delete(); } catch (e) {} } app = null; db = null;
 }
 
+// gọi API cần khoá bí mật chỉ có trên Vercel (Abit): đổi vé VPS → vé Firebase rồi chuyển tiếp sang Vercel
+const WEB_API_KEY = 'AIzaSyCGx1gp5ZD-pWFN08aFMB_0HuXOA129DIA', VERCEL = 'https://bao-cao-doanh-so.vercel.app';
+const idTokCache = new Map(); // uid → {t, exp}
+async function fbIdToken(uid) {
+  const c = idTokCache.get(uid); if (c && c.exp > Date.now()) return c.t;
+  const ct = await app.auth().createCustomToken(uid);
+  const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=' + WEB_API_KEY, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token: ct, returnSecureToken: true})});
+  const j = await r.json(); if (!j.idToken) throw new Error('Không đổi được vé Firebase');
+  idTokCache.set(uid, {t: j.idToken, exp: Date.now() + 50 * 60000}); return j.idToken;
+}
+async function proxyApi(name, req, res, body, uid) {
+  const headers = {'Content-Type': req.headers['content-type'] || 'application/json'};
+  if (uid) headers.Authorization = 'Bearer ' + await fbIdToken(uid);
+  const url = new URL(req.url, 'http://x');
+  const r = await fetch(VERCEL + '/api/' + name + url.search, {method: req.method, headers, body: req.method === 'GET' ? undefined : body});
+  const buf = Buffer.from(await r.arrayBuffer());
+  res.statusCode = r.status; res.setHeader('Content-Type', r.headers.get('content-type') || 'application/json'); res.end(buf);
+}
+
 module.exports = {
+  proxyNames: new Set(['abit-push', 'abit-test']),
+  canProxy() { return st.enabled && !!app; },
+  proxyApi,
   init(s, dataDir) { store = s; cfgFile = path.join(dataDir, 'fbsync.json'); store.onWrite = onWrite; return start(); },
   async configure(b) { // {sa?, dbUrl?, enabled?}
     const cfg = readCfg() || {};
