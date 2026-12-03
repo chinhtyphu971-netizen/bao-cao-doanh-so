@@ -15,6 +15,7 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://bao-cao-doanh-s
 fs.mkdirSync(FILES_DIR, {recursive: true});
 
 const store = new Store(path.join(DATA_DIR, 'db'));
+const apihost = require('./apihost');
 const START = Date.now();
 
 // ---------- vé đăng nhập (HMAC) ----------
@@ -26,6 +27,30 @@ function verifyToken(t) {
   const want = b64u(crypto.createHmac('sha256', TOKEN_KEY).update(body).digest());
   if (want.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(sig))) return null;
   try { const j = JSON.parse(Buffer.from(body.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()); return j.exp > Date.now() ? j : null; } catch (e) { return null; }
+}
+
+require('./admin-shim')._init(store, verifyToken, (uid, r) => signToken(uid, r));
+
+// ---------- thư viện cho app (chế độ VPS): /client.js = lõi + thư viện + lớp thay Firebase ----------
+let clientJs = null;
+function clientBundle() { if (!clientJs) clientJs = ['core.js', 'fbclient.js', 'web-shim.js'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n;\n'); return `window.VPS_HOST=${JSON.stringify(PUBLIC_HOST)};\n` + clientJs; }
+
+// ---------- chép dữ liệu từ Firebase (1 lần, khi chuyển) ----------
+const importState = {running: false, done: [], failed: [], current: null, bytes: 0, startedAt: 0, finishedAt: 0};
+async function importFirebase(dbUrl, idToken, only, skip) {
+  importState.running = true; importState.done = []; importState.failed = []; importState.bytes = 0; importState.startedAt = Date.now(); importState.finishedAt = 0;
+  try {
+    const base = dbUrl.replace(/\/+$/, '');
+    let nodes = only && only.length ? only : Object.keys(await (await fetch(`${base}/.json?shallow=true&auth=${encodeURIComponent(idToken)}`)).json() || {});
+    nodes = nodes.filter(n => !(skip || []).includes(n));
+    for (const n of nodes) {
+      importState.current = n;
+      try { const r = await fetch(`${base}/${encodeURIComponent(n)}.json?auth=${encodeURIComponent(idToken)}`); const txt = await r.text(); if (!r.ok) throw new Error(r.status + ' ' + txt.slice(0, 120)); importState.bytes += txt.length; store.set('/' + n, JSON.parse(txt)); importState.done.push(n); }
+      catch (e) { importState.failed.push(n + ': ' + (e && e.message || e)); }
+    }
+    store.snapshot();
+  } catch (e) { importState.failed.push('root: ' + (e && e.message || e)); }
+  importState.current = null; importState.running = false; importState.finishedAt = Date.now();
 }
 
 // ---------- tiện ích HTTP ----------
@@ -97,6 +122,8 @@ async function handleAdmin(req, res, sub, url) {
   if (sub === 'update' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.update(b.path || '/', b.value || {}); return send(res, 200, {ok: true, seq: store.seq}); }
   if (sub === 'snapshot' && req.method === 'POST') { store.snapshot(); return send(res, 200, {ok: true}); }
   if (sub === 'backup' && req.method === 'POST') { return send(res, 200, {ok: true, file: store.backup(path.join(DATA_DIR, 'backup'))}); }
+  if (sub === 'import-firebase' && req.method === 'POST') { const b = await readJson(req); if (importState.running) return send(res, 409, {error: 'Đang chép'}); importFirebase(b.dbUrl, b.idToken, b.only, b.skip); return send(res, 200, {ok: true, started: true}); }
+  if (sub === 'import-status') return send(res, 200, importState);
   if (sub === 'token' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, {token: signToken(b.uid, b.role || 'general_manager', b.days || 30)}); }
   return send(res, 404, {error: 'Không có lệnh này'});
 }
@@ -108,6 +135,8 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/health') return send(res, 200, {ok: true, seq: store.seq, now: Date.now()});
     if (p === '/api/login' && req.method === 'POST') return await handleLogin(req, res);
+    if (p.startsWith('/api/')) { const body = req.method === 'GET' ? null : await readBody(req, 10 * 1024 * 1024); return await apihost.run(p.slice(5).replace(/\/+$/, ''), req, res, body); }
+    if (p === '/client.js') { res.setHeader('Content-Type', 'application/javascript; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache'); return res.end(clientBundle()); }
     if (p === '/upload' && req.method === 'POST') return await handleUpload(req, res);
     if (p.startsWith('/files/')) return req.method === 'DELETE' ? handleDeleteFile(req, res, p.slice(7)) : serveFile(req, res, decodeURIComponent(p.slice(7)));
     if (p.startsWith('/admin/')) return await handleAdmin(req, res, p.slice(7), url);
