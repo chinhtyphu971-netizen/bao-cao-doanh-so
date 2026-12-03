@@ -35,7 +35,7 @@ class Store {
   applyRaw(writes) { for (const [p, v] of writes) this.root = C.setAt(this.root, C.splitPath(p), C.clone(v)); }
 
   // writes: [[path, value(đã có thể chứa ServerValue)]] — ghi nguyên tử, trả về danh sách đã giải ServerValue
-  write(writes) {
+  write(writes, origin) {
     const now = Date.now();
     const resolved = writes.map(([p, v]) => {
       const parts = C.splitPath(p); let val = C.normalize(v);
@@ -47,11 +47,14 @@ class Store {
     fs.writeSync(this.wal, line); this.walBytes += line.length;
     if (this.walBytes > 64 * 1024 * 1024) { try { this.snapshot(); } catch (e) { console.error('snapshot', e); } }
     this.notify(resolved.map(x => x[0]));
+    if (this.onWrite) { try { this.onWrite(resolved, origin); } catch (e) { console.error('onWrite', e); } }
     return resolved;
   }
-  set(p, v) { return this.write([[p, v]]); }
-  update(p, obj) { const base = C.splitPath(p); const w = Object.keys(obj || {}).map(k => [C.joinPath(base.concat(C.splitPath(k))), obj[k]]); return w.length ? this.write(w) : []; }
+  set(p, v, origin) { return this.write([[p, v]], origin); }
+  update(p, obj, origin) { const base = C.splitPath(p); const w = Object.keys(obj || {}).map(k => [C.joinPath(base.concat(C.splitPath(k))), obj[k]]); return w.length ? this.write(w, origin) : []; }
   // transaction kiểu so khớp: chỉ ghi khi giá trị hiện tại có hash = expect
+  // khi đang đồng bộ với Firebase: casImpl chạy giao dịch trên Firebase
+  casAsync(p, expectHash, v) { return this.casImpl ? this.casImpl(p, expectHash, v) : Promise.resolve(this.cas(p, expectHash, v)); }
   cas(p, expectHash, v) { const cur = this.get(p); if (C.hashOf(cur) !== expectHash) return {ok: false, cur}; const r = this.write([[p, v]]); return {ok: true, val: r[0][1]}; }
 
   // ===== Lắng nghe =====

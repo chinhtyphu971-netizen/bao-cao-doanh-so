@@ -24,6 +24,7 @@ fs.mkdirSync(FILES_DIR, {recursive: true});
 
 const store = new Store(path.join(DATA_DIR, 'db'));
 const apihost = require('./apihost');
+const fbsync = require('./fbsync');
 const START = Date.now();
 
 // ---------- vé đăng nhập (HMAC) ----------
@@ -56,14 +57,14 @@ async function importFirebase(dbUrl, idToken, only, skip, resume) {
       try {
         const sh = await (await fetch(`${base}/${encodeURIComponent(n)}.json?shallow=true&auth=${encodeURIComponent(idToken)}`)).json();
         const keys = sh && typeof sh === 'object' ? Object.keys(sh).sort() : null;
-        if (!keys || keys.length <= 300) { const r = await fetch(`${base}/${encodeURIComponent(n)}.json?auth=${encodeURIComponent(idToken)}`); const txt = await r.text(); if (!r.ok) throw new Error(r.status + ' ' + txt.slice(0, 120)); importState.bytes += txt.length; store.set('/' + n, JSON.parse(txt)); }
+        if (!keys || keys.length <= 300) { const r = await fetch(`${base}/${encodeURIComponent(n)}.json?auth=${encodeURIComponent(idToken)}`); const txt = await r.text(); if (!r.ok) throw new Error(r.status + ' ' + txt.slice(0, 120)); importState.bytes += txt.length; store.set('/' + n, JSON.parse(txt), 'fb'); }
         else { // nhánh lớn: chép từng đợt 400 con để không tràn bộ nhớ
-          store.set('/' + n, null);
+          store.set('/' + n, null, 'fb');
           for (let i = 0; i < keys.length; i += 400) {
             const part = keys.slice(i, i + 400);
             const q = `orderBy=${encodeURIComponent('"$key"')}&startAt=${encodeURIComponent(JSON.stringify(part[0]))}&endAt=${encodeURIComponent(JSON.stringify(part[part.length - 1]))}`;
             const r = await fetch(`${base}/${encodeURIComponent(n)}.json?${q}&auth=${encodeURIComponent(idToken)}`); const txt = await r.text(); if (!r.ok) throw new Error(r.status + ' ' + txt.slice(0, 120));
-            importState.bytes += txt.length; store.update('/' + n, JSON.parse(txt) || {}); importState.progress = n + ' ' + Math.min(i + 400, keys.length) + '/' + keys.length;
+            importState.bytes += txt.length; store.update('/' + n, JSON.parse(txt) || {}, 'fb'); importState.progress = n + ' ' + Math.min(i + 400, keys.length) + '/' + keys.length;
           }
         }
         importState.done.push(n);
@@ -137,15 +138,19 @@ function serveFile(req, res, rel) {
 
 // ---------- quản trị ----------
 async function handleAdmin(req, res, sub, url) {
+  // nạp khoá Firebase từ trang Vercel (gửi kiểu no-cors nên khoá quản trị nằm trong thân)
+  if (sub === 'fbsync-key' && req.method === 'POST') { const b = await readJson(req, 64 * 1024); const k = String(b.key || ''); if (k.length !== ADMIN_KEY.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(ADMIN_KEY))) return send(res, 401, {error: 'Sai khoá quản trị'}); return send(res, 200, await fbsync.configure({sa: b.sa, dbUrl: b.dbUrl, enabled: b.enabled})); }
   if (!isAdmin(req)) return send(res, 401, {error: 'Sai khoá quản trị'});
-  if (sub === 'status') { const mu = process.memoryUsage(); return send(res, 200, {ok: true, seq: store.seq, uptimeS: Math.round((Date.now() - START) / 1000), rssMB: Math.round(mu.rss / 1048576), heapMB: Math.round(mu.heapUsed / 1048576), listeners: store.listeners.size, clients: wss.clients.size, walMB: Math.round(store.walBytes / 1048576)}); }
+  if (sub === 'status') { const mu = process.memoryUsage(); return send(res, 200, {ok: true, seq: store.seq, uptimeS: Math.round((Date.now() - START) / 1000), rssMB: Math.round(mu.rss / 1048576), heapMB: Math.round(mu.heapUsed / 1048576), listeners: store.listeners.size, clients: wss.clients.size, walMB: Math.round(store.walBytes / 1048576), sync: fbsync.status()}); }
   if (sub === 'get') { const p = url.searchParams.get('path') || '/'; const shallow = url.searchParams.get('shallow'); const v = store.get(p); return send(res, 200, shallow && v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).map(k => [k, true])) : v); }
-  if (sub === 'set' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.set(b.path || '/', b.value); return send(res, 200, {ok: true, seq: store.seq}); }
-  if (sub === 'update' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.update(b.path || '/', b.value || {}); return send(res, 200, {ok: true, seq: store.seq}); }
+  if (sub === 'set' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.set(b.path || '/', b.value, 'admin'); return send(res, 200, {ok: true, seq: store.seq}); }
+  if (sub === 'update' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.update(b.path || '/', b.value || {}, 'admin'); return send(res, 200, {ok: true, seq: store.seq}); }
   if (sub === 'snapshot' && req.method === 'POST') { store.snapshot(); return send(res, 200, {ok: true}); }
   if (sub === 'backup' && req.method === 'POST') { return send(res, 200, {ok: true, file: store.backup(path.join(DATA_DIR, 'backup'))}); }
   if (sub === 'import-firebase' && req.method === 'POST') { const b = await readJson(req); if (importState.running) return send(res, 409, {error: 'Đang chép'}); importFirebase(b.dbUrl, b.idToken, b.only, b.skip, b.resume); return send(res, 200, {ok: true, started: true}); }
   if (sub === 'import-status') return send(res, 200, importState);
+  if (sub === 'fbsync' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, await fbsync.configure(b)); }
+  if (sub === 'fbsync-status') return send(res, 200, fbsync.status());
   if (sub === 'token' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, {token: signToken(b.uid, b.role || 'general_manager', b.days || 30)}); }
   return send(res, 404, {error: 'Không có lệnh này'});
 }
@@ -185,7 +190,7 @@ wss.on('connection', (ws, req) => {
       if (m.t === 'u') { const L = sess.L.get(m.q); if (L) { store.removeListener(L); sess.L.delete(m.q); } return; }
       if (m.t === 'g') { const v = store.get(m.p); const r = C.hasQuery(m.o) ? C.runQuery(v, m.o) : null; return out({t: 'r', id: m.id, ok: true, v: r ? (r.length ? Object.fromEntries(r) : null) : v}); }
       if (m.t === 'w') { const w = (m.w || []).filter(x => Array.isArray(x) && typeof x[0] === 'string'); for (const [p] of w) if (C.splitPath(p).some(s => !C.validKey(s))) return out({t: 'r', id: m.id, ok: false, err: 'invalid_key'}); store.write(w); return out({t: 'r', id: m.id, ok: true}); }
-      if (m.t === 'x') { const r = store.cas(m.p, m.h, m.v); return out({t: 'r', id: m.id, ok: true, committed: r.ok, v: r.ok ? r.val : r.cur}); }
+      if (m.t === 'x') { store.casAsync(m.p, m.h, m.v).then(r => out({t: 'r', id: m.id, ok: true, committed: r.ok, v: r.ok ? r.val : r.cur}), e => out({t: 'r', id: m.id, ok: false, err: String(e && e.message || e)})); return; }
     } catch (e) { console.error('ws', e); out({t: 'r', id: m.id, ok: false, err: String(e && e.message || e)}); }
   });
   ws.on('close', () => { for (const L of sess.L.values()) store.removeListener(L); sess.L.clear(); });
@@ -198,5 +203,5 @@ setInterval(() => { try { const dir = path.join(DATA_DIR, 'backup'); store.backu
 const shutdown = () => { try { store.snapshot(); } catch (e) {} process.exit(0); };
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 
-server.listen(PORT, '127.0.0.1', () => console.log(`[server] chạy ở cổng ${PORT}, host ${PUBLIC_HOST}`));
+server.listen(PORT, '127.0.0.1', () => { console.log(`[server] chạy ở cổng ${PORT}, host ${PUBLIC_HOST}`); fbsync.init(store, DATA_DIR).catch(e => console.error('fbsync', e)); });
 module.exports = {store, signToken};
