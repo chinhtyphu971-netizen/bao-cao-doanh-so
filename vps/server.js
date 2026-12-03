@@ -22,6 +22,23 @@ const FILES_DIR = path.join(DATA_DIR, 'files');
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://bao-cao-doanh-so.vercel.app').split(',');
 fs.mkdirSync(FILES_DIR, {recursive: true});
 
+// tự cập nhật script cập nhật trên VPS: chỉ khởi động lại máy chủ khi vps/ hoặc api/ thay đổi
+// (sửa index.html không làm máy chủ khởi động lại → các bạn đang dùng không bị gián đoạn)
+try {
+  const UPD = '/usr/local/bin/baocao-update';
+  const want = `#!/bin/bash
+cd /opt/app || exit 0
+git fetch -q origin main || exit 0
+OLD=$(git rev-parse HEAD); NEW=$(git rev-parse origin/main)
+if [ "$OLD" != "$NEW" ] || [ ! -d /opt/app/vps/node_modules ]; then
+  git reset -q --hard origin/main
+  if [ ! -d /opt/app/vps/node_modules ] || ! git diff --quiet "$OLD" "$NEW" -- vps/package.json; then (cd /opt/app/vps && npm install --omit=dev --no-audit --no-fund -q); fi
+  if [ ! -d /opt/app/vps/node_modules ] || ! git diff --quiet "$OLD" "$NEW" -- vps/ api/; then systemctl restart baocao-data; fi
+fi
+`;
+  if (fs.existsSync(UPD) && fs.readFileSync(UPD, 'utf8') !== want) { fs.writeFileSync(UPD + '.tmp', want, {mode: 0o755}); fs.renameSync(UPD + '.tmp', UPD); console.log('[server] đã cập nhật script tự cập nhật'); }
+} catch (e) { console.error('update-script', e.message); }
+
 const store = new Store(path.join(DATA_DIR, 'db'));
 const apihost = require('./apihost');
 const fbsync = require('./fbsync');
