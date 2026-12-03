@@ -20,6 +20,8 @@
   var on=localStorage.getItem('use_vps')==='1', last=localStorage.getItem('vps_mode_last');
   if(last!==null && last!==(on?'1':'0')){ try{ indexedDB.deleteDatabase('qls_delta'); }catch(e){} localStorage.removeItem('ttk_session'); }
   localStorage.setItem('vps_mode_last', on?'1':'0');
+  // dùng VPS mà máy chưa có vé VPS (hoặc vé hết hạn) → bắt đăng nhập lại bằng tên + PIN
+  if(on){ var tk=localStorage.getItem('vps_token'), ok=false; try{ ok=!!tk && JSON.parse(atob(tk.split('.')[0].replace(/-/g,'+').replace(/_/g,'/'))).exp>Date.now(); }catch(e){} if(!ok){ localStorage.removeItem('vps_token'); localStorage.removeItem('ttk_session'); } }
   if(on) document.write('<script src="https://14-225-27-58.sslip.io/client.js"><\/script>');
 }catch(e){}})();
 </script>
