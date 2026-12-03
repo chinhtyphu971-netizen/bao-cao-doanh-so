@@ -12908,7 +12908,9 @@ function attCalc(){ // trả về từng BUỔI chưa tính: vào sáng tính ng
   Object.keys(attImp.days).sort().forEach(d=>{
     if(d < ATT_FROM || d > today) return;
     const day = attImp.days[d]; if(!Object.values(day).some(v=>v.am || v.amOut || v.pm || v.pmOut)) return; // cả công ty nghỉ
-    const past = d < today, dayEnd = past || hh >= 19; // ⏱ 1/12: tải lúc nào tính lúc đó — ai ĐÃ chấm thì tính ngay; ai CHƯA chấm thì chờ tới lần tải hôm sau mới kết luận quên / nghỉ
+    const past = d < today, vals = Object.values(day), pmN = vals.filter(v=>v.pm).length, pmOutN = vals.filter(v=>v.pmOut).length;
+    // 🛡️ 3/12: file xuất TRƯỚC giờ về (cả công ty chưa ai có giờ ra chiều) → KHÔNG kết luận "quên chấm ra chiều", chờ file đầy đủ
+    const dayEnd = (past || hh >= 19) && pmOutN >= Math.max(1, Math.ceil(pmN * 0.3)); // ⏱ 1/12: tải lúc nào tính lúc đó — ai ĐÃ chấm thì tính ngay; ai CHƯA chấm thì chờ tới lần tải hôm sau mới kết luận quên / nghỉ
     Object.entries(day).forEach(([mid, v])=>{ const uid = attMap[mid], u = uid && uid!=='-' && state.users.find(x=>x.id===uid);
       if(!u || !ATT_ROLES.includes(u.role)) return;
       const prev = (attDaysDone[d] && attDaysDone[d][u.id]) || {}, off = !(v.am || v.amOut || v.pm || v.pmOut);
