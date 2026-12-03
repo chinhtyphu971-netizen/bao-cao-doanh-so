@@ -18227,7 +18227,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-02a';
+const APP_BUILD = '2026-12-04a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -18237,7 +18237,7 @@ function usageFlush(){
   const me = currentUser(); if(!me || !fbRoot) return;
   let wireD = 0; try{ const w = usageWire(); if(w > usageWireLast){ wireD = w - usageWireLast; usageAdd('(thật)', wireD); usageWireLast = w; } }catch(e){}
   try{ const inc0 = firebase.database.ServerValue.increment, dp = `usageDev/${todayStr()}/${usageDevId()}`, now = nowMs();
-    const du = {n: me.name || '', r: me.role || '', uid: me.id || '', v: APP_BUILD, t: usageDevType(), last: now, b: inc0(wireD), rc: inc0(usageAcc['(nối lại)'] || 0)};
+    const du = {n: me.name || '', r: me.role || '', uid: me.id || '', v: APP_BUILD, s: (function(){ try{ return localStorage.getItem('vps_mode_last')==='1' ? 'vps' : 'fb'; }catch(e){ return '?'; } })(), t: usageDevType(), last: now, b: inc0(wireD), rc: inc0(usageAcc['(nối lại)'] || 0)};
     if(usageDevFirst){ du.open = inc0(1); usageDevFirst = false; fbRoot.child(dp + '/first').transaction(x=>x || now).catch(()=>{}); }
     fbRoot.child(dp).update(du).catch(()=>{}); }catch(e){}
   const keys = Object.keys(usageAcc); if(!keys.length) return;
