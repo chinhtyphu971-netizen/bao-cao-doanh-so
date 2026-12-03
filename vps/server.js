@@ -135,6 +135,9 @@ async function handleLogin(req, res) {
 }
 
 // ---------- ảnh (thay Firebase Storage) ----------
+// 🔒 link ảnh có mã bí mật (giống Firebase Storage): /files/<đường dẫn>?t=<mã> — không có mã đúng thì không xem được
+const fileTok = rel => b64u(crypto.createHmac('sha256', TOKEN_KEY).update('file:' + rel).digest()).slice(0, 22);
+const FILE_TOKEN_SINCE = Date.parse('2026-12-03T12:30:00Z'); // ảnh tải lên TRƯỚC mốc này (link cũ chưa có mã) vẫn xem được
 const safeRel = p => C.splitPath(p).filter(s => s !== '..' && s !== '.').map(s => s.replace(/[^\w.\-]/g, '_')).join('/');
 async function handleUpload(req, res) {
   const a = authOf(req); if (!a && !isAdmin(req)) return send(res, 401, {error: 'Chưa đăng nhập'});
@@ -142,13 +145,16 @@ async function handleUpload(req, res) {
   const rel = safeRel(body.path || ''); const m = /^data:([\w/+.-]+);base64,(.+)$/s.exec(String(body.dataUrl || ''));
   if (!rel || !m) return send(res, 400, {error: 'Thiếu đường dẫn hoặc ảnh'});
   const file = path.join(FILES_DIR, rel); fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, Buffer.from(m[2], 'base64'));
-  return send(res, 200, {ok: true, url: `https://${PUBLIC_HOST}/files/${rel}`, sp: rel});
+  return send(res, 200, {ok: true, url: `https://${PUBLIC_HOST}/files/${rel}?t=${fileTok(rel)}`, sp: rel});
 }
 function handleDeleteFile(req, res, rel) { const a = authOf(req); if (!a && !isAdmin(req)) return send(res, 401, {error: 'Chưa đăng nhập'}); try { fs.unlinkSync(path.join(FILES_DIR, safeRel(rel))); } catch (e) {} return send(res, 200, {ok: true}); }
 const MIME = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', pdf: 'application/pdf'};
-function serveFile(req, res, rel) {
-  const file = path.join(FILES_DIR, safeRel(rel)); if (!file.startsWith(FILES_DIR)) return send(res, 403, {});
+function serveFile(req, res, rel, url) {
+  const sr = safeRel(rel), file = path.join(FILES_DIR, sr); if (!file.startsWith(FILES_DIR)) return send(res, 403, {});
   fs.stat(file, (e, st) => { if (e || !st.isFile()) return send(res, 404, {error: 'Không có ảnh'});
+    const t = url.searchParams.get('t') || '', want = fileTok(sr);
+    const okTok = t.length === want.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(want));
+    if (!okTok && !isAdmin(req) && st.mtimeMs >= FILE_TOKEN_SINCE) return send(res, 404, {error: 'Không có ảnh'});
     res.setHeader('Content-Type', MIME[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream'); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); res.setHeader('Content-Length', st.size);
     fs.createReadStream(file).pipe(res); });
 }
@@ -183,7 +189,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/')) { const body = req.method === 'GET' ? null : await readBody(req, 10 * 1024 * 1024); return await apihost.run(p.slice(5).replace(/\/+$/, ''), req, res, body); }
     if (p === '/client.js') { res.setHeader('Content-Type', 'application/javascript; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache'); return res.end(clientBundle()); }
     if (p === '/upload' && req.method === 'POST') return await handleUpload(req, res);
-    if (p.startsWith('/files/')) return req.method === 'DELETE' ? handleDeleteFile(req, res, p.slice(7)) : serveFile(req, res, decodeURIComponent(p.slice(7)));
+    if (p.startsWith('/files/')) return req.method === 'DELETE' ? handleDeleteFile(req, res, p.slice(7)) : serveFile(req, res, decodeURIComponent(p.slice(7)), url);
     if (p.startsWith('/admin/')) return await handleAdmin(req, res, p.slice(7), url);
     return send(res, 404, {error: 'Không tìm thấy'});
   } catch (e) { console.error(p, e); return send(res, 500, {error: 'Máy chủ lỗi: ' + (e && e.message || e)}); }
