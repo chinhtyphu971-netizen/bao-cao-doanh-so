@@ -7,7 +7,7 @@
 const fs = require('fs'), path = require('path');
 const C = require('./core');
 
-const st = {enabled: false, ready: false, nodes: 0, readyNodes: 0, fromFb: 0, toFb: 0, toFbErr: 0, cas: 0, casFail: 0, lastErr: null, startedAt: 0, readyAt: 0, removedOnStart: 0};
+const st = {mode: 'full', fromFbNodes: {}, enabled: false, ready: false, nodes: 0, readyNodes: 0, fromFb: 0, toFb: 0, toFbErr: 0, cas: 0, casFail: 0, lastErr: null, startedAt: 0, readyAt: 0, removedOnStart: 0};
 let store = null, cfgFile = null, app = null, db = null, pollTimer = null;
 const attached = new Map(); // tên nhánh → hàm gỡ
 const KEEP_LOCAL = new Set(['_vpsTest']);
@@ -17,6 +17,7 @@ function fromFb(p, val) { // ghi thay đổi từ Firebase vào kho VPS (không 
   const n = C.normalize(val === undefined ? null : val);
   if (same(store.get(p), n)) return;
   store.write([[p, n]], 'fb'); st.fromFb++;
+  const top = C.splitPath(p)[0] || '/'; st.fromFbNodes[top] = (st.fromFbNodes[top] || 0) + 1;
 }
 
 function readCfg() { try { return JSON.parse(fs.readFileSync(cfgFile, 'utf8')); } catch (e) { return null; } }
@@ -75,7 +76,7 @@ function onWrite(resolved, origin) {
   for (const [p, v] of resolved) { const k = C.splitPath(p).join('/'); if (!k) { rootWrite = true; continue; } upd[k] = v; }
   if (rootWrite || !Object.keys(upd).length) return;
   const keys = Object.keys(upd);
-  for (const k of keys) { const top = k.split('/')[0]; if (!attached.has(top) && !KEEP_LOCAL.has(top)) { pendingTop.add(top); st.nodes++; attachNode(top, true); } } // nhánh mới do VPS tạo → nghe luôn
+  if (st.mode === 'full') for (const k of keys) { const top = k.split('/')[0]; if (!attached.has(top) && !KEEP_LOCAL.has(top)) { pendingTop.add(top); st.nodes++; attachNode(top, true); } } // nhánh mới do VPS tạo → nghe luôn
   const nested = keys.some(a => keys.some(b => a !== b && b.startsWith(a + '/')));
   const done = () => { st.toFb++; }, fail = e => { st.toFbErr++; st.lastErr = 'ghi ' + keys[0] + ': ' + (e && e.message || e); console.error('[fbsync] ghi lỗi', keys[0], e && e.message); };
   if (!nested) db.ref().update(upd).then(done, fail);
@@ -100,8 +101,43 @@ async function cas(p, expectHash, v) {
   return {ok: false, cur: now};
 }
 
+// 🛟 CHẾ ĐỘ DỰ PHÒNG: cả nhóm đã dùng VPS → Firebase chỉ là bản sao lưu.
+// VPS vẫn đẩy mọi thay đổi sang Firebase (ghi lên Firebase gần như không tốn tiền), nhưng KHÔNG tải cả kho về nữa.
+// Chỉ nghe phần do máy chủ Vercel ghi (Abit gửi trạng thái đơn / đẩy đơn sang Abit):
+//  - hoá đơn & trạng thái đóng hàng: chỉ mục có dấu giờ _u MỚI (không tải lại cái cũ)
+//  - vài nhánh nhỏ của Abit: nghe trọn
+const BACKUP_DELTA = ['invoices', 'packStatus'];
+const BACKUP_SMALL = ['abitMap', 'abitWebhookLog', 'abitWebhookRejected', 'abitLocks'];
+function attachDelta(name, since) {
+  const P = '/' + name, q = db.ref(name).orderByChild('_u').startAt(since);
+  const add = s => fromFb(P + '/' + s.key, s.val()), err = e => { st.lastErr = name + ': ' + e.message; };
+  q.on('child_added', add, err); q.on('child_changed', add, err);
+  attached.set(name, () => { q.off('child_added', add); q.off('child_changed', add); }); st.readyNodes++;
+}
+function attachSmall(name) {
+  const ref = db.ref(name), P = '/' + name;
+  const add = s => fromFb(P + '/' + s.key, s.val()), rem = s => fromFb(P + '/' + s.key, null), err = e => { st.lastErr = name + ': ' + e.message; };
+  ref.on('child_added', add, err); ref.on('child_changed', add, err); ref.on('child_removed', rem, err);
+  attached.set(name, () => { ref.off('child_added', add); ref.off('child_changed', add); ref.off('child_removed', rem); }); st.readyNodes++;
+}
+
 async function start() {
   const cfg = readCfg(); if (!cfg || !cfg.enabled || !cfg.sa || !cfg.dbUrl) { st.enabled = false; return; }
+  if (cfg.mode === 'backup') {
+    try {
+      const admin = require('firebase-admin');
+      app = admin.apps.find(a => a && a.name === 'sync') || admin.initializeApp({credential: admin.credential.cert(typeof cfg.sa === 'string' ? JSON.parse(cfg.sa) : cfg.sa), databaseURL: cfg.dbUrl}, 'sync');
+      db = app.database();
+      st.mode = 'backup'; st.enabled = true; st.readyNodes = 0; st.startedAt = Date.now(); st.nodes = BACKUP_DELTA.length + BACKUP_SMALL.length;
+      store.casImpl = null; // giao dịch chạy ngay trên VPS (cả nhóm đều ở VPS)
+      const since = Date.now() - 10 * 60000; // 10 phút trước: bù phần Abit gửi về lúc máy chủ khởi động lại
+      BACKUP_DELTA.forEach(n => attachDelta(n, since)); BACKUP_SMALL.forEach(attachSmall);
+      st.ready = true; st.readyAt = Date.now();
+      console.log('[fbsync] chế độ dự phòng: VPS → Firebase, chỉ nghe phần Abit');
+    } catch (e) { st.lastErr = 'start: ' + (e && e.message || e); console.error('[fbsync] lỗi khởi động', e); }
+    return;
+  }
+  st.mode = 'full';
   try {
     const admin = require('firebase-admin');
     app = admin.apps.find(a => a && a.name === 'sync') || admin.initializeApp({credential: admin.credential.cert(typeof cfg.sa === 'string' ? JSON.parse(cfg.sa) : cfg.sa), databaseURL: cfg.dbUrl}, 'sync');
@@ -114,7 +150,7 @@ async function start() {
   } catch (e) { st.lastErr = 'start: ' + (e && e.message || e); console.error('[fbsync] lỗi khởi động', e); }
 }
 async function stop() {
-  st.enabled = false; st.ready = false; store.casImpl = null;
+  st.enabled = false; st.ready = false; store.casImpl = null; st.fromFbNodes = {}; st.fromFb = 0;
   if (pollTimer) clearInterval(pollTimer); pollTimer = null;
   for (const off of attached.values()) try { off(); } catch (e) {}
   attached.clear();
@@ -150,6 +186,7 @@ module.exports = {
     if (b.sa) { const sa = typeof b.sa === 'string' ? JSON.parse(b.sa) : b.sa; if (!sa.private_key || !sa.client_email) throw new Error('Khoá dịch vụ không hợp lệ'); cfg.sa = sa; }
     if (b.dbUrl) cfg.dbUrl = String(b.dbUrl);
     if (b.enabled !== undefined) cfg.enabled = !!b.enabled;
+    if (b.mode === 'backup' || b.mode === 'full') cfg.mode = b.mode;
     saveCfg(cfg); await stop(); await start();
     return module.exports.status();
   },
