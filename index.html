@@ -13,11 +13,12 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
-// 🔀 Chạy thử máy chủ VPS: mở link có ?vps=1 để bật, ?vps=0 để tắt (chỉ máy đó). Không bật → dùng Firebase như cũ.
+// 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
 (function(){try{
   var q=new URLSearchParams(location.search), v=q.get('vps');
-  if(v==='1') localStorage.setItem('use_vps','1'); else if(v==='0') localStorage.removeItem('use_vps');
-  var on=localStorage.getItem('use_vps')==='1', last=localStorage.getItem('vps_mode_last');
+  if(v==='1') localStorage.setItem('use_vps','1'); else if(v==='0') localStorage.setItem('use_vps','0');
+  // Từ 03/12: MẶC ĐỊNH mọi máy dùng VPS (giảm phí Firebase). Chỉ máy đã mở ?vps=0 mới dùng Firebase.
+  var on=localStorage.getItem('use_vps')!=='0', last=localStorage.getItem('vps_mode_last');
   if(last!==null && last!==(on?'1':'0')){ try{ indexedDB.deleteDatabase('qls_delta'); }catch(e){} localStorage.removeItem('ttk_session'); }
   localStorage.setItem('vps_mode_last', on?'1':'0');
   // dùng VPS mà máy chưa có vé VPS (hoặc vé hết hạn) → bắt đăng nhập lại bằng tên + PIN
