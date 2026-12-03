@@ -1,0 +1,112 @@
+// Kho dữ liệu dạng cây JSON (giống Firebase Realtime Database) — giữ trong RAM, ghi nhật ký (WAL) + ảnh chụp định kỳ ra đĩa
+'use strict';
+const fs = require('fs'), path = require('path'), zlib = require('zlib');
+const C = require('./core');
+
+class Store {
+  constructor(dir) {
+    this.dir = dir; fs.mkdirSync(dir, {recursive: true});
+    this.root = null; this.seq = 0; this.listeners = new Set(); // {path, parts, q, qid, send(msg), keys:Set|null, prim}
+    this.snapFile = path.join(dir, 'snapshot.json.gz'); this.walFile = path.join(dir, 'wal.jsonl');
+    this.load();
+    this.wal = fs.openSync(this.walFile, 'a');
+    this.walBytes = fs.statSync(this.walFile).size;
+  }
+  load() {
+    const t0 = Date.now();
+    if (fs.existsSync(this.snapFile)) { const j = JSON.parse(zlib.gunzipSync(fs.readFileSync(this.snapFile)).toString('utf8')); this.root = j.root || null; this.seq = j.seq || 0; }
+    if (fs.existsSync(this.walFile)) {
+      const lines = fs.readFileSync(this.walFile, 'utf8').split('\n'); let n = 0;
+      for (const ln of lines) { if (!ln) continue; let op; try { op = JSON.parse(ln); } catch (e) { continue; } if (op.s <= this.seq) continue; this.applyRaw(op.w); this.seq = op.s; n++; }
+      console.log(`[store] replay ${n} thao tác từ WAL`);
+    }
+    console.log(`[store] nạp xong trong ${Date.now() - t0}ms, seq=${this.seq}`);
+  }
+  // ghi ảnh chụp toàn bộ + làm rỗng WAL (chạy định kỳ / khi WAL lớn)
+  snapshot() {
+    const tmp = this.snapFile + '.tmp';
+    fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify({seq: this.seq, at: Date.now(), root: this.root}), {level: 6}));
+    fs.renameSync(tmp, this.snapFile);
+    fs.closeSync(this.wal); fs.writeFileSync(this.walFile, ''); this.wal = fs.openSync(this.walFile, 'a'); this.walBytes = 0;
+  }
+  backup(destDir) { fs.mkdirSync(destDir, {recursive: true}); const f = path.join(destDir, 'snap-' + new Date().toISOString().slice(0, 13).replace(/[:T]/g, '-') + '.json.gz'); fs.writeFileSync(f, zlib.gzipSync(JSON.stringify({seq: this.seq, at: Date.now(), root: this.root}))); return f; }
+
+  get(p) { return C.getAt(this.root, C.splitPath(p)); }
+  applyRaw(writes) { for (const [p, v] of writes) this.root = C.setAt(this.root, C.splitPath(p), C.clone(v)); }
+
+  // writes: [[path, value(đã có thể chứa ServerValue)]] — ghi nguyên tử, trả về danh sách đã giải ServerValue
+  write(writes) {
+    const now = Date.now();
+    const resolved = writes.map(([p, v]) => {
+      const parts = C.splitPath(p); let val = C.normalize(v);
+      if (C.hasSV(val)) val = C.resolveSV(val, now, sub => C.getAt(this.root, parts.concat(sub)));
+      return [C.joinPath(parts), val];
+    });
+    this.applyRaw(resolved); this.seq++;
+    const line = JSON.stringify({s: this.seq, t: now, w: resolved}) + '\n';
+    fs.writeSync(this.wal, line); this.walBytes += line.length;
+    if (this.walBytes > 64 * 1024 * 1024) { try { this.snapshot(); } catch (e) { console.error('snapshot', e); } }
+    this.notify(resolved.map(x => x[0]));
+    return resolved;
+  }
+  set(p, v) { return this.write([[p, v]]); }
+  update(p, obj) { const base = C.splitPath(p); const w = Object.keys(obj || {}).map(k => [C.joinPath(base.concat(C.splitPath(k))), obj[k]]); return w.length ? this.write(w) : []; }
+  // transaction kiểu so khớp: chỉ ghi khi giá trị hiện tại có hash = expect
+  cas(p, expectHash, v) { const cur = this.get(p); if (C.hashOf(cur) !== expectHash) return {ok: false, cur}; const r = this.write([[p, v]]); return {ok: true, val: r[0][1]}; }
+
+  // ===== Lắng nghe =====
+  // trạng thái mỗi listener: với truy vấn/obj → map key → chuỗi JSON (để biết con nào đổi); giá trị đơn → JSON
+  evalListener(L) {
+    const v = C.getAt(this.root, L.parts);
+    if (!C.hasQuery(L.q)) {
+      if (v === null || typeof v !== 'object') return {prim: true, v};
+      return {prim: false, entries: Object.keys(v).map(k => [k, v[k]])};
+    }
+    return {prim: false, entries: C.runQuery(v, L.q)};
+  }
+  addListener(L) {
+    L.parts = C.splitPath(L.path); L.path = C.joinPath(L.parts);
+    const r = this.evalListener(L);
+    if (r.prim) { L.prim = true; L.cur = JSON.stringify(r.v); L.send({t: 'd', q: L.qid, v: r.v}); }
+    else { L.prim = false; L.cur = new Map(); const o = {}; for (const [k, v] of r.entries) { L.cur.set(k, JSON.stringify(v)); o[k] = v; } L.send({t: 'd', q: L.qid, v: r.entries.length ? o : null}); }
+    this.listeners.add(L);
+  }
+  removeListener(L) { this.listeners.delete(L); }
+  notify(paths) {
+    for (const L of this.listeners) {
+      let hit = false; for (const p of paths) { if (C.isAncestorOrSelf(p, L.path) || C.isAncestorOrSelf(L.path, p)) { hit = true; break; } }
+      if (!hit) continue;
+      try { this.diffListener(L, paths); } catch (e) { console.error('notify', e); }
+    }
+  }
+  diffListener(L, paths) {
+    // thay đổi nằm SÂU dưới listener & không có truy vấn giới hạn → chỉ tính lại các con bị chạm
+    const deepOnly = !L.prim && paths.every(p => C.splitPath(p).length > L.parts.length && C.isAncestorOrSelf(L.path, p));
+    if (deepOnly && !(L.q && (L.q.lf || L.q.ll))) {
+      const touched = new Set(paths.map(p => C.splitPath(p)[L.parts.length]));
+      const base = C.getAt(this.root, L.parts); const ch = [];
+      for (const k of touched) {
+        const v = base && typeof base === 'object' ? (base[k] === undefined ? null : base[k]) : null;
+        const inQ = v !== null && (!C.hasQuery(L.q) || C.inRange(L.q, k, C.sortKeyOf(L.q, k, v)));
+        const prev = L.cur.get(k);
+        if (inQ) { const s = JSON.stringify(v); if (s !== prev) { L.cur.set(k, s); ch.push([k, v]); } }
+        else if (prev !== undefined) { L.cur.delete(k); ch.push([k, null]); }
+      }
+      if (ch.length) L.send({t: 'c', q: L.qid, c: ch});
+      return;
+    }
+    const r = this.evalListener(L);
+    if (r.prim || L.prim) {
+      const v = r.prim ? r.v : (r.entries.length ? Object.fromEntries(r.entries) : null);
+      const s = JSON.stringify(v);
+      if (r.prim) { if (s !== L.cur || !L.prim) { L.prim = true; L.cur = s; L.send({t: 'd', q: L.qid, v}); } return; }
+      L.prim = false; L.cur = new Map(r.entries.map(([k, x]) => [k, JSON.stringify(x)])); L.send({t: 'd', q: L.qid, v}); return;
+    }
+    const next = new Map(); const ch = [];
+    for (const [k, v] of r.entries) { const s = JSON.stringify(v); next.set(k, s); if (L.cur.get(k) !== s) ch.push([k, v]); }
+    for (const k of L.cur.keys()) if (!next.has(k)) ch.push([k, null]);
+    L.cur = next;
+    if (ch.length) L.send({t: 'c', q: L.qid, c: ch});
+  }
+}
+module.exports = Store;
