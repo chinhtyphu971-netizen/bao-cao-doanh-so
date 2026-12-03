@@ -12292,7 +12292,7 @@ function updateRotationPreview(){
   if(!el) return;
   const checkedIds = Array.from(document.querySelectorAll('.rotationBranchCheckbox:checked')).map(x=>x.value);
   const onNames = state.branches.filter(b=>checkedIds.includes(b.id)).map(b=>b.name).join(', ') || '—';
-  const offNames = state.branches.filter(b=>!checkedIds.includes(b.id)).map(b=>b.name).join(', ') || '—';
+  const offNames = state.branches.filter(b=>!b.rotationOff && !checkedIds.includes(b.id)).map(b=>b.name).join(', ') || '—'; // team đã nghỉ (rotationOff) không hiện ở chia data
   el.innerHTML = `
     <div style="color:var(--success);">Được chia: ${onNames}</div>
     <div style="color:var(--ink-soft); margin-top:2px;">Không được chia: ${offNames}</div>
@@ -17038,7 +17038,7 @@ function renderMgrLeads(){
       infoEl.innerHTML = '<div class="empty-note">Quản lý chung/Quản lý Data chưa chọn team nhận data hôm nay.</div>';
     } else {
       const onNames = rotation.branchIds.map(id=>branchName(id)).join(', ') || '—';
-      const offNames = state.branches.filter(b=>!rotation.branchIds.includes(b.id)).map(b=>b.name).join(', ') || '—';
+      const offNames = state.branches.filter(b=>!b.rotationOff && !rotation.branchIds.includes(b.id)).map(b=>b.name).join(', ') || '—';
       infoEl.innerHTML = `
         <div class="detail-row"><span class="k">Team được nhận data hôm nay</span><span class="v">${onNames}</span></div>
         <div class="detail-row"><span class="k">Team tự tìm data hôm nay</span><span class="v">${offNames}</span></div>
@@ -17051,7 +17051,7 @@ function renderMgrLeads(){
     infoEl.innerHTML = `
       <div style="margin-bottom:8px; color:var(--ink-soft); font-size:12.5px;">Tích team được nhận data hôm nay — cần chọn lại mỗi ngày:</div>
       <div style="display:flex; flex-wrap:wrap; gap:6px 16px; margin-bottom:8px;">
-        ${state.branches.map(b=>`
+        ${state.branches.filter(b=>!b.rotationOff).map(b=>`
           <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
             <input type="checkbox" class="rotationBranchCheckbox" value="${b.id}" ${selectedIds.includes(b.id)?'checked':''} style="width:14px; height:14px; margin:0;" onchange="updateRotationPreview()">
             <span>${b.name}</span>
