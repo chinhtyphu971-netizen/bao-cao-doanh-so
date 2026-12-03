@@ -1,6 +1,14 @@
 // MÁY CHỦ DỮ LIỆU bao-cao-doanh-so — thay Firebase Realtime Database (chi phí cố định trên VPS)
 // HTTP: /health · /api/login · /upload · /files/* · /admin/* (khoá ADMIN_KEY)   WebSocket: /ws (đọc/ghi/lắng nghe thời gian thực)
 'use strict';
+// chạy lại chính mình với bộ nhớ heap lớn hơn (dữ liệu nằm trong RAM)
+if (require.main === module && !process.env.BAOCAO_CHILD) {
+  const cp = require('child_process');
+  const child = cp.spawn(process.execPath, ['--max-old-space-size=' + (process.env.HEAP_MB || 3072), __filename], {env: Object.assign({}, process.env, {BAOCAO_CHILD: '1'}), stdio: 'inherit'});
+  ['SIGTERM', 'SIGINT'].forEach(sig => process.on(sig, () => child.kill(sig)));
+  child.on('exit', code => process.exit(code == null ? 1 : code));
+  return;
+}
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const {WebSocketServer} = require('ws');
 const C = require('./core');
@@ -37,15 +45,29 @@ function clientBundle() { if (!clientJs) clientJs = ['core.js', 'fbclient.js', '
 
 // ---------- chép dữ liệu từ Firebase (1 lần, khi chuyển) ----------
 const importState = {running: false, done: [], failed: [], current: null, bytes: 0, startedAt: 0, finishedAt: 0};
-async function importFirebase(dbUrl, idToken, only, skip) {
+async function importFirebase(dbUrl, idToken, only, skip, resume) {
   importState.running = true; importState.done = []; importState.failed = []; importState.bytes = 0; importState.startedAt = Date.now(); importState.finishedAt = 0;
   try {
     const base = dbUrl.replace(/\/+$/, '');
     let nodes = only && only.length ? only : Object.keys(await (await fetch(`${base}/.json?shallow=true&auth=${encodeURIComponent(idToken)}`)).json() || {});
-    nodes = nodes.filter(n => !(skip || []).includes(n));
+    nodes = nodes.filter(n => !(skip || []).includes(n) && !(resume && store.get('/' + n) !== null));
     for (const n of nodes) {
       importState.current = n;
-      try { const r = await fetch(`${base}/${encodeURIComponent(n)}.json?auth=${encodeURIComponent(idToken)}`); const txt = await r.text(); if (!r.ok) throw new Error(r.status + ' ' + txt.slice(0, 120)); importState.bytes += txt.length; store.set('/' + n, JSON.parse(txt)); importState.done.push(n); }
+      try {
+        const sh = await (await fetch(`${base}/${encodeURIComponent(n)}.json?shallow=true&auth=${encodeURIComponent(idToken)}`)).json();
+        const keys = sh && typeof sh === 'object' ? Object.keys(sh).sort() : null;
+        if (!keys || keys.length <= 300) { const r = await fetch(`${base}/${encodeURIComponent(n)}.json?auth=${encodeURIComponent(idToken)}`); const txt = await r.text(); if (!r.ok) throw new Error(r.status + ' ' + txt.slice(0, 120)); importState.bytes += txt.length; store.set('/' + n, JSON.parse(txt)); }
+        else { // nhánh lớn: chép từng đợt 400 con để không tràn bộ nhớ
+          store.set('/' + n, null);
+          for (let i = 0; i < keys.length; i += 400) {
+            const part = keys.slice(i, i + 400);
+            const q = `orderBy=${encodeURIComponent('"$key"')}&startAt=${encodeURIComponent(JSON.stringify(part[0]))}&endAt=${encodeURIComponent(JSON.stringify(part[part.length - 1]))}`;
+            const r = await fetch(`${base}/${encodeURIComponent(n)}.json?${q}&auth=${encodeURIComponent(idToken)}`); const txt = await r.text(); if (!r.ok) throw new Error(r.status + ' ' + txt.slice(0, 120));
+            importState.bytes += txt.length; store.update('/' + n, JSON.parse(txt) || {}); importState.progress = n + ' ' + Math.min(i + 400, keys.length) + '/' + keys.length;
+          }
+        }
+        importState.done.push(n);
+      }
       catch (e) { importState.failed.push(n + ': ' + (e && e.message || e)); }
     }
     store.snapshot();
@@ -122,7 +144,7 @@ async function handleAdmin(req, res, sub, url) {
   if (sub === 'update' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.update(b.path || '/', b.value || {}); return send(res, 200, {ok: true, seq: store.seq}); }
   if (sub === 'snapshot' && req.method === 'POST') { store.snapshot(); return send(res, 200, {ok: true}); }
   if (sub === 'backup' && req.method === 'POST') { return send(res, 200, {ok: true, file: store.backup(path.join(DATA_DIR, 'backup'))}); }
-  if (sub === 'import-firebase' && req.method === 'POST') { const b = await readJson(req); if (importState.running) return send(res, 409, {error: 'Đang chép'}); importFirebase(b.dbUrl, b.idToken, b.only, b.skip); return send(res, 200, {ok: true, started: true}); }
+  if (sub === 'import-firebase' && req.method === 'POST') { const b = await readJson(req); if (importState.running) return send(res, 409, {error: 'Đang chép'}); importFirebase(b.dbUrl, b.idToken, b.only, b.skip, b.resume); return send(res, 200, {ok: true, started: true}); }
   if (sub === 'import-status') return send(res, 200, importState);
   if (sub === 'token' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, {token: signToken(b.uid, b.role || 'general_manager', b.days || 30)}); }
   return send(res, 404, {error: 'Không có lệnh này'});
