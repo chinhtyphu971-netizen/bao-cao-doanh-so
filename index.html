@@ -18044,7 +18044,11 @@ function deltaInstallPatch(){
 let deltaDbP = null;
 function deltaDb(){
   if(deltaDbP) return deltaDbP;
-  deltaDbP = new Promise(res=>{ try{ const rq = indexedDB.open('qls_delta', 1); rq.onupgradeneeded = ()=>{ try{ rq.result.createObjectStore('kv'); }catch(e){} }; rq.onsuccess = ()=>res(rq.result); rq.onerror = ()=>res(null); rq.onblocked = ()=>res(null); }catch(e){ res(null); } });
+  // ⚠️ mở kho nhớ trên máy tối đa 4 giây — bị kẹt (VD tab khác đang giữ kho khi đang xoá) thì bỏ qua kho, tải thẳng từ máy chủ
+  deltaDbP = new Promise(res=>{ const tm = setTimeout(()=>res(null), 4000); const done = v=>{ clearTimeout(tm); res(v); };
+    try{ const rq = indexedDB.open('qls_delta', 1); rq.onupgradeneeded = ()=>{ try{ rq.result.createObjectStore('kv'); }catch(e){} };
+      rq.onsuccess = ()=>{ const db = rq.result; try{ db.onversionchange = ()=>{ try{ db.close(); }catch(e){} }; }catch(e){} done(db); }; // tab khác cần xoá/nâng cấp kho → nhả ra
+      rq.onerror = ()=>done(null); rq.onblocked = ()=>done(null); }catch(e){ done(null); } });
   return deltaDbP;
 }
 async function deltaGet(k){ const db = await deltaDb(); if(!db) return null; return new Promise(res=>{ try{ const q = db.transaction('kv','readonly').objectStore('kv').get(k); q.onsuccess = ()=>res(q.result || null); q.onerror = ()=>res(null); }catch(e){ res(null); } }); }
