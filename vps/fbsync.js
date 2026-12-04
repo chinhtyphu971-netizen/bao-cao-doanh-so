@@ -103,11 +103,17 @@ async function cas(p, expectHash, v) {
 
 // 🛟 CHẾ ĐỘ DỰ PHÒNG: cả nhóm đã dùng VPS → Firebase chỉ là bản sao lưu.
 // VPS vẫn đẩy mọi thay đổi sang Firebase (ghi lên Firebase gần như không tốn tiền), nhưng KHÔNG tải cả kho về nữa.
-// Chỉ nghe phần do máy chủ Vercel ghi (Abit gửi trạng thái đơn / đẩy đơn sang Abit):
-//  - hoá đơn & trạng thái đóng hàng: chỉ mục có dấu giờ _u MỚI (không tải lại cái cũ)
-//  - vài nhánh nhỏ của Abit: nghe trọn
-const BACKUP_DELTA = ['invoices', 'packStatus'];
-const BACKUP_SMALL = ['abitMap', 'abitWebhookLog', 'abitWebhookRejected', 'abitLocks'];
+// Chỉ nghe phần do BÊN NGOÀI ghi thẳng vào Firebase:
+//  - Vercel (Abit gửi trạng thái đơn / đẩy đơn sang Abit): invoices, packStatus, abitMap, abitWebhookLog, abitWebhookRejected, abitLocks, abitEvents
+//  - CRM Zalo: leads (status, customerName, _u) · selfLeads (status, customerName, note — KHÔNG có _u)
+//  Nhánh lớn có dấu giờ _u → chỉ lấy mục MỚI đổi; nhánh nhỏ (≤ ~1 MB) → nghe trọn.
+//  ⚠️ Máy nào mở ?vps=0 (dùng thẳng Firebase) thì phải chuyển lại chế độ full — chế độ này không nhận phần máy đó ghi.
+const BACKUP_DELTA = ['invoices', 'packStatus', 'leads'];
+const BACKUP_SMALL = ['abitMap', 'abitWebhookLog', 'abitWebhookRejected', 'abitLocks', 'abitEvents', 'selfLeads'];
+// ⏱ khởi động lại chỉ tải phần đổi TỪ LÚC TẮT (trừ lùi 10 phút) — không tải lại cả kho (~360 MB mỗi lần)
+let aliveFile = null, aliveTimer = null;
+function aliveAt() { try { return Number(JSON.parse(fs.readFileSync(aliveFile, 'utf8')).at) || 0; } catch (e) { return 0; } }
+function aliveTick() { try { fs.writeFileSync(aliveFile, JSON.stringify({at: Date.now()})); } catch (e) {} }
 function attachDelta(name, since) {
   const P = '/' + name, q = db.ref(name).orderByChild('_u').startAt(since);
   const add = s => fromFb(P + '/' + s.key, s.val()), err = e => { st.lastErr = name + ': ' + e.message; };
@@ -130,10 +136,12 @@ async function start() {
       db = app.database();
       st.mode = 'backup'; st.enabled = true; st.readyNodes = 0; st.startedAt = Date.now(); st.nodes = BACKUP_DELTA.length + BACKUP_SMALL.length;
       store.casImpl = null; // giao dịch chạy ngay trên VPS (cả nhóm đều ở VPS)
-      const since = Date.now() - 10 * 60000; // 10 phút trước: bù phần Abit gửi về lúc máy chủ khởi động lại
+      const last = aliveAt(); // lần cuối máy chủ còn chạy & đang nghe Firebase
+      const since = (last && last > Date.now() - 30 * 86400000 ? Math.min(last, Date.now()) : Date.now() - 6 * 3600000) - 10 * 60000; st.since = since;
+      aliveTick(); if (aliveTimer) clearInterval(aliveTimer); aliveTimer = setInterval(aliveTick, 30000);
       BACKUP_DELTA.forEach(n => attachDelta(n, since)); BACKUP_SMALL.forEach(attachSmall);
       st.ready = true; st.readyAt = Date.now();
-      console.log('[fbsync] chế độ dự phòng: VPS → Firebase, chỉ nghe phần Abit');
+      console.log('[fbsync] chế độ dự phòng: VPS → Firebase, chỉ nghe phần Abit + CRM, từ', new Date(since).toISOString());
     } catch (e) { st.lastErr = 'start: ' + (e && e.message || e); console.error('[fbsync] lỗi khởi động', e); }
     return;
   }
@@ -146,12 +154,14 @@ async function start() {
     store.casImpl = cas;
     await refreshNodes(true);
     pollTimer = setInterval(() => { refreshNodes(false).catch(e => { st.lastErr = 'poll: ' + e.message; }); }, 30000);
+    aliveTick(); if (aliveTimer) clearInterval(aliveTimer); aliveTimer = setInterval(aliveTick, 30000); // chế độ full cũng ghi mốc → sau này chuyển sang dự phòng biết tải từ đâu
     console.log('[fbsync] bắt đầu đồng bộ', st.nodes, 'nhánh');
   } catch (e) { st.lastErr = 'start: ' + (e && e.message || e); console.error('[fbsync] lỗi khởi động', e); }
 }
 async function stop() {
   st.enabled = false; st.ready = false; store.casImpl = null; st.fromFbNodes = {}; st.fromFb = 0;
   if (pollTimer) clearInterval(pollTimer); pollTimer = null;
+  if (aliveTimer) clearInterval(aliveTimer); aliveTimer = null;
   for (const off of attached.values()) try { off(); } catch (e) {}
   attached.clear();
   if (app) { try { await app.delete(); } catch (e) {} } app = null; db = null;
@@ -180,7 +190,7 @@ module.exports = {
   proxyNames: new Set(['abit-push', 'abit-test']),
   canProxy() { return st.enabled && !!app; },
   proxyApi,
-  init(s, dataDir) { store = s; cfgFile = path.join(dataDir, 'fbsync.json'); store.onWrite = onWrite; return start(); },
+  init(s, dataDir) { store = s; cfgFile = path.join(dataDir, 'fbsync.json'); aliveFile = path.join(dataDir, 'fbsync-alive.json'); store.onWrite = onWrite; return start(); },
   async configure(b) { // {sa?, dbUrl?, enabled?}
     const cfg = readCfg() || {};
     if (b.sa) { const sa = typeof b.sa === 'string' ? JSON.parse(b.sa) : b.sa; if (!sa.private_key || !sa.client_email) throw new Error('Khoá dịch vụ không hợp lệ'); cfg.sa = sa; }
