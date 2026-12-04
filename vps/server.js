@@ -44,6 +44,8 @@ const apihost = require('./apihost');
 const fbsync = require('./fbsync');
 const crm = require('./crm');
 crm.init(store, DATA_DIR);
+const iclock = require('./iclock'); // ⏰ máy chấm công SenseFace 2A gửi thẳng từng lần chấm (giao thức PUSH)
+iclock.init(store);
 const START = Date.now();
 
 // ---------- vé đăng nhập (HMAC) ----------
@@ -178,6 +180,7 @@ async function handleAdmin(req, res, sub, url) {
   if (sub === 'fbsync-status') return send(res, 200, fbsync.status());
   if (sub === 'crm-key') return send(res, 200, {key: req.method === 'POST' ? crm.rotate() : crm.key()}); // POST = đổi khoá mới (khoá cũ hết hiệu lực ngay)
   if (sub === 'crm-status') return send(res, 200, crm.status());
+  if (sub === 'iclock-status') return send(res, 200, iclock.status());
   if (sub === 'token' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, {token: signToken(b.uid, b.role || 'general_manager', b.days || 30)}); }
   return send(res, 404, {error: 'Không có lệnh này'});
 }
@@ -196,6 +199,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/files/')) return req.method === 'DELETE' ? handleDeleteFile(req, res, p.slice(7)) : serveFile(req, res, decodeURIComponent(p.slice(7)), url);
     if (p.startsWith('/admin/')) return await handleAdmin(req, res, p.slice(7), url);
     if (p.startsWith('/crm/')) return crm.handle(req, res, p.slice(5), url, send);
+    if (p.startsWith('/iclock/')) return await iclock.handle(req, res, p.slice(8).replace(/\/+$/, '').replace(/\.aspx$/i, ''), url);
     return send(res, 404, {error: 'Không tìm thấy'});
   } catch (e) { console.error(p, e); return send(res, 500, {error: 'Máy chủ lỗi: ' + (e && e.message || e)}); }
 });

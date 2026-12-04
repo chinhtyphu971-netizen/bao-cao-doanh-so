@@ -1,0 +1,138 @@
+// ⏰ CỔNG NHẬN DỮ LIỆU MÁY CHẤM CÔNG (giao thức PUSH / ADMS của ZKTeco) — máy SenseFace 2A tự gửi từng lần chấm về đây
+// Cài trên máy: Menu → Kết nối (COMM.) → Cloud Server Setting → Server Mode: ADMS / PUSH · Server Address: 14-225-27-58.sslip.io · Port 443 · HTTPS bật
+// Hỗ trợ cả 2 kiểu firmware:
+//   • TA push (máy chấm công):  GET /iclock/cdata?SN=..&options=all · POST /iclock/cdata?table=ATTLOG (mã \t giờ …) · table=OPERLOG (USER PIN=..\tName=..)
+//   • AC push (máy kiểm soát ra vào): POST /iclock/registry · POST /iclock/push · GET /iclock/ping · POST /iclock/cdata?table=rtlog (time=..\tpin=..\tevent=..)
+//     · table=tabledata&tablename=user (user pin=..\tname=..) · POST /iclock/querydata (trả lời lệnh DATA QUERY)
+// Ghi vào kho:
+//   attPunch/{YYYY-MM-DD}/p{mã máy}/t{HHMMSS} = 1    — mọi lần chấm (trùng thì gộp)
+//   attDevUser/p{mã máy} = tên trên máy              — để app hiện bảng ghép người
+//   attDev/{SN} = {at, ip, n, last}                  — máy còn kết nối không
+//   attLog/{uid}/{YYYY-MM}/{DD} = {a,b,c,d}          — bảng công từng người (nếu mã đã ghép ở attMap) → "⏰ Chấm công của tôi" cập nhật ngay
+// Chỉ nhận máy có số SN trong danh sách cho phép (attDevAllow/{SN} = true, mặc định máy NYU7254800058) → người ngoài không gửi giờ giả được.
+'use strict';
+
+const FROM = '2026-12-05'; // 04/12 = chấm thử lúc lắp máy → bỏ
+const DEFAULT_SN = ['NYU7254800058'];
+let store = null;
+const st = {reqs: 0, punches: 0, rejected: 0, lastAt: 0, lastSN: '', lastPath: '', lastErr: '', askedUsers: {}};
+
+function init(s) { store = s; }
+const pad = n => String(n).padStart(2, '0');
+function allowed(sn) {
+  if (!sn) return false;
+  const a = store.get('attDevAllow');
+  if (a && typeof a === 'object') return !!a[sn];
+  return DEFAULT_SN.includes(sn);
+}
+function text(res, code, body) { res.statusCode = code; res.setHeader('Content-Type', 'text/plain'); res.setHeader('Connection', 'close'); res.end(body); }
+function readRaw(req, max) {
+  return new Promise((ok, bad) => { const ch = []; let n = 0;
+    req.on('data', c => { n += c.length; if (n > max) { bad(new Error('too big')); req.destroy(); } else ch.push(c); });
+    req.on('end', () => ok(Buffer.concat(ch).toString('utf8'))); req.on('error', bad); });
+}
+// "a=1\tb=2" → {a:'1', b:'2'} (khoá viết thường)
+function kv(line) { const o = {}; line.split(/\t/).forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim().toLowerCase().replace(/^\S+\s+/, '')] = p.slice(i + 1).trim(); }); return o; }
+
+// ---- chia buổi (giống attSplit trong index.html): trước 12:30 = sáng · 12:30–16:00 = vào chiều · sau = ra về
+const NOON = 12 * 60 + 30, PM_END = 16 * 60;
+const mn = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+function split(list) {
+  const P = Array.from(new Set(list)).sort((x, y) => mn(x) - mn(y)), M = P.map(mn);
+  let amI = M.findIndex(x => x < NOON); const pmI = M.findIndex(x => x >= NOON && x < PM_END);
+  if (amI >= 0 && M.filter(x => x < NOON).length === 1 && M[amI] >= 600) amI = -1; // cả sáng chỉ 1 lần, lúc 10:00–12:29 → đó là ra trưa
+  let amOut = null, pmOut = null;
+  for (let i = M.length - 1; i >= 0; i--) if (M[i] < NOON && i !== amI) { amOut = P[i]; break; }
+  for (let i = M.length - 1; i >= 0; i--) if (M[i] >= NOON && i !== pmI) { pmOut = P[i]; break; }
+  return {a: amI >= 0 ? P[amI] : null, b: amOut, c: pmI >= 0 ? P[pmI] : null, d: pmOut};
+}
+
+// ghi 1 loạt lần chấm [{pin, d:'YYYY-MM-DD', t:'HH:MM:SS'}]
+function savePunches(list, sn) {
+  const up = {}, touched = new Set(); let n = 0;
+  list.forEach(({pin, d, t}) => {
+    if (!/^\d+$/.test(pin) || pin === '0' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{2}:\d{2}:\d{2}$/.test(t) || d < FROM) return;
+    const k = `attPunch/${d}/p${pin}/t${t.replace(/:/g, '')}`; // tiền tố p/t → khoá không phải số (tránh bị đổi thành mảng)
+    if (store.get(k)) return; // đã có (máy gửi lại)
+    up[k] = 1; touched.add(d + '|' + pin); n++;
+  });
+  if (!n) return 0;
+  store.update('/', up, 'iclock');
+  // cập nhật bảng công của người đã ghép mã
+  const map = store.get('attMap') || {}, up2 = {};
+  touched.forEach(x => { const [d, pin] = x.split('|'), uid = map[pin]; if (!uid || uid === '-') return;
+    const day = store.get(`attPunch/${d}/p${pin}`) || {}, v = split(Object.keys(day).map(h => h.slice(1, 3) + ':' + h.slice(3, 5)));
+    up2[`attLog/${uid}/${d.slice(0, 7)}/${d.slice(8)}`] = (v.a || v.b || v.c || v.d) ? v : null; });
+  up2[`attDev/${sn}/last`] = Date.now();
+  store.update('/', up2, 'iclock');
+  st.punches += n;
+  return n;
+}
+function saveUsers(lines, sn) {
+  const up = {};
+  lines.forEach(o => { const pin = o.pin, name = o.name; if (/^\d+$/.test(pin || '') && name) up[`attDevUser/p${pin}`] = name; });
+  if (Object.keys(up).length) store.update('/', up, 'iclock');
+  return Object.keys(up).length;
+}
+// "2026-12-05 07:30:12" | "2026-12-05T07:30:12"
+function dt(s) { const m = String(s || '').match(/(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? {d: `${m[1]}-${pad(m[2])}-${pad(m[3])}`, t: `${pad(m[4])}:${m[5]}:${pad(m[6] || 0)}`} : null; }
+
+// time_second kiểu ZK: ((năm-2000)*12*31 + (tháng-1)*31 + ngày-1)*86400 + giờ*3600 + phút*60 + giây
+function zkSec(v) { let n = Number(v); if (!Number.isFinite(n) || n <= 0) return null; const s = n % 60; n = Math.floor(n / 60); const mi = n % 60; n = Math.floor(n / 60); const h = n % 24; n = Math.floor(n / 24);
+  const day = n % 31 + 1; n = Math.floor(n / 31); const mo = n % 12 + 1; const y = Math.floor(n / 12) + 2000; return {d: `${y}-${pad(mo)}-${pad(day)}`, t: `${pad(h)}:${pad(mi)}:${pad(s)}`}; }
+// mã sự kiện AC: 0–19 = mở / xác thực thành công · 20+ = lỗi (không đăng ký, sai giờ, …) · 200+ = trạng thái cửa
+const AC_OK = e => { const n = Number(e); return Number.isFinite(n) && n >= 0 && n < 20; };
+
+function parseBody(table, tablename, body) {
+  const punches = [], users = [];
+  body.split(/\r?\n/).forEach(raw => { const line = raw.trim(); if (!line) return;
+    const T = String(table || '').toLowerCase();
+    if (T === 'attlog') { const c = line.split('\t'), w = dt(c[1]); if (w) punches.push({pin: String(c[0]).trim(), d: w.d, t: w.t}); return; }
+    if (T === 'rtlog') { const o = kv(line); const w = dt(o.time); if (w && AC_OK(o.event) && o.pin) punches.push({pin: o.pin, d: w.d, t: w.t}); return; }
+    if (/^user\b/i.test(line) || /^USER PIN=/i.test(line)) { const o = kv(line.replace(/^USER\s+/i, '')); users.push({pin: o.pin, name: o.name}); return; }
+    if (/^transaction\b/i.test(line) || (T === 'tabledata' && /transaction/i.test(tablename || ''))) { const o = kv(line); const w = dt(o.time || o.checktime) || zkSec(o.time_second);
+      const ev = o.event != null ? o.event : o.eventtype; if (w && o.pin && (ev == null || AC_OK(ev))) punches.push({pin: o.pin, d: w.d, t: w.t}); return; }
+  });
+  return {punches, users};
+}
+
+function optionsText(sn) {
+  return [`GET OPTION FROM: ${sn}`, 'ATTLOGStamp=None', 'OPERLOGStamp=9999', 'ATTPHOTOStamp=None', 'ErrorDelay=30', 'Delay=10',
+    'TransTimes=00:00;12:00', 'TransInterval=1', 'TransFlag=TransData AttLog\tOpLog\tEnrollUser\tChgUser', 'TimeZone=7', 'Realtime=1', 'Encrypt=None', 'ServerVer=2.4.1', 'PushProtVer=2.4.1'].join('\n');
+}
+function pushConfig(sn) {
+  return ['ServerVersion=3.1.2', 'ServerName=BaoCao', 'PushVersion=3.1.2', 'ErrorDelay=30', 'RequestDelay=5', 'TransTimes=00:00\t12:00', 'TransInterval=1',
+    'TransTables=User\tTransaction', 'Realtime=1', 'SessionID=' + sn + Date.now(), 'TimeoutSec=20', 'TimeZone=7'].join('\n');
+}
+
+async function handle(req, res, sub, url) {
+  const sn = url.searchParams.get('SN') || url.searchParams.get('sn') || '';
+  st.reqs++; st.lastAt = Date.now(); st.lastSN = sn; st.lastPath = req.method + ' ' + sub;
+  if (!allowed(sn)) { st.rejected++; if (sn) store.update('/', {[`attDevSeen/${sn.replace(/[.#$\[\]\/]/g, '_')}`]: Date.now()}, 'iclock'); return text(res, 403, 'ERROR'); }
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  store.update('/', {[`attDev/${sn}/at`]: Date.now(), [`attDev/${sn}/ip`]: ip, [`attDev/${sn}/path`]: sub}, 'iclock');
+  try {
+    const body = req.method === 'POST' ? await readRaw(req, 8 * 1024 * 1024) : '';
+    if (sub === 'registry') return text(res, 200, 'RegistryCode=' + sn.slice(-8));
+    if (sub === 'push') return text(res, 200, pushConfig(sn));
+    if (sub === 'ping') return text(res, 200, 'OK');
+    if (sub === 'cdata' && req.method === 'GET') return text(res, 200, optionsText(sn));
+    if (sub === 'getrequest') {
+      // lần đầu mỗi lần máy chủ chạy: xin danh sách người trên máy (để app hiện tên khi ghép mã)
+      if (!st.askedUsers[sn]) { st.askedUsers[sn] = 1; const ac = String(url.searchParams.get('pushver') || '').startsWith('3') || /registry|push|ping/.test(st.lastPath);
+        return text(res, 200, ac ? 'C:101:DATA QUERY tablename=user,fielddesc=*,filter=*' : 'C:101:DATA QUERY USERINFO'); }
+      return text(res, 200, 'OK');
+    }
+    if (sub === 'cdata' || sub === 'querydata') {
+      const {punches, users} = parseBody(url.searchParams.get('table'), url.searchParams.get('tablename'), body);
+      const n = savePunches(punches, sn), u = saveUsers(users, sn);
+      if (n || u) console.log(`[iclock] ${sn} ${sub} ${url.searchParams.get('table') || ''}: +${n} lần chấm, ${u} người`);
+      return text(res, 200, sub === 'querydata' ? 'OK' : (String(url.searchParams.get('table') || '').toUpperCase() === 'ATTLOG' ? 'OK: ' + punches.length : 'OK'));
+    }
+    if (sub === 'devicecmd') return text(res, 200, 'OK');
+    return text(res, 200, 'OK');
+  } catch (e) { st.lastErr = e.message; console.error('[iclock]', e); return text(res, 200, 'OK'); }
+}
+function status() { return Object.assign({}, st, {askedUsers: Object.keys(st.askedUsers)}); }
+
+module.exports = {init, handle, status, _test: {parseBody, split, dt, zkSec}};

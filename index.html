@@ -12916,7 +12916,8 @@ function attParseFile(input){
   rd.onload = e=>{ try{
     const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array'});
     const sn = wb.SheetNames.find(n=>/b[aấ]t th[uư][oờ]ng/i.test(n.normalize('NFC')));
-    if(!sn){ showToast('File không có trang "Bất thường" — hãy xuất "Tất cả báo cáo" từ máy chấm công'); return; }
+    if(!sn){ const z = attParseZlink(wb); if(z){ attImp = Object.assign(z, {file: f.name}); attLoadMeta().then(()=>{ renderLuckyMgrCard(true); return attSaveLogs(); }).catch(()=>showToast('Chưa tải được dữ liệu chấm công cũ — thử lại')); return; }
+      showToast('Không nhận ra file — xuất "Bản ghi ra vào" từ ZKBio Zlink, hoặc "Tất cả báo cáo" từ máy cũ'); return; }
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, raw:false, defval:''});
     const tm = x=>{ x = String(x||'').trim(); return /^\d{1,2}:\d{2}$/.test(x) ? x.padStart(5,'0') : null; };
     const days = {}, names = {};
@@ -12929,6 +12930,61 @@ function attParseFile(input){
   }catch(err){ console.error(err); showToast('Không đọc được file chấm công'); } };
   rd.readAsArrayBuffer(f);
 }
+// 📷 4/12: máy mới SenseFace 2A + ZKBio Zlink → file "Bản ghi ra vào" (Access Records) / "Transaction": mỗi dòng 1 lần chấm (Mã · Tên · … · Thời gian "YYYY-MM-DD HH:MM:SS")
+// tự dò dòng tiêu đề · gom mọi lần chấm theo (mã, ngày) → attSplit như file máy cũ · bỏ ngày 04/12 (chấm thử lúc lắp máy)
+const ATT_ZLINK_FROM = '2026-12-05';
+function attParseZlink(wb){
+  const N = x=>String(x||'').normalize('NFC').trim().toLowerCase();
+  for(const sn of wb.SheetNames){
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, raw:false, defval:''});
+    for(let h = 0; h < Math.min(rows.length, 15); h++){
+      const H = rows[h].map(N);
+      const iId = H.findIndex(x=>/^(person id|user id|id|mã( nhân viên| người| nv)?|mã số)$/.test(x));
+      const iT = H.findIndex(x=>/^(time|punch time|thời gian|thời gian chấm( công)?|giờ chấm|date ?time)$/.test(x));
+      if(iId < 0 || iT < 0) continue;
+      const iN = H.findIndex(x=>/^(person name|name|tên|họ tên|họ và tên|tên nhân viên)$/.test(x)), iD = H.findIndex(x=>/^(date|ngày)$/.test(x));
+      const iE = H.findIndex(x=>/^(event type|loại sự kiện|sự kiện)$/.test(x));
+      const days = {}, names = {}, raw = {};
+      rows.slice(h + 1).forEach(r=>{ const id = String(r[iId]||'').trim(); if(!/^\d+$/.test(id)) return;
+        if(iE >= 0 && /fail|denied|illegal|không hợp lệ|thất bại|từ chối/i.test(String(r[iE]||''))) return; // lần quét bị từ chối ≠ chấm công
+        const t = String(r[iT]||'').trim() + (iD >= 0 ? ' ' + String(r[iD]||'').trim() : '');
+        let m = t.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/), d; if(m) d = `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+        else if((m = t.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/))) d = `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+        const hm = t.match(/(?:^|\s|T)(\d{1,2}):(\d{2})/); if(!d || !hm || d < ATT_ZLINK_FROM) return;
+        if(iN >= 0 && r[iN]) names[id] = String(r[iN]).trim(); else names[id] = names[id] || ('Mã ' + id);
+        ((raw[d] = raw[d] || {})[id] = raw[d][id] || []).push(hm[1].padStart(2,'0') + ':' + hm[2]); });
+      Object.entries(raw).forEach(([d, byId])=>Object.entries(byId).forEach(([id, L])=>{ (days[d] = days[d] || {})[id] = attSplit(L); }));
+      if(Object.keys(days).length) return {days, names};
+      if(Object.keys(names).length === 0 && rows.length > h + 1) continue;
+    }
+  }
+  return null;
+}
+// 🔌 4/12: MÁY CHẤM CÔNG TỰ GỬI (giao thức PUSH → VPS, xem vps/iclock.js): attPunch/{ngày}/p{mã}/t{HHMMSS} · attDevUser/p{mã} = tên · attDev/{SN} = {at, last}
+// → app tự dựng bảng công như khi chọn file, Quản lý chung mở app là tự cộng / trừ lượt (10 phút / lần), không cần xuất file
+let attDevInfo = null, attAutoBusy = false, attImpTried = false;
+function attLoadPunch(){ return Promise.all([fbRoot.child('attPunch').orderByKey().startAt(ATT_ZLINK_FROM).once('value'), fbRoot.child('attDevUser').once('value'), fbRoot.child('attDev').once('value')]).then(([a, b, c])=>{
+  const P = a.val() || {}, U = b.val() || {}, days = {}, names = {}; attDevInfo = c.val() || {};
+  Object.entries(U).forEach(([k, n])=>{ names[k.replace(/^p/, '')] = n; });
+  Object.entries(P).forEach(([d, byPin])=>Object.entries(byPin || {}).forEach(([pk, ts])=>{ const id = pk.replace(/^p/, ''), L = Object.keys(ts || {}).map(t=>t.slice(1, 3) + ':' + t.slice(3, 5)); if(!L.length) return;
+    (days[d] = days[d] || {})[id] = attSplit(L); if(!names[id]) names[id] = 'Mã ' + id; }));
+  if(!Object.keys(days).length && !Object.keys(names).length) return false;
+  attImp = {days, names, file: 'Máy chấm công (tự động)', auto: true}; return true; }); }
+function attDevLine(){ const L = Object.entries(attDevInfo || {}); if(!L.length) return '<div class="lk-sub" style="margin:0 0 8px;">🔌 Máy chấm công chưa kết nối về app (đang dùng cách chọn file).</div>';
+  return L.map(([sn, d])=>{ const on = d.at && nowMs() - d.at < 10*60000; return `<div class="lk-sub" style="margin:0 0 8px;">🔌 Máy ${escHtml(sn)}: <b style="color:${on ? '#4BE08A' : '#FF6B6B'};">${on ? 'đang kết nối' : 'mất kết nối'}</b>${d.at ? ' · liên lạc lúc ' + packTimeShort(d.at) : ''}${d.last ? ' · lần chấm mới nhất gửi về ' + packTimeShort(d.last) : ''} · công tự cập nhật, Quản lý chung mở app là tự cộng / trừ lượt</div>`; }).join(''); }
+async function attAutoTick(){ const me = currentUser(); if(!me || me.role!=='general_manager' || attAutoBusy || attBusy) return;
+  try{ if(!luckyConf('att').enabled) return; }catch(e){ return; }
+  attAutoBusy = true;
+  try{
+    if(!(await attLoadPunch())) return; await attLoadMeta();
+    const todo = attCalc().filter(r=>!r.done); if(!todo.length){ renderLuckyMgrCard(true); return; }
+    // 🔒 2 máy Quản lý chung cùng mở app → chỉ 1 máy được tính trong 3 phút
+    const lk = await fbRoot.child('attAutoLock').transaction(cur=>(cur && nowMs() - Number(cur.at||0) < 180000) ? undefined : {at: nowMs(), by: me.name || ''});
+    if(!lk.committed) return;
+    await attApply();
+  }catch(e){ console.warn('attAutoTick', e); }
+  finally{ attAutoBusy = false; } }
+setTimeout(()=>{ attAutoTick(); setInterval(attAutoTick, 10*60000); }, 45000);
 function attGuess(name){ const n = attNorm(name); if(!n) return ''; const raw = String(name||'').toLowerCase(), hint = /mkt/.test(raw) ? ['mkt','mkt_manager'] : /sal/.test(raw) ? ['staff','team_manager'] : ATT_ROLES; // "Giang MKT" ≠ "Giang SALE"
   const us = state.users.filter(u=>hint.includes(u.role) && !u.loginBlocked);
   const hit = us.filter(u=>attNorm(u.name)===n); if(hit.length===1) return hit[0].id;
@@ -12983,9 +13039,11 @@ function attDutyHtml(){
 function attImportHtml(){
   const me = currentUser(); if(!me || me.role!=='general_manager') return '';
   const head = `<div class="lk-box" style="margin-top:14px;"><h3>📥 Nhập file chấm công</h3>
-    <div class="lk-sub" style="margin:-4px 0 10px;">Tải "Tất cả báo cáo" (.xls) từ máy chấm công rồi chọn file. Tính từ ${fmtDate(ATT_FROM)} · tải lúc nào tính lúc đó: ai đã chấm thì tính ngay (vào sáng, ra trưa, vào chiều) · ai chưa chấm / ra chiều → tính ở lần tải sáng hôm sau · mỗi lần chấm chỉ tính 1 lần · nghỉ cả ngày thì bỏ qua · muộn / về sớm / quên chấm: mỗi lỗi −2 · về sớm mà hôm đó đã bấm "Dùng phiếu" → không trừ (mỗi ngày 1 phiếu, không cộng dồn).</div>
+    <div class="lk-sub" style="margin:-4px 0 10px;">Máy mới: ZKBio Zlink → Kiểm soát ra vào → Bản ghi ra vào → chọn ngày → Xuất (Excel) rồi chọn file (máy cũ: "Tất cả báo cáo" .xls). Tính từ ${fmtDate(ATT_FROM)} · tải lúc nào tính lúc đó: ai đã chấm thì tính ngay (vào sáng, ra trưa, vào chiều) · ai chưa chấm / ra chiều → tính ở lần tải sáng hôm sau · mỗi lần chấm chỉ tính 1 lần · nghỉ cả ngày thì bỏ qua · muộn / về sớm / quên chấm: mỗi lỗi −2 · về sớm mà hôm đó đã bấm "Dùng phiếu" → không trừ (mỗi ngày 1 phiếu, không cộng dồn).</div>
     ${attDutyHtml()}
-    <input type="file" accept=".xls,.xlsx" onchange="attParseFile(this)">`;
+    ${attDevLine()}
+    <input type="file" accept=".xls,.xlsx,.csv" onchange="attParseFile(this)">`;
+  if(!attImp && !attAutoBusy && !attImpTried){ attImpTried = true; attLoadPunch().then(ok=>ok && attLoadMeta()).then(()=>renderLuckyMgrCard(true)).catch(()=>{}); }
   if(!attImp || !attMap) return head + '</div>';
   const ids = Object.keys(attImp.names).sort((a,b)=>Number(a)-Number(b)), unm = ids.filter(id=>!attMap[id]);
   const opts = sel=>`<option value="">— chọn tài khoản —</option><option value="-" ${sel==='-'?'selected':''}>Không phải Sale/MKT (bỏ qua)</option>` + state.users.filter(u=>ATT_ROLES.includes(u.role) && !u.loginBlocked).sort((a,b)=>a.name.localeCompare(b.name,'vi')).map(u=>`<option value="${u.id}" ${u.id===sel?'selected':''}>${escHtml(u.name)}</option>`).join('');
@@ -18251,7 +18309,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-04b';
+const APP_BUILD = '2026-12-04d';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
