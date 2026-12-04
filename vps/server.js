@@ -1,5 +1,5 @@
 // MÁY CHỦ DỮ LIỆU bao-cao-doanh-so — thay Firebase Realtime Database (chi phí cố định trên VPS)
-// HTTP: /health · /api/login · /upload · /files/* · /admin/* (khoá ADMIN_KEY)   WebSocket: /ws (đọc/ghi/lắng nghe thời gian thực)
+// HTTP: /health · /crm/* (cổng CRM Zalo, khoá X-CRM-Key) · /api/login · /upload · /files/* · /admin/* (khoá ADMIN_KEY)   WebSocket: /ws (đọc/ghi/lắng nghe thời gian thực)
 'use strict';
 // chạy lại chính mình với bộ nhớ heap lớn hơn (dữ liệu nằm trong RAM)
 if (require.main === module && !process.env.BAOCAO_CHILD) {
@@ -42,6 +42,8 @@ fi
 const store = new Store(path.join(DATA_DIR, 'db'));
 const apihost = require('./apihost');
 const fbsync = require('./fbsync');
+const crm = require('./crm');
+crm.init(store, DATA_DIR);
 const START = Date.now();
 
 // ---------- vé đăng nhập (HMAC) ----------
@@ -174,6 +176,8 @@ async function handleAdmin(req, res, sub, url) {
   if (sub === 'import-status') return send(res, 200, importState);
   if (sub === 'fbsync' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, await fbsync.configure(b)); }
   if (sub === 'fbsync-status') return send(res, 200, fbsync.status());
+  if (sub === 'crm-key') return send(res, 200, {key: req.method === 'POST' ? crm.rotate() : crm.key()}); // POST = đổi khoá mới (khoá cũ hết hiệu lực ngay)
+  if (sub === 'crm-status') return send(res, 200, crm.status());
   if (sub === 'token' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, {token: signToken(b.uid, b.role || 'general_manager', b.days || 30)}); }
   return send(res, 404, {error: 'Không có lệnh này'});
 }
@@ -191,6 +195,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/upload' && req.method === 'POST') return await handleUpload(req, res);
     if (p.startsWith('/files/')) return req.method === 'DELETE' ? handleDeleteFile(req, res, p.slice(7)) : serveFile(req, res, decodeURIComponent(p.slice(7)), url);
     if (p.startsWith('/admin/')) return await handleAdmin(req, res, p.slice(7), url);
+    if (p.startsWith('/crm/')) return crm.handle(req, res, p.slice(5), url, send);
     return send(res, 404, {error: 'Không tìm thấy'});
   } catch (e) { console.error(p, e); return send(res, 500, {error: 'Máy chủ lỗi: ' + (e && e.message || e)}); }
 });
