@@ -13493,13 +13493,15 @@ function distBeforeStart(){ const d = new Date(nowMs()); return d.getHours()*60 
 // 🔁 4/12: TỰ XOAY VÒNG team nhận data — mỗi ngày 2 team KHÔNG nhận (lần lượt theo thứ tự cố định), các team còn lại nhận
 // dataRotAuto = {order: [mã team…], next: vị trí 2 team nghỉ tiếp theo, lastDate: ngày đã xoay} · chỉ xoay 1 lần / ngày (transaction → 2 máy cùng mở không xoay 2 lần)
 // Quản lý vẫn tích lại tay được trong ngày (lưu đè) — lượt xoay không bị ảnh hưởng
+// Ngày nghỉ (CN, lễ…): chưa bạn Sale nào điểm danh → không xoay → lượt giữ nguyên cho ngày đi làm tiếp theo (xoay theo NGÀY LÀM, không theo lịch)
 const ROT_OFF_PER_DAY = 2;
 let rotAutoCache = null, rotAutoBusy = false;
 function rotTeams(){ return (state.branches||[]).filter(b=>!b.rotationOff).map(b=>b.id); }
 function rotOrder(saved){ const ids = rotTeams(), o = (saved && Array.isArray(saved.order) ? saved.order : []).filter(id=>ids.includes(id)); ids.forEach(id=>{ if(!o.includes(id)) o.push(id); }); return o; }
 function rotOffAt(o, next){ const n = o.length; if(n <= ROT_OFF_PER_DAY) return []; const r = []; for(let i = 0; i < ROT_OFF_PER_DAY; i++) r.push(o[((next||0) + i) % n]); return r; }
 function autoRotationEnsure(){ const me = currentUser(); if(!me || (me.role!=='general_manager' && me.role!=='data_manager') || rotAutoBusy || state.dailyRotation || distBeforeStart() || !rotTeams().length) return;
-  rotAutoBusy = true; const today = todayStr(); let rot = null;
+  const today = todayStr(); if(!state.users.some(u=>isLeadEligibleRole(u) && !u.loginBlocked && (isCheckedInToday(u.id, today) || isManagerConfirmed(u.id, today)))) return; // 🏖️ ngày nghỉ (chưa bạn Sale nào điểm danh / chấm công) → KHÔNG xoay, giữ lượt cho ngày làm tiếp theo
+  rotAutoBusy = true; let rot = null;
   fbRoot.child('dataRotAuto').transaction(cur=>{ cur = cur || {}; if(cur.lastDate===today) return; const o = rotOrder(cur), next = (Number(cur.next)||0) % Math.max(1, o.length), off = rotOffAt(o, next);
     rot = {branchIds: o.filter(id=>!off.includes(id)), off, computedAt: nowMs(), setBy: '🔁 Tự xoay vòng', auto: true};
     return {order: o, next: (next + ROT_OFF_PER_DAY) % Math.max(1, o.length), lastDate: today, lastOff: off}; })
