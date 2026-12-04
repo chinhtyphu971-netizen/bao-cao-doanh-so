@@ -13511,7 +13511,8 @@ function rotAutoLine(){ if(rotAutoCache===null){ rotAutoCache = false; fbRoot.ch
   const c = rotAutoCache || {}, o = rotOrder(c), today = todayStr(), nm = ids=>ids.map(id=>branchName(id)).join(', ') || '—';
   const offToday = (state.dailyRotation && state.dailyRotation.auto) ? (state.dailyRotation.off||[]) : (c.lastDate===today ? (c.lastOff||[]) : rotOffAt(o, c.next));
   const nextOff = c.lastDate===today ? rotOffAt(o, c.next) : rotOffAt(o, (Number(c.next)||0) + ROT_OFF_PER_DAY);
-  return `<div style="margin:0 0 8px; padding:8px 10px; border:1px dashed var(--line); border-radius:10px; font-size:13px;">🔁 <b>Tự xoay vòng</b> — mỗi ngày ${ROT_OFF_PER_DAY} team không nhận data, 8:00 app tự chọn · Hôm nay nghỉ nhận: <b>${escHtml(nm(offToday))}</b> · Lần tới: ${escHtml(nm(nextOff))}<div class="lk-sub" style="margin-top:4px;">Thứ tự xoay: ${escHtml(o.map(id=>branchName(id)).join(' → '))} · muốn đổi team hôm nay thì tích lại bên dưới rồi bấm Lưu (lượt xoay vẫn giữ nguyên)</div></div>`; }
+  const on = off=>o.filter(id=>!off.includes(id)), onToday = state.dailyRotation ? state.dailyRotation.branchIds : on(offToday);
+  return `<div style="margin:0 0 8px; padding:8px 10px; border:1px dashed var(--line); border-radius:10px; font-size:13px; line-height:1.6;">🔁 <b>App tự chọn team nhận data lúc 8:00</b><br>Hôm nay nhận: <b>${escHtml(nm(onToday))}</b><br>Ngày làm tiếp theo nhận: <b>${escHtml(nm(on(nextOff)))}</b><div class="lk-sub" style="margin-top:4px;">Muốn đổi team hôm nay: tích lại ở dưới rồi bấm Lưu.</div></div>`; }
 function runDistribution(){
   const today=todayStr();
   if(distBeforeStart()) return 0; // data đổ về trước 8:00 nằm chờ, 8:00 chia đều 1 lượt cho mọi người
