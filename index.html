@@ -13554,8 +13554,20 @@ function runDistribution(){
     arr.sort((a,b)=>lastDataAtSafe(a)-lastDataAtSafe(b));
   }
   sortPool(pool);
+  // 🌊 4/12: GIAI ĐOẠN TRÀN — khi từ 1/2 số bạn đi làm của team được nhận đã đủ 50 data, phần data còn lại là "data tràn":
+  // chia ĐỀU lần lượt cho TẤT CẢ người còn nhận được (bạn team được nhận đi làm muộn / buổi chiều chưa đủ 50 + các bạn đi làm của team nghỉ nhận)
+  // → bạn đi làm muộn không được chia bù một mình tới 50, mà chia chung lượt tràn với mọi người
+  let spillMerged = false;
+  function spillCheck(){ if(spillMerged || !rotation) return;
+    const conf = state.users.filter(u=>isLeadEligibleRole(u) && !u.loginBlocked && rotIds.includes(u.branchId) && isEligibleForNewData(u.id, today));
+    const capped = conf.filter(u=>countOf(u.id) >= DAILY_LEAD_CAP).length;
+    if(!conf.length || capped * 2 < conf.length) return;
+    spillMerged = true; if(overflowPool===null) overflowPool = buildLeadPool(otherBranchIds, today);
+    pool = pool.concat(overflowPool.filter(p=>!pool.includes(p))); overflowPool = pool; sortPool(pool); }
+  spillCheck();
 
   for(const lead of unassigned){
+    spillCheck();
     if(pool.length===0){
       if(overflowPool===null){
         overflowPool = buildLeadPool(otherBranchIds, today);
@@ -18363,7 +18375,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-04h';
+const APP_BUILD = '2026-12-04i';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
