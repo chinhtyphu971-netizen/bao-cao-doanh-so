@@ -65,9 +65,42 @@ function savePunches(list, sn) {
     up2[`attLog/${uid}/${d.slice(0, 7)}/${d.slice(8)}`] = (v.a || v.b || v.c || v.d) ? v : null; });
   up2[`attDev/${sn}/last`] = Date.now();
   store.update('/', up2, 'iclock');
+  touched.forEach(x => { const [d, pin] = x.split('|'); autoConfirm(d, map[pin]); });
   st.punches += n;
   return n;
 }
+// 🗓️ Điểm danh tự động (chia data): Sale (staff / team_manager) chấm vào lần đầu HÔM NAY → tự tích checkins + managerConfirms (= được vào vòng chia data)
+//   • Quản lý đã bấm BỎ xác nhận (managerConfirms = false) → tôn trọng, không tự tích lại
+//   • ra trưa (có giờ ra buổi sáng) mà tới 13:30 chưa chấm vào chiều → tự bỏ (nghỉ chiều → không chia data buổi chiều); chấm vào lại → tự tích lại
+//   • attAutoConf/{ngày}/{uid} = 'on' | 'off' — đánh dấu việc tự động (chỉ tự bỏ những người do máy tự tích)
+const vnNow = () => { const t = new Date(Date.now() + 7 * 3600e3); return {d: t.toISOString().slice(0, 10), m: t.getUTCHours() * 60 + t.getUTCMinutes()}; };
+const SALE = u => u && (u.role === 'staff' || u.role === 'team_manager') && u.active !== false && !u.loginBlocked;
+function autoConfirm(d, uid) {
+  if (!uid || uid === '-' || d !== vnNow().d || !SALE(store.get('users/' + uid))) return;
+  if (store.get(`managerConfirms/${d}/${uid}`) === false) return; // Quản lý đã chủ động bỏ
+  const up = {};
+  if (store.get(`managerConfirms/${d}/${uid}`) !== true) up[`managerConfirms/${d}/${uid}`] = true;
+  if (store.get(`checkins/${d}/${uid}`) !== true) up[`checkins/${d}/${uid}`] = true;
+  if (!Object.keys(up).length && store.get(`attAutoConf/${d}/${uid}`) === 'on') return;
+  up[`attAutoConf/${d}/${uid}`] = 'on';
+  store.update('/', up, 'iclock'); console.log(`[iclock] tự điểm danh ${uid} ${d}`);
+}
+function autoUnconfirmTick() {
+  try {
+    const {d, m} = vnNow(); if (m < 13 * 60 + 30 || m > 18 * 60) return;
+    const auto = store.get(`attAutoConf/${d}`) || {}, map = store.get('attMap') || {}, byUid = {};
+    Object.entries(map).forEach(([pin, uid]) => { if (uid && uid !== '-') (byUid[uid] = byUid[uid] || []).push(pin); });
+    const up = {};
+    Object.entries(auto).forEach(([uid, v]) => { if (v !== 'on') return;
+      const L = []; (byUid[uid] || []).forEach(pin => Object.keys(store.get(`attPunch/${d}/p${pin}`) || {}).forEach(h => L.push(h.slice(1, 3) + ':' + h.slice(3, 5))));
+      const sp = split(L); if (!(sp.a || sp.b) || !sp.b || sp.c || sp.d) return; // chỉ người ĐÃ ra trưa và chưa có lần chấm nào buổi chiều
+      if (store.get(`managerConfirms/${d}/${uid}`) !== true) return;
+      up[`managerConfirms/${d}/${uid}`] = null; up[`checkins/${d}/${uid}`] = null; up[`attAutoConf/${d}/${uid}`] = 'off'; });
+    if (Object.keys(up).length) { store.update('/', up, 'iclock'); console.log('[iclock] tự bỏ điểm danh (nghỉ chiều):', Object.keys(up).length / 3); }
+  } catch (e) { st.lastErr = 'unconfirm: ' + e.message; }
+}
+setInterval(autoUnconfirmTick, 5 * 60e3).unref();
+
 function saveUsers(lines, sn) {
   const up = {};
   lines.forEach(o => { const pin = o.pin, name = o.name; if (/^\d+$/.test(pin || '') && name) up[`attDevUser/p${pin}`] = name; });
@@ -135,4 +168,4 @@ async function handle(req, res, sub, url) {
 }
 function status() { return Object.assign({}, st, {askedUsers: Object.keys(st.askedUsers)}); }
 
-module.exports = {init, handle, status, _test: {parseBody, split, dt, zkSec}};
+module.exports = {init, handle, status, _test: {parseBody, split, dt, zkSec, autoUnconfirmTick, vnNow}};
