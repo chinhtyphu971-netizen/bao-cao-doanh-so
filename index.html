@@ -13466,13 +13466,18 @@ function penaltyRecordSkip(u){
   if(!pending){ const d = penaltyDebt[u.id] = Object.assign({}, penaltyDebt[u.id]); d.left = Math.max(0, (Number(d.left)||0) - 1);
     fbRoot.child('penaltyDebt/' + u.id + '/left').transaction(c=>Math.max(0, (Number(c)||0) - 1)).catch(()=>{}); }
 }
+// 🛡️ 4/12: thẻ miễn phạt đã được dùng khi chốt phạt (dataPenalty/{ngày}.passUsed) → báo rõ ai được miễn nhờ thẻ của ai
+function penaltyPassNotes(bid){ const p = penaltyToday; if(!p || !Array.isArray(p.passUsed)) return [];
+  const bOf = id=>(state.users.find(x=>x.id===id)||{}).branchId;
+  return p.passUsed.filter(x=>x && (!bid || bOf(x.for)===bid || bOf(x.id)===bid)).map(x=>({team: branchName(bOf(x.for) || bOf(x.id)) || '', txt: `${x.forName || 'Một bạn'} chưa nộp báo cáo ngày ${fmtDate(p.for)} nhưng <b>được miễn phạt nhờ thẻ ${x.id===x.for ? 'của chính mình' : 'của ' + escHtml(x.name || '')}</b>`})); }
 function penaltyBannerHtml(u){ // dòng thông báo cho Sale / Quản lý team
   if(!u || !isLeadEligibleRole(u)) return '';
   const pb = penaltyOfBranch(u.branchId), left = penaltyLeftOf(u), d = penaltyDebt[u.id] || {}, cut = Number(penaltySkips[u.id])||0;
-  if(!pb && !left) return '';
+  const pn = penaltyPassNotes(u.branchId).map(n=>'🛡️ ' + n.txt + ' — team không bị cắt lượt cho bạn này.').join('<br>');
+  if(!pb && !left) return pn ? `<span>${pn}</span>` : '';
   const head = pb ? `✂️ <b>Mỗi người trong team bị cắt ${PENALTY_SKIPS * pb.missing.length} lượt data đầu</b> (${PENALTY_SKIPS} lượt × ${pb.missing.length} bạn) vì ${escHtml(pb.missing.map(x=>x.name).join(', '))} chưa nộp báo cáo ngày ${fmtDate(penaltyToday.for)}.`
     : `✂️ <b>Team còn lượt data bị cắt dồn lại</b> (thiếu báo cáo${d.since ? ` từ ngày ${fmtDate(d.since)}` : ''}).`;
-  return `<span>${head} Lượt chưa cắt hết sẽ <b>dồn sang ngày sau</b> tới khi cắt đủ. Nhắc nhau nộp báo cáo mỗi ngày (kể cả ngày nghỉ) nhé.</span><span class="recall-meta">Hôm nay đã cắt ${cut} · còn ${left} lượt</span>`;
+  return `<span>${head} Lượt chưa cắt hết sẽ <b>dồn sang ngày sau</b> tới khi cắt đủ. Nhắc nhau nộp báo cáo mỗi ngày (kể cả ngày nghỉ) nhé.${pn ? '<br>' + pn : ''}</span><span class="recall-meta">Hôm nay đã cắt ${cut} · còn ${left} lượt</span>`;
 }
 function penaltyMgrHtml(){ // Quản lý: team nào đang bị cắt
   const p = penaltyToday; if(!p || !p.for || p.for < PENALTY_FROM) return '';
@@ -13480,8 +13485,9 @@ function penaltyMgrHtml(){ // Quản lý: team nào đang bị cắt
   Object.entries(p.branches||{}).forEach(([b, v])=>{ if(v && (v.missing||[]).length) bids.add(b); });
   state.users.forEach(u=>{ if(u.branchId && isLeadEligibleRole(u) && Number((penaltyDebt[u.id]||{}).left) > 0) bids.add(u.branchId); }); // team còn nợ dồn
   const rows = [...bids].filter(b=>!sc || b===sc);
-  if(!rows.length) return `<div style="margin-top:10px; font-size:12.5px; color:var(--ink-soft);">✂️ Báo cáo ngày ${fmtDate(p.for)}: các team nộp đủ — không team nào bị cắt lượt data.</div>`;
-  return `<div class="recall-banner" style="display:block; margin-top:10px;"><b>✂️ Đang cắt lượt data đầu</b> (thiếu báo cáo: mỗi người trong team −3 lượt × số bạn chưa nộp — lượt chưa cắt hết dồn sang ngày sau; nếu team nào cũng đang bị cắt thì người nợ ít được chia trước):` +
+  const pn = penaltyPassNotes(sc || null), passBox = pn.length ? `<div style="margin-top:10px; padding:8px 10px; border-radius:10px; border:1px solid rgba(75,224,138,.45); background:rgba(75,224,138,.08); font-size:13px;"><b>🛡️ Được miễn phạt nhờ thẻ</b>${pn.map(n=>`<div style="margin-top:3px;">• <b>${escHtml(n.team)}</b>: ${n.txt}</div>`).join('')}</div>` : '';
+  if(!rows.length) return passBox + `<div style="margin-top:10px; font-size:12.5px; color:var(--ink-soft);">✂️ Báo cáo ngày ${fmtDate(p.for)}: các team nộp đủ${pn.length ? ' (hoặc đã dùng thẻ miễn phạt)' : ''} — không team nào bị cắt lượt data.</div>`;
+  return passBox + `<div class="recall-banner" style="display:block; margin-top:10px;"><b>✂️ Đang cắt lượt data đầu</b> (thiếu báo cáo: mỗi người trong team −3 lượt × số bạn chưa nộp — lượt chưa cắt hết dồn sang ngày sau; nếu team nào cũng đang bị cắt thì người nợ ít được chia trước):` +
     rows.map(b=>{ const v = (p.branches||{})[b], mem = penaltyMembers(b);
       const done = mem.reduce((a, u)=>a + (Number(penaltySkips[u.id])||0), 0), left = mem.reduce((a, u)=>a + penaltyLeftOf(u), 0);
       const since = mem.map(u=>(penaltyDebt[u.id]||{}).since).filter(Boolean).sort()[0];
@@ -18357,7 +18363,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-04g';
+const APP_BUILD = '2026-12-04h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
