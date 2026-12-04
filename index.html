@@ -12985,8 +12985,8 @@ function attImportHtml(){
 }
 function attSaveMap(){ const up = {}; let miss = 0;
   document.querySelectorAll('.attMapSel').forEach(sel=>{ if(sel.value) up['attMap/' + sel.dataset.mid] = sel.value; else miss++; });
-  if(miss){ showToast(`Còn ${miss} người chưa chọn — chọn tài khoản hoặc "Không phải Sale/MKT"`); return; }
-  fbRoot.update(up).then(()=>{ Object.entries(up).forEach(([k, v])=>{ attMap[k.slice(7)] = v; }); showToast('✅ Đã lưu ghép người'); renderLuckyMgrCard(true); attSaveLogs(); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
+  if(!Object.keys(up).length){ showToast('Chưa chọn ai — chọn tài khoản cho ít nhất 1 người'); return; }
+  fbRoot.update(up).then(()=>{ Object.entries(up).forEach(([k, v])=>{ attMap[k.slice(7)] = v; }); showToast(miss ? `✅ Đã lưu ${Object.keys(up).length} người · còn ${miss} người chưa ghép (chưa được tính công)` : '✅ Đã lưu ghép người'); renderLuckyMgrCard(true); attSaveLogs(); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
 }
 async function attApply(){
   const me = currentUser(); if(!me || me.role!=='general_manager' || attBusy) return;
