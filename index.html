@@ -12553,16 +12553,21 @@ function luckyMyState(){
   const bonusLeft = Number(luckyBonusMe.left) || 0, bonusN = Number(luckyBonusMe.n) || 0;
   let next = null;
   if(extra && !extraDone) next = 'extra';
-  else if(bonusLeft > 0) next = 'bonus';
-  else if(!tiers.has(1)){ if(earned >= 1) next = 1; } // không giới hạn số người
-  else for(let t = 2; t <= earned; t++) if(!tiers.has(t)){ next = t; break; }
+  if(!next){ if(!tiers.has(1)){ if(earned >= 1) next = 1; } else for(let t = 2; t <= earned; t++) if(!tiers.has(t)){ next = t; break; } } // 🎯 4/12: quay lượt theo mốc hôm nay TRƯỚC — lượt tặng để dành sau
+  if(!next && bonusLeft > 0) next = 'bonus';
   const top = Math.max(0, ...[...tiers]); // lượt cao nhất đã quay
   const toBonus = Math.max(1, luckyBonusNext(luckyBonusMe) - bonusN); // còn mấy lượt nữa thì được tặng (đếm gộp nhiều ngày, 6 lượt tặng 1)
   return {pool, c, rev, rev2, mine, recs, extra, used, next, toBonus, bonusLeft, bonusN, earned, top, nextGoal: (top + 1) * c.threshold, left: Math.max(0, c.maxPerDay - used), canSpin: !!next};
 }
 function luckyPrizeLabel(p){ return p ? (p.name || p.short || '') : ''; }
 function luckyPctFmt(w, prizes){ const tot = (prizes||[]).reduce((a,p)=>a+(Number(p.w)||0),0) || 1, v = (Number(w)||0) / tot * 100; return (v >= 1 ? String(Math.round(v*10)/10) : String(Number(v.toPrecision(2)))).replace('.', ',') + '%'; }
-function luckyRender(){ if(luckySpinning) return; // 🎡 đang quay: KHÔNG cập nhật thẻ / pháo hoa / bảng — kẻo lộ giải trước khi vòng dừng (vẽ lại khi quay xong)
+// 💾 4/12: đạt mốc mà chưa quay → hết ngày tự chuyển thành lượt tặng (để dành, không hết hạn) — máy chủ tính, app chỉ nhắc mỗi ngày 1 lần
+let luckyCarryAsked = '';
+function luckyCarryOnce(){ const me = currentUser(), d = todayStr(); if(!me || !['staff','team_manager','mkt','mkt_manager'].includes(me.role) || luckyCarryAsked===d) return;
+  const k = 'lucky_carry_' + me.id + '_' + d; try{ if(localStorage.getItem(k)){ luckyCarryAsked = d; return; } }catch(e){} luckyCarryAsked = d;
+  setTimeout(async ()=>{ try{ const tok = await firebase.auth().currentUser.getIdToken(); const r = await fetch('/api/lucky-spin', {method:'POST', headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + tok}, body: JSON.stringify({action: 'carry'})}); const j = await r.json().catch(()=>({}));
+    if(!r.ok){ luckyCarryAsked = ''; return; } try{ localStorage.setItem(k, '1'); }catch(e){} if(j.carried > 0) showToast(`🎁 Bạn còn ${j.carried} lượt quay đạt mốc chưa dùng — đã chuyển thành lượt tặng để dành, quay lúc nào cũng được!`); }catch(e){ luckyCarryAsked = ''; } }, 4000); }
+function luckyRender(){ if(luckySpinning) return; try{ luckyCarryOnce(); }catch(e){} // 🎡 đang quay: KHÔNG cập nhật thẻ / pháo hoa / bảng — kẻo lộ giải trước khi vòng dừng (vẽ lại khi quay xong)
   try{ if(currentPageId==='myLeads' || currentPageId==='mktInput') luckyCardRender(); }catch(e){}
   try{ if(currentPageId==='mgrSettings') renderLuckyMgrCard(); }catch(e){}
   try{ const m = document.getElementById('luckyModal'); if(m && m.classList.contains('show') && !luckySpinning) luckyModalRender(); }catch(e){}

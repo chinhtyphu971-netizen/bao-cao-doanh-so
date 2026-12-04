@@ -62,6 +62,7 @@ module.exports = async (req, res) => {
     const uid = dec.uid;
     const u = (await D.ref('users/' + uid).once('value')).val();
     let body = req.body || {}; if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+    if (body.action === 'carry') return await carrySpins(D, uid, u, res); // 💾 lượt theo mốc chưa quay của các ngày trước → lượt tặng để dành
     if (body.pool === 'attvip') return await attSpin(D, uid, u, 'attvip', res); // 🌟 lượt VIP chuyên cần (thưởng đủ công tháng / 5 buổi đúng giờ liên tiếp)
     if (body.pool === 'att') return await attSpin(D, uid, u, 'att', res);
     if (u && u.role === 'packer') return await packSpin(D, uid, u, res); // 📦 vòng quay kho
@@ -76,23 +77,7 @@ module.exports = async (req, res) => {
     if (!prizes.length) return res.status(500).json({error: 'Chưa cài giải thưởng.'});
     const now = Date.now(), day = vnDay(now);
     const dayStart = Date.parse(day + 'T00:00:00+07:00'), tomorrow = vnDay(dayStart + 86400000 + 3600000);
-    let revenue = 0, revenue2 = 0; // revenue2: doanh thu nguồn (chỉ MKT)
-    if (pool === 'mkt') { // MKT: số SĐT hợp lệ đã nhập hôm nay (chỉ số hợp lệ, đã lọc trùng mới được ghi vào kho)
-      // 💾 Chỉ đọc data CÓ THAY ĐỔI HÔM NAY (_u ≥ 0h) — data nhập hôm nay chắc chắn nằm trong đây. Trước đây đọc TOÀN BỘ data MKT này từng nhập (rất nặng, tốn dung lượng mỗi lần quay)
-      const cs = await D.ref('leads').orderByChild('_u').startAt(dayStart).once('value');
-      cs.forEach(c => { const v = c.val(); const t = Number(v && v.importedAt); if (v && v.createdBy === uid && t >= dayStart && t < dayStart + 86400000) revenue++; });
-      // 💵 + doanh thu Sale chốt HÔM NAY từ các Nguồn MKT này phụ trách (data chốt hôm nay đều được sửa hôm nay → lọc theo _u)
-      const clean = x => String(x || '').normalize('NFC').replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ').replace(/\s+/g, ' ').trim();
-      const srcs = new Set((u.assignedSources || []).map(clean).filter(Boolean));
-      if (srcs.size) {
-        cs.forEach(c => { const v = c.val(); if (!v || v.status !== 'Đã chốt' || v.recare || v.closedDate !== day) return;
-          let src = v.source; if (!src && v.raw) { const k = Object.keys(v.raw).find(k => /ngu[oôồ]n/i.test(k) || /source/i.test(k)); if (k) src = v.raw[k]; }
-          if (srcs.has(clean(src))) revenue2 += Number(v.closedAmount) || 0; });
-      }
-    } else { // Sale: doanh số ĐÃ CỌC hôm nay (theo giờ đánh dấu cọc — giống phần Mục tiêu)
-      const snap = await D.ref('invoices').orderByChild('depositLink/markedAt').startAt(dayStart).endAt(dayStart + 86400000 - 1).once('value');
-      snap.forEach(c => { const v = c.val(); if (v && v.saleId === uid && v.depositLink) revenue += Number(v.totalAmount) || 0; });
-    }
+    const {revenue, revenue2} = await dayMetric(D, uid, u, pool, day);
     const extra = !!(await D.ref(`luckyPerks/${day}/${uid}/extraSpin`).once('value')).val();
     const thrRev = Number(cv.thrRev) || 10000000;
     const earned = Math.floor(revenue / threshold) + (pool === 'mkt' ? Math.floor(revenue2 / thrRev) : 0); // 🔁 mỗi 1 mốc = 1 lượt — không giới hạn số lượt, không giới hạn số người
@@ -100,9 +85,11 @@ module.exports = async (req, res) => {
     // cứ mỗi 5 lượt theo mốc → left +1; lượt tặng để dành được, quay lúc nào cũng được
     const BONUS_EVERY = 5, bRef = D.ref('luckyBonus/' + uid);
     const tierOf = x => (x.extra || x.bonus) ? 0 : (Number(x.tier) || 1);
-    const extraFree = !!extra && !Object.values((await D.ref('luckySpin/' + day).once('value')).val() || {}).some(x => x && x.uid === uid && x.extra && (x.pool || 'sale') === pool); // chỉ xét lượt của VÒNG NÀY (bỏ lượt chuyên cần / kho)
+    const todayMine = Object.values((await D.ref('luckySpin/' + day).once('value')).val() || {}).filter(x => x && x.uid === uid && (x.pool || 'sale') === pool);
+    const extraFree = !!extra && !todayMine.some(x => x.extra);
+    const tierLeft = Math.max(0, earned - new Set(todayMine.filter(x => tierOf(x) >= 1 && tierOf(x) <= earned).map(tierOf)).size); // 🎯 lượt theo mốc hôm nay còn chưa quay → quay lượt này TRƯỚC, lượt tặng để dành sau // chỉ xét lượt của VÒNG NÀY (bỏ lượt chuyên cần / kho)
     let bonusHeld = false;
-    if (!extraFree && Number(((await bRef.once('value')).val() || {}).left) > 0) { // giữ 1 lượt tặng (trừ trước, quay hỏng thì trả lại)
+    if (!extraFree && !tierLeft && Number(((await bRef.once('value')).val() || {}).left) > 0) { // giữ 1 lượt tặng (trừ trước, quay hỏng thì trả lại)
       const b = await txTake(bRef, cur => Number(cur.left) > 0 ? Object.assign({}, cur, {left: Number(cur.left) - 1}) : undefined);
       bonusHeld = !!b.committed;
     }
@@ -181,6 +168,52 @@ const selfFb = raw => { const m = String(raw || '').trim().toLowerCase().match(/
   return path.length >= 3 ? 'fb:' + path : null; };
 const selfKey = raw => selfNorm(raw) || selfFb(raw); // SĐT HOẶC link Facebook đều tính
 const SELF_OK_STATUS = ['đã liên hệ', 'đã nhắn tin', 'nhắn tin chưa gọi', 'đã gọi', 'đang tư vấn', 'đã lên hđ', 'đã chốt', 'không có nhu cầu']; // phải ĐÃ liên hệ / nhắn tin mới tính
+// 💾 4/12: ĐẠT MỐC MÀ CHƯA QUAY → TÍCH LẠI. Hết ngày, lượt theo mốc chưa quay (Sale / MKT) được chuyển thành LƯỢT TẶNG (luckyBonus/{uid}/left, không hết hạn).
+// App gọi {action:'carry'} khi mở (mỗi ngày 1 lần); máy chủ tự tính lại từng ngày (từ CARRY_FROM, tối đa 7 ngày gần nhất), mỗi ngày chỉ chuyển 1 lần (luckyCarry/{uid}/{ngày}).
+// Lượt chuyển sang KHÔNG tính vào "6 lượt tặng 1".
+const CARRY_FROM = '2026-12-04';
+async function carrySpins(D, uid, u, res) {
+  const pool = u && ['mkt', 'mkt_manager'].includes(u.role) ? 'mkt' : 'sale';
+  if (!u || !['staff', 'team_manager', 'mkt', 'mkt_manager'].includes(u.role) || u.active === false || u.loginBlocked) return res.json({ok: true, carried: 0});
+  const cv = (await D.ref(pool === 'mkt' ? 'luckyCfgMkt' : 'luckyCfg').once('value')).val() || {};
+  const threshold = Number(cv.threshold) || (pool === 'mkt' ? 500 : 10000000), thrRev = Number(cv.thrRev) || 10000000;
+  const tierOf = x => (x.extra || x.bonus) ? 0 : (Number(x.tier) || 1);
+  const today = vnDay(Date.now()), done = (await D.ref('luckyCarry/' + uid).once('value')).val() || {};
+  let carried = 0; const days = [];
+  for (let i = 7; i >= 1; i--) { const d = vnDay(Date.now() - i * 86400000); if (d >= CARRY_FROM && d < today && done[d] == null) days.push(d); }
+  for (const d of days) {
+    const {revenue, revenue2} = await dayMetric(D, uid, u, pool, d);
+    const earned = Math.floor(revenue / threshold) + (pool === 'mkt' ? Math.floor(revenue2 / thrRev) : 0);
+    const mine = Object.values((await D.ref('luckySpin/' + d).once('value')).val() || {}).filter(x => x && x.uid === uid && (x.pool || 'sale') === pool);
+    const left = Math.max(0, earned - new Set(mine.filter(x => tierOf(x) >= 1 && tierOf(x) <= earned).map(tierOf)).size);
+    const t = await D.ref(`luckyCarry/${uid}/${d}`).transaction(cur => cur == null ? {n: left, earned, at: Date.now()} : undefined); // giữ chỗ — không chuyển 2 lần
+    if (!t.committed) continue;
+    if (left > 0) { await D.ref(`luckyBonus/${uid}/left`).transaction(v => (Number(v) || 0) + left); carried += left; }
+  }
+  return res.json({ok: true, carried, days});
+}
+// 📏 số liệu tính mốc của 1 ngày (giờ VN): Sale = doanh số ĐÃ CỌC trong ngày · MKT = số hợp lệ nhập trong ngày + doanh thu Sale chốt theo Nguồn mình phụ trách
+async function dayMetric(D, uid, u, pool, day) {
+    const dayStart = Date.parse(day + 'T00:00:00+07:00');
+    let revenue = 0, revenue2 = 0; // revenue2: doanh thu nguồn (chỉ MKT)
+    if (pool === 'mkt') { // MKT: số SĐT hợp lệ đã nhập hôm nay (chỉ số hợp lệ, đã lọc trùng mới được ghi vào kho)
+      // 💾 Chỉ đọc data CÓ THAY ĐỔI HÔM NAY (_u ≥ 0h) — data nhập hôm nay chắc chắn nằm trong đây. Trước đây đọc TOÀN BỘ data MKT này từng nhập (rất nặng, tốn dung lượng mỗi lần quay)
+      const cs = await D.ref('leads').orderByChild('_u').startAt(dayStart).once('value');
+      cs.forEach(c => { const v = c.val(); const t = Number(v && v.importedAt); if (v && v.createdBy === uid && t >= dayStart && t < dayStart + 86400000) revenue++; });
+      // 💵 + doanh thu Sale chốt HÔM NAY từ các Nguồn MKT này phụ trách (data chốt hôm nay đều được sửa hôm nay → lọc theo _u)
+      const clean = x => String(x || '').normalize('NFC').replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ').replace(/\s+/g, ' ').trim();
+      const srcs = new Set(Object.values(u.assignedSources || {}).map(clean).filter(Boolean));
+      if (srcs.size) {
+        cs.forEach(c => { const v = c.val(); if (!v || v.status !== 'Đã chốt' || v.recare || v.closedDate !== day) return;
+          let src = v.source; if (!src && v.raw) { const k = Object.keys(v.raw).find(k => /ngu[oôồ]n/i.test(k) || /source/i.test(k)); if (k) src = v.raw[k]; }
+          if (srcs.has(clean(src))) revenue2 += Number(v.closedAmount) || 0; });
+      }
+    } else { // Sale: doanh số ĐÃ CỌC hôm nay (theo giờ đánh dấu cọc — giống phần Mục tiêu)
+      const snap = await D.ref('invoices').orderByChild('depositLink/markedAt').startAt(dayStart).endAt(dayStart + 86400000 - 1).once('value');
+      snap.forEach(c => { const v = c.val(); if (v && v.saleId === uid && v.depositLink) revenue += Number(v.totalAmount) || 0; });
+    }
+    return {revenue, revenue2};
+}
 async function selfEarned(D, uid) {
   const rows = Object.values((await D.ref('selfLeads').orderByChild('userId').equalTo(uid).once('value')).val() || {}).filter(r => r && !r.handedFrom).sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
   const sec = {}; rows.forEach(r => { const k = Math.floor((Number(r.createdAt) || 0) / 1000); sec[k] = (sec[k] || 0) + 1; });
