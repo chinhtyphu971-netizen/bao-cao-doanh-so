@@ -13487,8 +13487,13 @@ function penaltyMgrHtml(){ // Quản lý: team nào đang bị cắt
       const since = mem.map(u=>(penaltyDebt[u.id]||{}).since).filter(Boolean).sort()[0];
       return `<div style="margin-top:4px;">• <b>${escHtml(branchName(b))}</b> — ${v && (v.missing||[]).length ? `chưa nộp ngày ${fmtDate(p.for)}: ${escHtml(v.missing.map(x=>x.name).join(', '))} (mỗi người −${PENALTY_SKIPS * v.missing.length} lượt)` : `dồn từ ngày ${since ? fmtDate(since) : 'trước'}`} · hôm nay đã cắt ${done} · <b>còn ${left} lượt</b></div>`; }).join('') + `</div>`;
 }
+// ⏰ 4/12: 8:00 sáng mới bắt đầu chia data — các bạn đến đủ, chấm công (tự điểm danh) rồi mới chia đều, tránh người đến sớm được chia dồn
+const DIST_START_MIN = 8*60;
+function distBeforeStart(){ const d = new Date(nowMs()); return d.getHours()*60 + d.getMinutes() < DIST_START_MIN; }
 function runDistribution(){
   const today=todayStr();
+  if(distBeforeStart()) return 0; // data đổ về trước 8:00 nằm chờ, 8:00 chia đều 1 lượt cho mọi người
+
   const unassigned = state.leads.filter(l=>!l.assignedTo);
   if(unassigned.length===0) return 0;
   const rotation = getOrComputeTodayRotation();
@@ -13607,7 +13612,7 @@ function runDistributionManual(retried){
   runDistributionWithLock(n=>{
     const left = state.leads.filter(l=>!l.assignedTo).length;
     if(n>0) showToast(`Đã chia ${n} data` + (left ? ` · còn ${left} chờ` : ''));
-    else { const why = left ? distributionDiagnosis(todayStr()) : ''; showToast(left ? ('Chưa chia được: ' + (why || 'không rõ lý do, thử tải lại trang.')) : 'Không còn data nào chờ chia.'); }
+    else { const why = left ? (distBeforeStart() ? `chưa tới ${String(Math.floor(DIST_START_MIN/60)).padStart(2,'0')}:${String(DIST_START_MIN%60).padStart(2,'0')} — 8 giờ sáng app mới bắt đầu chia data` : distributionDiagnosis(todayStr())) : ''; showToast(left ? ('Chưa chia được: ' + (why || 'không rõ lý do, thử tải lại trang.')) : 'Không còn data nào chờ chia.'); }
     renderMgrLeads();
   }, err=>{
     if(err){ showToast('Không chia được: lỗi máy chủ (' + String(err.code || err.message || err) + '). Kiểm tra mạng rồi thử lại.'); return; }
@@ -13616,6 +13621,7 @@ function runDistributionManual(retried){
   });
 }
 let autoDistributeTimer = null;
+setInterval(()=>{ const d = new Date(nowMs()), m = d.getHours()*60 + d.getMinutes(); if(m >= DIST_START_MIN && m < DIST_START_MIN + 3) try{ tryAutoDistribute(); }catch(e){} }, 60000); // 8:00–8:02: tự kích chia số data đã chờ từ sáng sớm
 function tryAutoDistribute(){
   if(!appServerOffsetReady) return; // ⏱ chưa có giờ chuẩn máy chủ → CHƯA chia (tránh ghi giờ nhận theo đồng hồ máy bị lệch)
   if(!appReady || !leadsDataReady) return;
@@ -18326,7 +18332,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-04e';
+const APP_BUILD = '2026-12-04f';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
