@@ -13513,12 +13513,16 @@ function autoRotationEnsure(){ const me = currentUser(); if(!me || (me.role!=='g
     return {order: o, next: (next + ROT_OFF_PER_DAY) % Math.max(1, o.length), lastDate: today, lastOff: off}; })
   .then(r=>{ if(r.committed && rot){ rotAutoCache = r.snapshot.val(); return fbDailyRotation.child(today).transaction(c=>c ? undefined : rot); } })
   .catch(e=>console.warn('autoRotation', e)).finally(()=>{ rotAutoBusy = false; }); }
-function rotAutoLine(){ if(rotAutoCache===null){ rotAutoCache = false; fbRoot.child('dataRotAuto').once('value').then(s=>{ rotAutoCache = s.val() || {}; renderMgrLeads(); }).catch(()=>{}); return ''; }
+let rotPrevDay = null; // 📅 ngày làm việc gần nhất trước hôm nay: {d, ids} (lấy từ dailyRotation)
+function rotAutoLine(){ const today0 = todayStr();
+  if(!rotPrevDay || rotPrevDay.for!==today0){ rotPrevDay = {for: today0, d: '', ids: []}; (async()=>{ for(let k = 1; k <= 10; k++){ const d = toLocalDateStr(new Date(new Date(today0 + 'T00:00:00').getTime() - k*86400000)); // lùi từng ngày, bỏ qua ngày nghỉ (không có lượt chia)
+      const v = (await fbDailyRotation.child(d).once('value')).val(); if(v && Array.isArray(v.branchIds) && v.branchIds.length){ rotPrevDay = {for: today0, d, ids: v.branchIds}; renderMgrLeads(); return; } } })().catch(()=>{}); }
+  if(rotAutoCache===null){ rotAutoCache = false; fbRoot.child('dataRotAuto').once('value').then(s=>{ rotAutoCache = s.val() || {}; renderMgrLeads(); }).catch(()=>{}); return ''; }
   const c = rotAutoCache || {}, o = rotOrder(c), today = todayStr(), nm = ids=>ids.map(id=>branchName(id)).join(', ') || '—';
   const offToday = (state.dailyRotation && state.dailyRotation.auto) ? (state.dailyRotation.off||[]) : (c.lastDate===today ? (c.lastOff||[]) : rotOffAt(o, c.next));
   const nextOff = c.lastDate===today ? rotOffAt(o, c.next) : rotOffAt(o, (Number(c.next)||0) + ROT_OFF_PER_DAY);
   const on = off=>o.filter(id=>!off.includes(id)), onToday = state.dailyRotation ? state.dailyRotation.branchIds : on(offToday);
-  return `<div style="margin:0 0 8px; padding:8px 10px; border:1px dashed var(--line); border-radius:10px; font-size:13px; line-height:1.6;">🔁 <b>App tự chọn team nhận data lúc 8:00</b><br>Hôm nay nhận: <b>${escHtml(nm(onToday))}</b><br>Ngày làm tiếp theo nhận: <b>${escHtml(nm(on(nextOff)))}</b><div class="lk-sub" style="margin-top:4px;">Muốn đổi team hôm nay: tích lại ở dưới rồi bấm Lưu.</div></div>`; }
+  return `<div style="margin:0 0 8px; padding:8px 10px; border:1px dashed var(--line); border-radius:10px; font-size:13px; line-height:1.6;">🔁 <b>App tự chọn team nhận data lúc 8:00</b>${rotPrevDay && rotPrevDay.d ? `<br>Ngày làm việc trước (${fmtDate(rotPrevDay.d)}) nhận: <b>${escHtml(nm(rotPrevDay.ids))}</b>` : ''}<br>Hôm nay nhận: <b>${escHtml(nm(onToday))}</b><br>Ngày làm tiếp theo nhận: <b>${escHtml(nm(on(nextOff)))}</b><div class="lk-sub" style="margin-top:4px;">Muốn đổi team hôm nay: tích lại ở dưới rồi bấm Lưu.</div></div>`; }
 function runDistribution(){
   const today=todayStr();
   if(distBeforeStart()) return 0; // data đổ về trước 8:00 nằm chờ, 8:00 chia đều 1 lượt cho mọi người
@@ -18375,7 +18379,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-04i';
+const APP_BUILD = '2026-12-05a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
