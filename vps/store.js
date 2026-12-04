@@ -7,7 +7,7 @@ class Store {
   constructor(dir) {
     this.dir = dir; fs.mkdirSync(dir, {recursive: true});
     this.root = null; this.seq = 0; this.listeners = new Set(); // {path, parts, q, qid, send(msg), keys:Set|null, prim}
-    this.snapFile = path.join(dir, 'snapshot.json.gz'); this.walFile = path.join(dir, 'wal.jsonl');
+    this.snapFile = path.join(dir, 'snapshot.json.gz'); this.walFile = path.join(dir, 'wal.jsonl'); this.walPrev = path.join(dir, 'wal.prev.jsonl');
     this.load();
     this.wal = fs.openSync(this.walFile, 'a');
     this.walBytes = fs.statSync(this.walFile).size;
@@ -15,20 +15,68 @@ class Store {
   load() {
     const t0 = Date.now();
     if (fs.existsSync(this.snapFile)) { const j = JSON.parse(zlib.gunzipSync(fs.readFileSync(this.snapFile)).toString('utf8')); this.root = j.root || null; this.seq = j.seq || 0; }
-    if (fs.existsSync(this.walFile)) {
-      const lines = fs.readFileSync(this.walFile, 'utf8').split('\n'); let n = 0;
-      for (const ln of lines) { if (!ln) continue; let op; try { op = JSON.parse(ln); } catch (e) { continue; } if (op.s <= this.seq) continue; this.applyRaw(op.w); this.seq = op.s; n++; }
-      console.log(`[store] replay ${n} thao tác từ WAL`);
+    let n = 0; // WAL cũ (đang chụp dở lúc tắt) rồi WAL hiện tại — ghi lại theo thứ tự, bỏ qua thao tác đã có trong ảnh chụp
+    for (const f of [this.walPrev, this.walFile]) {
+      if (!fs.existsSync(f)) continue;
+      for (const ln of fs.readFileSync(f, 'utf8').split('\n')) { if (!ln) continue; let op; try { op = JSON.parse(ln); } catch (e) { continue; } if (op.s <= this.seq) continue; this.applyRaw(op.w); this.seq = op.s; n++; }
     }
+    console.log(`[store] replay ${n} thao tác từ WAL`);
     console.log(`[store] nạp xong trong ${Date.now() - t0}ms, seq=${this.seq}`);
   }
-  // ghi ảnh chụp toàn bộ + làm rỗng WAL (chạy định kỳ / khi WAL lớn)
+  // ghi ảnh chụp toàn bộ + làm rỗng WAL — bản CHẶN (chỉ dùng khi tắt máy chủ / lệnh quản trị)
   snapshot() {
     const tmp = this.snapFile + '.tmp';
     fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify({seq: this.seq, at: Date.now(), root: this.root}), {level: 6}));
     fs.renameSync(tmp, this.snapFile);
     fs.closeSync(this.wal); fs.writeFileSync(this.walFile, ''); this.wal = fs.openSync(this.walFile, 'a'); this.walBytes = 0;
+    try { fs.unlinkSync(this.walPrev); } catch (e) {}
   }
+  // ⏱ ảnh chụp KHÔNG CHẶN (chạy định kỳ 15 phút): trước đây chụp cả kho 1 lèo → máy chủ đứng ~10 giây mỗi 15 phút
+  // Cách làm: chuyển WAL hiện tại sang wal.prev, ghi ảnh chụp từng phần nhỏ (nhường lượt giữa các phần), nén ở luồng nền.
+  // Trong lúc chụp vẫn có thao tác ghi → ảnh chụp có thể lẫn vài thao tác mới hơn seq0; khi nạp lại, các thao tác > seq0 (trong wal.prev + wal) được ghi lại đúng thứ tự → kết quả cuối vẫn đúng.
+  snapshotAsync() {
+    if (this._snapBusy) return this._snapBusy;
+    this._snapBusy = this._snapRun().finally(() => { this._snapBusy = null; });
+    return this._snapBusy;
+  }
+  async _snapRun() {
+    const seq0 = this.seq, t0 = Date.now();
+    // 1) tách WAL: thao tác từ giờ ghi vào wal.jsonl mới; phần cũ dồn vào wal.prev (giữ tới khi ảnh chụp xong)
+    fs.closeSync(this.wal);
+    if (fs.existsSync(this.walPrev)) { fs.appendFileSync(this.walPrev, fs.readFileSync(this.walFile)); fs.writeFileSync(this.walFile, ''); }
+    else fs.renameSync(this.walFile, this.walPrev);
+    this.wal = fs.openSync(this.walFile, 'a'); this.walBytes = 0;
+    // 2) ghi ảnh chụp từng phần
+    const tmp = this.snapFile + '.tmp', gz = zlib.createGzip({level: 6}), out = fs.createWriteStream(tmp);
+    const done = new Promise((ok, bad) => { out.on('finish', ok); out.on('error', bad); gz.on('error', bad); });
+    gz.pipe(out);
+    const put = str => new Promise(ok => { if (gz.write(str)) setImmediate(ok); else gz.once('drain', () => setImmediate(ok)); });
+    const SLICE = 500;
+    await put(`{"seq":${seq0},"at":${t0},"root":`);
+    if (!this.root || typeof this.root !== 'object') await put(JSON.stringify(this.root === undefined ? null : this.root));
+    else {
+      let firstTop = true; await put('{');
+      for (const k of Object.keys(this.root)) {
+        const v = this.root ? this.root[k] : undefined; if (v === undefined) continue;
+        const kk = JSON.stringify(k);
+        if (v === null || typeof v !== 'object' || Object.keys(v).length <= SLICE) { await put((firstTop ? '' : ',') + kk + ':' + JSON.stringify(v)); firstTop = false; continue; }
+        await put((firstTop ? '' : ',') + kk + ':{'); firstTop = false;
+        const ks = Object.keys(v); let first = true;
+        for (let i = 0; i < ks.length; i += SLICE) {
+          const node = this.root && this.root[k]; let buf = '';
+          for (const ck of ks.slice(i, i + SLICE)) { const cv = node && typeof node === 'object' ? node[ck] : undefined; if (cv === undefined) continue; buf += (first ? '' : ',') + JSON.stringify(ck) + ':' + JSON.stringify(cv); first = false; }
+          if (buf) await put(buf);
+        }
+        await put('}');
+      }
+      await put('}');
+    }
+    await put('}'); gz.end(); await done;
+    fs.renameSync(tmp, this.snapFile);
+    try { fs.unlinkSync(this.walPrev); } catch (e) {}
+    this.lastSnap = {at: Date.now(), ms: Date.now() - t0, seq: seq0};
+  }
+  async backupAsync(destDir) { await this.snapshotAsync(); fs.mkdirSync(destDir, {recursive: true}); const f = path.join(destDir, 'snap-' + new Date().toISOString().slice(0, 13).replace(/[:T]/g, '-') + '.json.gz'); fs.copyFileSync(this.snapFile, f); return f; }
   backup(destDir) { fs.mkdirSync(destDir, {recursive: true}); const f = path.join(destDir, 'snap-' + new Date().toISOString().slice(0, 13).replace(/[:T]/g, '-') + '.json.gz'); fs.writeFileSync(f, zlib.gzipSync(JSON.stringify({seq: this.seq, at: Date.now(), root: this.root}))); return f; }
 
   get(p) { return C.getAt(this.root, C.splitPath(p)); }
@@ -45,7 +93,7 @@ class Store {
     this.applyRaw(resolved); this.seq++;
     const line = JSON.stringify({s: this.seq, t: now, w: resolved}) + '\n';
     fs.writeSync(this.wal, line); this.walBytes += line.length;
-    if (this.walBytes > 64 * 1024 * 1024) { try { this.snapshot(); } catch (e) { console.error('snapshot', e); } }
+    if (this.walBytes > 64 * 1024 * 1024 && !this._snapBusy) this.snapshotAsync().catch(e => console.error('snapshot', e));
     this.notify(resolved.map(x => x[0]));
     if (this.onWrite) { try { this.onWrite(resolved, origin); } catch (e) { console.error('onWrite', e); } }
     return resolved;

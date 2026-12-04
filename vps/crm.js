@@ -40,12 +40,12 @@ function handle(req, res, sub, url, send) {
   const node = parts[0];
   if (!READ_NODES.has(node) || parts.length > 2 || parts.some(p => !C.validKey(p))) return send(res, 403, {error: 'Không được đọc nhánh này'});
   st.lastPath = node; st.byPath[node] = (st.byPath[node] || 0) + 1;
-  if (parts.length === 2) { const v = store.get('/' + node + '/' + parts[1]); return send(res, 200, node === 'users' ? cleanUser(v) : v); }
+  if (parts.length === 2) { const v = store.get('/' + node + '/' + parts[1]); return send(res, 200, C.toVal(node === 'users' ? cleanUser(v) : v)); }
   const all = store.get('/' + node) || {};
   const by = url.searchParams.has('orderBy') ? unq(url.searchParams.get('orderBy')) : null;
   if (by == null) {
     if (node !== 'users') return send(res, 400, {error: 'Đọc ' + node + ' phải lọc: orderBy="' + [...FILTER_FIELDS[node]][0] + '"&equalTo="<mã>"'});
-    const o = {}; for (const k of Object.keys(all)) o[k] = cleanUser(all[k]); return send(res, 200, o);
+    const o = {}; for (const k of Object.keys(all)) o[k] = C.toVal(cleanUser(all[k])); return send(res, 200, o);
   }
   if (!FILTER_FIELDS[node].has(by)) return send(res, 400, {error: 'Chỉ lọc được theo: ' + [...FILTER_FIELDS[node]].join(', ')});
   const has = k => url.searchParams.has(k), get = k => unq(url.searchParams.get(k));
@@ -57,7 +57,7 @@ function handle(req, res, sub, url, send) {
     if (eq !== undefined && v !== eq) continue;
     if (sa !== undefined && !(v != null && C.cmpVal(v, sa) >= 0)) continue;
     if (ea !== undefined && !(v != null && C.cmpVal(v, ea) <= 0)) continue;
-    out[k] = node === 'users' ? cleanUser(row) : row;
+    out[k] = C.toVal(node === 'users' ? cleanUser(row) : row); // mảng trả đúng dạng mảng như Firebase
     if (++n > MAX_LIST) return send(res, 400, {error: 'Kết quả quá lớn — lọc hẹp hơn'});
   }
   return send(res, 200, n ? out : null);

@@ -166,12 +166,12 @@ async function handleAdmin(req, res, sub, url) {
   // nạp khoá Firebase từ trang Vercel (gửi kiểu no-cors nên khoá quản trị nằm trong thân)
   if (sub === 'fbsync-key' && req.method === 'POST') { const b = await readJson(req, 64 * 1024); const k = String(b.key || ''); if (k.length !== ADMIN_KEY.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(ADMIN_KEY))) return send(res, 401, {error: 'Sai khoá quản trị'}); return send(res, 200, await fbsync.configure({sa: b.sa, dbUrl: b.dbUrl, enabled: b.enabled})); }
   if (!isAdmin(req)) return send(res, 401, {error: 'Sai khoá quản trị'});
-  if (sub === 'status') { const mu = process.memoryUsage(); return send(res, 200, {ok: true, seq: store.seq, uptimeS: Math.round((Date.now() - START) / 1000), rssMB: Math.round(mu.rss / 1048576), heapMB: Math.round(mu.heapUsed / 1048576), listeners: store.listeners.size, clients: wss.clients.size, walMB: Math.round(store.walBytes / 1048576), sync: fbsync.status()}); }
+  if (sub === 'status') { const mu = process.memoryUsage(); return send(res, 200, {ok: true, lastSnap: store.lastSnap || null, seq: store.seq, uptimeS: Math.round((Date.now() - START) / 1000), rssMB: Math.round(mu.rss / 1048576), heapMB: Math.round(mu.heapUsed / 1048576), listeners: store.listeners.size, clients: wss.clients.size, walMB: Math.round(store.walBytes / 1048576), sync: fbsync.status()}); }
   if (sub === 'get') { const p = url.searchParams.get('path') || '/'; const shallow = url.searchParams.get('shallow'); const v = store.get(p); return send(res, 200, shallow && v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).map(k => [k, true])) : v); }
   if (sub === 'set' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.set(b.path || '/', b.value, 'admin'); return send(res, 200, {ok: true, seq: store.seq}); }
   if (sub === 'update' && req.method === 'POST') { const b = await readJson(req, 512 * 1024 * 1024); store.update(b.path || '/', b.value || {}, 'admin'); return send(res, 200, {ok: true, seq: store.seq}); }
-  if (sub === 'snapshot' && req.method === 'POST') { store.snapshot(); return send(res, 200, {ok: true}); }
-  if (sub === 'backup' && req.method === 'POST') { return send(res, 200, {ok: true, file: store.backup(path.join(DATA_DIR, 'backup'))}); }
+  if (sub === 'snapshot' && req.method === 'POST') { await store.snapshotAsync(); return send(res, 200, {ok: true, lastSnap: store.lastSnap}); }
+  if (sub === 'backup' && req.method === 'POST') { return send(res, 200, {ok: true, file: await store.backupAsync(path.join(DATA_DIR, 'backup'))}); }
   if (sub === 'import-firebase' && req.method === 'POST') { const b = await readJson(req); if (importState.running) return send(res, 409, {error: 'Đang chép'}); importFirebase(b.dbUrl, b.idToken, b.only, b.skip, b.resume); return send(res, 200, {ok: true, started: true}); }
   if (sub === 'import-status') return send(res, 200, importState);
   if (sub === 'fbsync' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, await fbsync.configure(b)); }
@@ -227,8 +227,8 @@ wss.on('connection', (ws, req) => {
 setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; try { ws.ping(); } catch (e) {} } }, 30000);
 
 // ảnh chụp mỗi 15 phút, sao lưu mỗi 6 giờ (giữ 14 bản)
-setInterval(() => { try { store.snapshot(); } catch (e) { console.error('snapshot', e); } }, 15 * 60000);
-setInterval(() => { try { const dir = path.join(DATA_DIR, 'backup'); store.backup(dir); const fl = fs.readdirSync(dir).filter(f => f.startsWith('snap-')).sort(); fl.slice(0, Math.max(0, fl.length - 14)).forEach(f => fs.unlinkSync(path.join(dir, f))); } catch (e) { console.error('backup', e); } }, 6 * 3600000);
+setInterval(() => { store.snapshotAsync().catch(e => console.error('snapshot', e)); }, 15 * 60000); // không chặn (trước đây chặn ~10 giây mỗi 15 phút)
+setInterval(() => { const dir = path.join(DATA_DIR, 'backup'); store.backupAsync(dir).then(() => { const fl = fs.readdirSync(dir).filter(f => f.startsWith('snap-')).sort(); fl.slice(0, Math.max(0, fl.length - 14)).forEach(f => fs.unlinkSync(path.join(dir, f))); }).catch(e => console.error('backup', e)); }, 6 * 3600000);
 const shutdown = () => { try { store.snapshot(); } catch (e) {} process.exit(0); };
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 
