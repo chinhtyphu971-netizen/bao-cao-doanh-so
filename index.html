@@ -12562,7 +12562,7 @@ function luckyMyState(){
 }
 function luckyPrizeLabel(p){ return p ? (p.name || p.short || '') : ''; }
 function luckyPctFmt(w, prizes){ const tot = (prizes||[]).reduce((a,p)=>a+(Number(p.w)||0),0) || 1, v = (Number(w)||0) / tot * 100; return (v >= 1 ? String(Math.round(v*10)/10) : String(Number(v.toPrecision(2)))).replace('.', ',') + '%'; }
-function luckyRender(){
+function luckyRender(){ if(luckySpinning) return; // 🎡 đang quay: KHÔNG cập nhật thẻ / pháo hoa / bảng — kẻo lộ giải trước khi vòng dừng (vẽ lại khi quay xong)
   try{ if(currentPageId==='myLeads' || currentPageId==='mktInput') luckyCardRender(); }catch(e){}
   try{ if(currentPageId==='mgrSettings') renderLuckyMgrCard(); }catch(e){}
   try{ const m = document.getElementById('luckyModal'); if(m && m.classList.contains('show') && !luckySpinning) luckyModalRender(); }catch(e){}
@@ -12812,7 +12812,7 @@ async function luckySpinGo(){
   const c = luckyConf(luckyModalPool || (luckyMyState()||{}).pool || 'sale'), wl = luckyModalPool==='pack' ? packWheelList(!!j.bonus) : luckyWheelList(c), n = wl.length, seg = 360/n; let i = wl.findIndex(p=>p.key===j.prize.key); if(i < 0) i = 0;
   luckyRot = luckyRot + 5*360 + ((360 - i*seg - (luckyRot % 360)) % 360 + 360) % 360;
   const w = document.getElementById('luckyWheel'); if(w){ w.style.transition = 'transform 4.2s cubic-bezier(.12,.75,.12,1)'; void w.offsetWidth; w.style.transform = `rotate(${luckyRot}deg)`; }
-  setTimeout(()=>{ luckySpinning = false; luckyResult = j; luckyModalRender(); try{ playEventTone('luckyWin'); }catch(e){} if(currentPageId==='myLeads' || currentPageId==='mktInput') luckyCardRender(); }, 4400);
+  setTimeout(()=>{ luckySpinning = false; luckyResult = j; luckyModalRender(); try{ playEventTone('luckyWin'); }catch(e){} luckyRender(); }, 4400);
 }
 // ----- Quản lý chung: cài đặt + vinh danh + đã trao -----
 // Bảng giải đang sửa (chưa lưu): sửa tên, chữ trên vòng, loại giải, tỉ lệ, màu · thêm / xoá giải
