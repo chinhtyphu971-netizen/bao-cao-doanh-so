@@ -236,5 +236,13 @@ setInterval(() => { const dir = path.join(DATA_DIR, 'backup'); store.backupAsync
 const shutdown = () => { try { store.snapshot(); } catch (e) {} process.exit(0); };
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 
+// ⏰ Cổng riêng cho MÁY CHẤM CÔNG (HTTP thường, mở ra ngoài): máy chỉ gõ được IP + cổng → 14.225.27.58:8081 · CHỈ nhận đường /iclock/ (máy lạ bị chặn theo số SN)
+const ICLOCK_PORT = +process.env.ICLOCK_PORT || 8081;
+try {
+  http.createServer((req, res) => { const url = new URL(req.url, 'http://x'); const p = url.pathname;
+    if (!p.startsWith('/iclock/')) { res.statusCode = 404; return res.end('Not found'); }
+    iclock.handle(req, res, p.slice(8).replace(/\/+$/, '').replace(/\.aspx$/i, ''), url).catch(e => { console.error('[iclock-port]', e); try { res.end('OK'); } catch (_) {} });
+  }).on('error', e => console.error('[iclock-port] không mở được cổng', ICLOCK_PORT, e.message)).listen(ICLOCK_PORT, '0.0.0.0', () => console.log('[iclock] cổng máy chấm công', ICLOCK_PORT));
+} catch (e) { console.error('[iclock-port]', e); }
 server.listen(PORT, '127.0.0.1', () => { console.log(`[server] chạy ở cổng ${PORT}, host ${PUBLIC_HOST}`); fbsync.init(store, DATA_DIR).catch(e => console.error('fbsync', e)); });
 module.exports = {store, signToken};
