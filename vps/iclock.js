@@ -15,7 +15,7 @@
 const FROM = '2026-12-05'; // 04/12 = chấm thử lúc lắp máy → bỏ
 const DEFAULT_SN = ['NYU7254800058'];
 let store = null;
-const st = {reqs: 0, punches: 0, rejected: 0, lastAt: 0, lastSN: '', lastPath: '', lastErr: '', askedUsers: {}};
+const st = {reqs: 0, punches: 0, rejected: 0, lastAt: 0, lastSN: '', lastPath: '', lastErr: '', askedUsers: {}, proto: {}, seedQ: {}, cmdRes: []};
 
 function init(s) { store = s; }
 const pad = n => String(n).padStart(2, '0');
@@ -101,6 +101,27 @@ function autoUnconfirmTick() {
 }
 setInterval(autoUnconfirmTick, 5 * 60e3).unref();
 
+// 👥 NẠP SẴN NGƯỜI DÙNG xuống máy (1 lần / máy): mọi mã đã ghép ở attMap (trừ người nghỉ việc) → lệnh DATA UPDATE (mã + tên, quyền thường)
+// attDevSeed/{SN} = 'done' khi đã gửi xong · Quản lý xoá node này (= null) để nạp lại. Mỗi lần máy hỏi lệnh → gửi 10 người.
+let cmdSeq = 1000;
+function seedCmds(sn, ac) {
+  if (store.get(`attDevSeed/${sn}`) === 'done') return '';
+  if (!st.seedQ[sn]) {
+    const map = store.get('attMap') || {}, users = store.get('users') || {}, q = [];
+    const clean = v => String(v || '').replace(/[\t\r\n=]/g, ' ').trim().slice(0, 24);
+    Object.keys(map).filter(pin => /^\d+$/.test(pin) && map[pin] && map[pin] !== '-').sort((a, b) => a - b).forEach(pin => {
+      const u = users[map[pin]] || {}; if (u.loginBlocked) return;
+      const name = clean(u.name) || clean(store.get(`attDevUser/p${pin}`)) || ('Ma ' + pin);
+      if (ac) { q.push(`DATA UPDATE user CardNo=\tPin=${pin}\tPassword=\tGroup=0\tStartTime=0\tEndTime=0\tName=${name}\tPrivilege=0`);
+        q.push(`DATA UPDATE userauthorize Pin=${pin}\tAuthorizeTimezoneId=1\tAuthorizeDoorId=1`); }
+      else q.push(`DATA UPDATE USERINFO PIN=${pin}\tName=${name}\tPri=0\tPasswd=\tCard=\tGrp=1\tTZ=0000000100000000\tVerify=-1`);
+    });
+    st.seedQ[sn] = q; console.log(`[iclock] ${sn}: nạp ${q.length} lệnh người dùng (${ac ? 'AC' : 'TA'})`);
+  }
+  const q = st.seedQ[sn]; if (!q.length) { delete st.seedQ[sn]; store.update('/', {[`attDevSeed/${sn}`]: 'done'}, 'iclock'); return ''; }
+  return q.splice(0, 10).map(c => `C:${cmdSeq++}:${c}`).join('\n');
+}
+
 function saveUsers(lines, sn) {
   const up = {};
   lines.forEach(o => { const pin = o.pin, name = o.name; if (/^\d+$/.test(pin || '') && name) up[`attDevUser/p${pin}`] = name; });
@@ -146,14 +167,18 @@ async function handle(req, res, sub, url) {
   store.update('/', {[`attDev/${sn}/at`]: Date.now(), [`attDev/${sn}/ip`]: ip, [`attDev/${sn}/path`]: sub}, 'iclock');
   try {
     const body = req.method === 'POST' ? await readRaw(req, 8 * 1024 * 1024) : '';
+    if (sub === 'registry' || sub === 'push' || sub === 'ping') st.proto[sn] = 'ac';
+    if (sub === 'cdata' && req.method === 'GET') st.proto[sn] = st.proto[sn] || 'ta';
     if (sub === 'registry') return text(res, 200, 'RegistryCode=' + sn.slice(-8));
     if (sub === 'push') return text(res, 200, pushConfig(sn));
     if (sub === 'ping') return text(res, 200, 'OK');
     if (sub === 'cdata' && req.method === 'GET') return text(res, 200, optionsText(sn));
     if (sub === 'getrequest') {
+      const ac = st.proto[sn] === 'ac' || String(url.searchParams.get('pushver') || '').startsWith('3');
+      // 👥 nạp sẵn danh sách người (mã + tên) xuống máy → Quản lý chỉ việc lấy khuôn mặt từng người
+      const seed = seedCmds(sn, ac); if (seed) return text(res, 200, seed);
       // lần đầu mỗi lần máy chủ chạy: xin danh sách người trên máy (để app hiện tên khi ghép mã)
-      if (!st.askedUsers[sn]) { st.askedUsers[sn] = 1; const ac = String(url.searchParams.get('pushver') || '').startsWith('3') || /registry|push|ping/.test(st.lastPath);
-        return text(res, 200, ac ? 'C:101:DATA QUERY tablename=user,fielddesc=*,filter=*' : 'C:101:DATA QUERY USERINFO'); }
+      if (!st.askedUsers[sn]) { st.askedUsers[sn] = 1; return text(res, 200, ac ? 'C:101:DATA QUERY tablename=user,fielddesc=*,filter=*' : 'C:101:DATA QUERY USERINFO'); }
       return text(res, 200, 'OK');
     }
     if (sub === 'cdata' || sub === 'querydata') {
@@ -162,10 +187,10 @@ async function handle(req, res, sub, url) {
       if (n || u) console.log(`[iclock] ${sn} ${sub} ${url.searchParams.get('table') || ''}: +${n} lần chấm, ${u} người`);
       return text(res, 200, sub === 'querydata' ? 'OK' : (String(url.searchParams.get('table') || '').toUpperCase() === 'ATTLOG' ? 'OK: ' + punches.length : 'OK'));
     }
-    if (sub === 'devicecmd') return text(res, 200, 'OK');
+    if (sub === 'devicecmd') { st.cmdRes.push(body.slice(0, 300)); if (st.cmdRes.length > 40) st.cmdRes.shift(); return text(res, 200, 'OK'); }
     return text(res, 200, 'OK');
   } catch (e) { st.lastErr = e.message; console.error('[iclock]', e); return text(res, 200, 'OK'); }
 }
-function status() { return Object.assign({}, st, {askedUsers: Object.keys(st.askedUsers)}); }
+function status() { return Object.assign({}, st, {askedUsers: Object.keys(st.askedUsers), seedQ: Object.fromEntries(Object.entries(st.seedQ).map(([k, v]) => [k, v.length]))}); }
 
 module.exports = {init, handle, status, _test: {parseBody, split, dt, zkSec, autoUnconfirmTick, vnNow}};
