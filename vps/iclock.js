@@ -124,6 +124,41 @@ function seedCmds(sn, ac) {
   return q.splice(0, 10).map(c => `C:${cmdSeq++}:${c}`).join('\n');
 }
 
+// 🔄 ĐỒNG BỘ TÀI KHOẢN APP ↔ MÁY CHẤM CÔNG (sau lần nạp đầu):
+//   • tài khoản Sale / MKT mới (chưa ghép mã) → tự cấp mã máy tiếp theo (≥77), ghi attMap, đẩy mã + tên xuống máy → Quản lý chỉ việc lấy mặt
+//   • đổi tên tài khoản → cập nhật tên trên máy · khoá tài khoản (nghỉ việc) → xoá người đó khỏi máy (giữ attMap để còn lịch sử công)
+//   attDevSync/{SN}/p{mã} = {n: tên đã đẩy, del: true nếu đã xoá} — để không gửi lặp
+const AUTO_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager'];
+function autoAssignPins() {
+  const map = store.get('attMap') || {}, users = store.get('users') || {}, mapped = new Set(Object.values(map)), up = {};
+  let next = Math.max(76, ...Object.keys(map).map(Number).filter(n => Number.isFinite(n) && n < 100000)) + 1;
+  Object.values(users).forEach(u => { if (!u || !u.id || !AUTO_ROLES.includes(u.role) || u.loginBlocked || mapped.has(u.id)) return;
+    while (map[String(next)] || up[`attMap/${next}`]) next++; up[`attMap/${next}`] = u.id; mapped.add(u.id); console.log(`[iclock] cấp mã máy ${next} cho ${u.name}`); next++; });
+  if (Object.keys(up).length) store.update('/', up, 'iclock');
+}
+function syncCmds(sn, ac) {
+  if (store.get(`attDevSeed/${sn}`) !== 'done') return '';
+  try { autoAssignPins(); } catch (e) { st.lastErr = 'assign: ' + e.message; }
+  const map = store.get('attMap') || {}, users = store.get('users') || {}, done = store.get(`attDevSync/${sn}`) || {}, up = {}; let cmds = [];
+  const full = () => cmds.length >= 20; // mỗi lần máy hỏi lệnh gửi tối đa ~20 lệnh, phần còn lại gửi lần sau
+  const clean = v => String(v || '').replace(/[\t\r\n=]/g, ' ').trim().slice(0, 24);
+  Object.keys(map).filter(pin => /^\d+$/.test(pin) && map[pin] && map[pin] !== '-').forEach(pin => {
+    const u = users[map[pin]]; if (!u || full()) return; const k = 'p' + pin, was = done[k] || {}, devName = store.get(`attDevUser/${k}`);
+    if (u.loginBlocked) { if (was.del) return; // nghỉ việc → xoá khỏi máy
+      cmds.push(ac ? `DATA DELETE user Pin=${pin}` : `DATA DELETE USERINFO PIN=${pin}`); up[`attDevSync/${sn}/${k}`] = {n: was.n || '', del: true, at: Date.now()}; return; }
+    const name = clean(u.name); if (!name) return;
+    const known = was.n || (devName && clean(devName)); if (known === name && !was.del) { if (!was.n) up[`attDevSync/${sn}/${k}`] = {n: name}; return; }
+    if (ac) { cmds.push(`DATA UPDATE user CardNo=\tPin=${pin}\tPassword=\tGroup=0\tStartTime=0\tEndTime=0\tName=${name}\tPrivilege=0`); cmds.push(`DATA UPDATE userauthorize Pin=${pin}\tAuthorizeTimezoneId=1\tAuthorizeDoorId=1`); }
+    else cmds.push(known || was.del ? `DATA UPDATE USERINFO PIN=${pin}\tName=${name}` // người đã có trên máy: chỉ đổi tên, KHÔNG đụng quyền / mật khẩu / khuôn mặt
+      : `DATA UPDATE USERINFO PIN=${pin}\tName=${name}\tPri=0\tPasswd=\tCard=\tGrp=1\tTZ=0000000100000000\tVerify=-1`); // người mới
+    up[`attDevSync/${sn}/${k}`] = {n: name, at: Date.now()}; up[`attDevUser/${k}`] = name;
+  });
+  if (Object.keys(up).length) store.update('/', up, 'iclock');
+  if (!cmds.length) return '';
+  console.log(`[iclock] ${sn}: đồng bộ ${cmds.length} lệnh người dùng`);
+  return cmds.map(c => `C:${cmdSeq++}:${c}`).join('\n');
+}
+
 function saveUsers(lines, sn) {
   const up = {};
   lines.forEach(o => { const pin = o.pin, name = o.name; if (/^\d+$/.test(pin || '') && name) up[`attDevUser/p${pin}`] = name; });
@@ -179,6 +214,7 @@ async function handle(req, res, sub, url) {
       const ac = st.proto[sn] === 'ac' || String(url.searchParams.get('pushver') || '').startsWith('3');
       // 👥 nạp sẵn danh sách người (mã + tên) xuống máy → Quản lý chỉ việc lấy khuôn mặt từng người
       const seed = seedCmds(sn, ac); if (seed) return text(res, 200, seed);
+      const sync = syncCmds(sn, ac); if (sync) return text(res, 200, sync);
       // lần đầu mỗi lần máy chủ chạy: xin danh sách người trên máy (để app hiện tên khi ghép mã)
       if (!st.askedUsers[sn]) { st.askedUsers[sn] = 1; return text(res, 200, ac ? 'C:101:DATA QUERY tablename=user,fielddesc=*,filter=*' : 'C:101:DATA QUERY USERINFO'); }
       return text(res, 200, 'OK');
