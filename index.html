@@ -13589,6 +13589,9 @@ function rotOrder(saved){ const ids = rotTeams(), o = (saved && Array.isArray(sa
 function rotOffAt(o, next){ const n = o.length; if(n <= ROT_OFF_PER_DAY) return []; const r = []; for(let i = 0; i < ROT_OFF_PER_DAY; i++) r.push(o[((next||0) + i) % n]); return r; }
 // 🔧 6/12: Quản lý LƯU TAY team hôm nay (vd trước 8:00) → vòng xoay vẫn phải tính là đã xoay hôm nay: ghi lại lượt theo các team thực tế nghỉ nhận
 //   (trước đây không ghi → hôm sau lặp lại đúng 2 team vừa nhận). next = ngay sau team nghỉ cuối cùng trong thứ tự (tính cả vòng quay lại đầu)
+function rotNextFromOff(o, off){ const n = o.length, idx = (off||[]).map(id=>o.indexOf(id)).filter(i=>i>=0); if(!n || !idx.length) return null; const tail = idx.find(i=>!idx.includes((i + 1) % n)); return ((tail===undefined ? Math.max(...idx) : tail) + 1) % n; }
+// 🩹 vòng xoay tự sửa: nếu ngày làm việc gần nhất (dailyRotation thật) mới hơn lần ghi lượt (dataRotAuto.lastDate) → lấy lượt theo các team thực tế nghỉ hôm đó
+function rotEffective(c){ c = c || {}; const o = rotOrder(c); if(rotPrevDay && rotPrevDay.d && rotPrevDay.d > (c.lastDate || '') && rotPrevDay.d < todayStr()){ const off = o.filter(id=>!(rotPrevDay.ids||[]).includes(id)), nx = rotNextFromOff(o, off); if(nx!==null) return Object.assign({}, c, {order: o, next: nx, lastDate: rotPrevDay.d, lastOff: off, healed: true}); } return c; }
 function rotSyncManual(){ const rot = state.dailyRotation, me = currentUser(); if(!rot || rot.auto || !me || (me.role!=='general_manager' && me.role!=='data_manager') || rotAutoBusy) return; const today = todayStr();
   if(rotAutoCache && rotAutoCache.lastDate===today) return;
   rotAutoBusy = true;
@@ -13601,17 +13604,21 @@ function autoRotationEnsure(){ if(state.dailyRotation && !state.dailyRotation.au
   const me = currentUser(); if(!me || (me.role!=='general_manager' && me.role!=='data_manager') || rotAutoBusy || state.dailyRotation || distBeforeStart() || !rotTeams().length) return;
   const today = todayStr(); if(!state.users.some(u=>isLeadEligibleRole(u) && !u.loginBlocked && (isCheckedInToday(u.id, today) || isManagerConfirmed(u.id, today)))) return; // 🏖️ ngày nghỉ (chưa bạn Sale nào điểm danh / chấm công) → KHÔNG xoay, giữ lượt cho ngày làm tiếp theo
   rotAutoBusy = true; let rot = null;
-  fbRoot.child('dataRotAuto').transaction(cur=>{ cur = cur || {}; if(cur.lastDate===today) return; const o = rotOrder(cur), next = (Number(cur.next)||0) % Math.max(1, o.length), off = rotOffAt(o, next);
+  rotPrevLoad().then(()=>fbRoot.child('dataRotAuto').transaction(cur=>{ cur = rotEffective(cur || {}); if(cur.lastDate===today) return; const o = rotOrder(cur), next = (Number(cur.next)||0) % Math.max(1, o.length), off = rotOffAt(o, next);
     rot = {branchIds: o.filter(id=>!off.includes(id)), off, computedAt: nowMs(), setBy: '🔁 Tự xoay vòng', auto: true};
-    return {order: o, next: (next + ROT_OFF_PER_DAY) % Math.max(1, o.length), lastDate: today, lastOff: off}; })
+    return {order: o, next: (next + ROT_OFF_PER_DAY) % Math.max(1, o.length), lastDate: today, lastOff: off}; }))
   .then(r=>{ if(r.committed && rot){ rotAutoCache = r.snapshot.val(); return fbDailyRotation.child(today).transaction(c=>c ? undefined : rot); } })
   .catch(e=>console.warn('autoRotation', e)).finally(()=>{ rotAutoBusy = false; }); }
 let rotPrevDay = null; // 📅 ngày làm việc gần nhất trước hôm nay: {d, ids} (lấy từ dailyRotation)
-function rotAutoLine(){ const today0 = todayStr();
-  if(!rotPrevDay || rotPrevDay.for!==today0){ rotPrevDay = {for: today0, d: '', ids: []}; (async()=>{ for(let k = 1; k <= 10; k++){ const d = toLocalDateStr(new Date(new Date(today0 + 'T00:00:00').getTime() - k*86400000)); // lùi từng ngày, bỏ qua ngày nghỉ (không có lượt chia)
-      const v = (await fbDailyRotation.child(d).once('value')).val(); if(v && Array.isArray(v.branchIds) && v.branchIds.length){ rotPrevDay = {for: today0, d, ids: v.branchIds}; renderMgrLeads(); return; } } })().catch(()=>{}); }
+let rotPrevP = null;
+function rotPrevLoad(){ const today0 = todayStr(); if(rotPrevDay && rotPrevDay.for===today0 && rotPrevP) return rotPrevP;
+  rotPrevDay = {for: today0, d: '', ids: []};
+  rotPrevP = (async()=>{ for(let k = 1; k <= 10; k++){ const d = toLocalDateStr(new Date(new Date(today0 + 'T00:00:00').getTime() - k*86400000)); // lùi từng ngày, bỏ qua ngày nghỉ (không có lượt chia)
+      const v = (await fbDailyRotation.child(d).once('value')).val(); if(v && Array.isArray(v.branchIds) && v.branchIds.length){ rotPrevDay = {for: today0, d, ids: v.branchIds}; try{ renderMgrLeads(); }catch(e){} return; } } })().catch(()=>{});
+  return rotPrevP; }
+function rotAutoLine(){ rotPrevLoad();
   if(rotAutoCache===null){ rotAutoCache = false; fbRoot.child('dataRotAuto').once('value').then(s=>{ rotAutoCache = s.val() || {}; renderMgrLeads(); }).catch(()=>{}); return ''; }
-  const c = rotAutoCache || {}, o = rotOrder(c), today = todayStr(), nm = ids=>ids.map(id=>branchName(id)).join(', ') || '—';
+  const c = rotEffective(rotAutoCache || {}), o = rotOrder(c), today = todayStr(), nm = ids=>ids.map(id=>branchName(id)).join(', ') || '—';
   const offToday = (state.dailyRotation && state.dailyRotation.auto) ? (state.dailyRotation.off||[]) : (c.lastDate===today ? (c.lastOff||[]) : rotOffAt(o, c.next));
   const nextOff = c.lastDate===today ? rotOffAt(o, c.next) : rotOffAt(o, (Number(c.next)||0) + ROT_OFF_PER_DAY);
   const on = off=>o.filter(id=>!off.includes(id)), onToday = state.dailyRotation ? state.dailyRotation.branchIds : on(offToday);
@@ -15819,8 +15826,8 @@ function renderMyLeads(){
 
   // 💤 5/12: TEAM HÔM NAY NGHỈ NHẬN DATA (vòng xoay) → báo rõ để bạn chủ động tự tìm data (FB / Zalo / TikTok…) + cho biết ngày làm tiếp theo có được nhận không
   try{ const rot = state.dailyRotation; if(user.branchId && rot && Array.isArray(rot.branchIds) && !rot.branchIds.includes(user.branchId)){
-      if(rotAutoCache===null){ rotAutoCache = false; fbRoot.child('dataRotAuto').once('value').then(s=>{ rotAutoCache = s.val() || {}; renderMyLeads(); }).catch(()=>{}); }
-      let nextTxt = ''; if(rotAutoCache){ const c = rotAutoCache, o = rotOrder(c), nextOff = c.lastDate===today ? rotOffAt(o, c.next) : rotOffAt(o, (Number(c.next)||0) + ROT_OFF_PER_DAY); if(o.includes(user.branchId)) nextTxt = nextOff.includes(user.branchId) ? ' Ngày làm tiếp theo team bạn <b>vẫn nghỉ nhận</b>.' : ' <b>Ngày làm tiếp theo team bạn được nhận data</b> 🎉'; }
+      if(rotAutoCache===null){ rotAutoCache = false; Promise.all([fbRoot.child('dataRotAuto').once('value'), rotPrevLoad()]).then(([s])=>{ rotAutoCache = s.val() || {}; renderMyLeads(); }).catch(()=>{}); }
+      let nextTxt = ''; if(rotAutoCache){ const c = rotEffective(rotAutoCache), o = rotOrder(c), nextOff = c.lastDate===today ? rotOffAt(o, c.next) : rotOffAt(o, (Number(c.next)||0) + ROT_OFF_PER_DAY); if(o.includes(user.branchId)) nextTxt = nextOff.includes(user.branchId) ? ' Ngày làm tiếp theo team bạn <b>vẫn nghỉ nhận</b>.' : ' <b>Ngày làm tiếp theo team bạn được nhận data</b> 🎉'; }
       checkinEl.innerHTML += `<div style="margin-top:8px; padding:10px 12px; border-radius:12px; border:1px solid rgba(255,179,71,.45); background:rgba(255,179,71,.10); font-size:13px; line-height:1.55;">💤 <b>Hôm nay ${escHtml(branchName(user.branchId))} nghỉ nhận data</b> (xoay vòng: ${escHtml((rot.branchIds||[]).map(id=>branchName(id)).join(', ') || '—')} nhận).<br>👉 Chủ động <b>tự tìm khách</b> từ <b>Facebook, Zalo, TikTok</b>… rồi nhập vào tab <b>"Data tự tìm"</b>. Khi team được chia đã nhận đủ, bạn vẫn có thể được chia <b>data tràn</b>.${nextTxt}</div>`; } }catch(e){}
   const myLeadsToday = state.leads.filter(l=>l.assignedTo===user.id && l.distributedDate===today);
   let allMyLeads = state.leads.filter(l=>l.assignedTo===user.id).sort((a,b)=>b.assignedAt-a.assignedAt);
@@ -18497,7 +18504,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-06a';
+const APP_BUILD = '2026-12-06b';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
