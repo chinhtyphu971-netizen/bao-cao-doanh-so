@@ -2296,6 +2296,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <div id="navAttMine" style="display:none;">
         <div class="nav-item" onclick="openAttMine()"><span class="label">⏰ Chấm công của tôi</span></div>
       </div>
+      <div id="navTimeClock" style="display:none;">
+        <div class="nav-item" data-page="timeClock" onclick="goPage('timeClock')"><span class="label">🖥️ Máy chấm công</span></div>
+      </div>
       <div class="nav-item" onclick="luckyMineOpen()"><span class="label">🎁 Quà của tôi</span></div>
       <div id="navGoals" style="display:none;">
         <div class="nav-item" data-page="goals" onclick="goPage('goals')"><span class="label">🎯 Mục tiêu</span></div>
@@ -3442,6 +3445,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           </div>
           <div class="table-wrap"><table id="personLeadsPageTable" class="rtable"></table></div>
         </div>
+      </div>
+
+      <!-- ---------- MANAGER: máy chấm công (5/12) ---------- -->
+      <div id="page-timeClock" class="page" style="display:none;">
+        <div class="page-head"><div><h1>🖥️ Máy chấm công</h1><p>Trạng thái máy · người trên máy (thêm / xoá) · xuất Excel chấm công</p></div></div>
+        <div class="card" id="timeClockCard" style="display:none;"></div>
       </div>
 
       <!-- ---------- MANAGER: thùng rác ---------- -->
@@ -12569,7 +12578,7 @@ function luckyCarryOnce(){ const me = currentUser(), d = todayStr(); if(!me || !
     if(!r.ok){ luckyCarryAsked = ''; return; } try{ localStorage.setItem(k, '1'); }catch(e){} if(j.carried > 0) showToast(`🎁 Bạn còn ${j.carried} lượt quay đạt mốc chưa dùng — đã chuyển thành lượt tặng để dành, quay lúc nào cũng được!`); }catch(e){ luckyCarryAsked = ''; } }, 4000); }
 function luckyRender(){ if(luckySpinning) return; try{ luckyCarryOnce(); }catch(e){} // 🎡 đang quay: KHÔNG cập nhật thẻ / pháo hoa / bảng — kẻo lộ giải trước khi vòng dừng (vẽ lại khi quay xong)
   try{ if(currentPageId==='myLeads' || currentPageId==='mktInput') luckyCardRender(); }catch(e){}
-  try{ if(currentPageId==='mgrSettings') renderLuckyMgrCard(); }catch(e){}
+  try{ if(currentPageId==='mgrSettings') renderLuckyMgrCard(); if(currentPageId==='timeClock') renderTimeClockCard(); }catch(e){}
   try{ const m = document.getElementById('luckyModal'); if(m && m.classList.contains('show') && !luckySpinning) luckyModalRender(); }catch(e){}
   try{ luckyAutoPrompt(); }catch(e){}
   try{ luckyJackpotCheck(); }catch(e){}
@@ -12973,9 +12982,9 @@ function attLoadPunch(){ return Promise.all([fbRoot.child('attPunch').orderByKey
 function attDevLine(){ const L = Object.entries(attDevInfo || {}); if(!L.length) return '<div class="lk-sub" style="margin:0 0 8px;">🔌 Máy chấm công chưa kết nối về app (đang dùng cách chọn file).</div>';
   return L.map(([sn, d])=>{ const on = d.at && nowMs() - d.at < 10*60000; return `<div class="lk-sub" style="margin:0 0 8px;">🔌 Máy ${escHtml(sn)}: <b style="color:${on ? '#4BE08A' : '#FF6B6B'};">${on ? 'đang kết nối' : 'mất kết nối'}</b>${d.at ? ' · liên lạc lúc ' + packTimeShort(d.at) : ''}${d.last ? ' · lần chấm mới nhất gửi về ' + packTimeShort(d.last) : ''} · công tự cập nhật, Quản lý chung mở app là tự cộng / trừ lượt</div>`; }).join(''); }
 // 📤 Xuất Excel chấm công từ dữ liệu máy gửi về (attPunch) — 1 dòng / người / ngày: 4 mốc vào-ra + mọi lần chấm
-async function attExportMonth(){ const me = currentUser(); if(!me || me.role!=='general_manager') return;
+async function attExportMonth(monArg){ const me = currentUser(); if(!me || me.role!=='general_manager') return;
   if(typeof XLSX==='undefined'){ showToast('Chưa tải được thư viện Excel — kiểm tra mạng'); return; }
-  const mon = (document.getElementById('attExpMon') || {}).value || todayStr().slice(0,7);
+  const mon = (typeof monArg==='string' && monArg) || (document.getElementById('attExpMon') || {}).value || todayStr().slice(0,7);
   try{
     const [a, b, c] = await Promise.all([fbRoot.child('attPunch').orderByKey().startAt(mon + '-01').endAt(mon + '-31').once('value'), fbRoot.child('attDevUser').once('value'), fbRoot.child('attMap').once('value')]);
     const P = a.val() || {}, U = b.val() || {}, M = c.val() || {}, rows = [];
@@ -13066,7 +13075,7 @@ function attDevMgrLoad(){ if(attDevMgrBusy) return; attDevMgrBusy = true;
   Promise.all([g('attMap'), g('attDevExclude'), g('attDevSync'), g('attDevUser'), g('attDev'), fbRoot.child('attPunch').orderByKey().startAt(d1).endAt(d0).once('value').then(s=>s.val()).catch(()=>null)])
     .then(([map, ex, sync, du, dev, punch])=>{ const last = {}; Object.entries(punch || {}).forEach(([d, byPin])=>Object.entries(byPin || {}).forEach(([pk, ts])=>{ const t = Object.keys(ts || {}).sort().pop(); if(t){ const v = d + ' ' + t.slice(1,3) + ':' + t.slice(3,5); if(!last[pk] || v > last[pk]) last[pk] = v; } }));
       attDevMgr = {map: map || {}, ex: ex || {}, sync: sync || {}, du: du || {}, dev: dev || {}, last, at: nowMs()}; })
-    .finally(()=>{ attDevMgrBusy = false; renderLuckyMgrCard(true); }); }
+    .finally(()=>{ attDevMgrBusy = false; renderTimeClockCard(); }); }
 function attDevMgrHtml(){ const me = currentUser(); if(!me || me.role!=='general_manager') return '';
   if(!attDevMgr){ attDevMgrLoad(); return ''; }
   const M = attDevMgr, sn = Object.keys(M.dev)[0] || '', sync = (M.sync[sn]) || {}, uOf = id=>state.users.find(x=>x.id===id), q = attNorm(attDevMgrQ);
@@ -13080,11 +13089,27 @@ function attDevMgrHtml(){ const me = currentUser(); if(!me || me.role!=='general
   const tr = r=>`<tr><td><b>${r.pin}</b></td><td>${escHtml(r.u.name || '')}</td><td class="lk-sub">${escHtml(roleLabel ? roleLabel(r.u.role) : r.u.role)}</td><td>${lastTxt(r.last)}</td><td>${r.blocked ? '<span class="lk-sub">Đã cho nghỉ (tự xoá)</span>' : r.ex ? `<button class="btn-secondary btn-small" onclick="attDevMgrSet('${r.uid}', false)">↩ Đưa lại lên máy</button>` : `<button class="btn-secondary btn-small" style="color:#FF6B6B;" onclick="attDevMgrSet('${r.uid}', true)">🗑 Xoá khỏi máy</button>`}</td></tr>`;
   return `<details class="lk-box" style="margin:0 0 12px; padding:10px 12px;" ${attDevMgrOpen ? 'open' : ''} ontoggle="attDevMgrOpen = this.open"><summary style="cursor:pointer;"><b>🖥️ Người trên máy chấm công</b> <span class="lk-sub">· ${on.length} người đang có trên máy${off.length ? ' · ' + off.length + ' đã xoá' : ''} · cập nhật ${packTimeShort(M.at)}</span></summary>
     <div class="lk-sub" style="margin:8px 0;">Tạo tài khoản Sale / MKT mới trong app → máy tự thêm (mã tiếp theo) · bấm "Cho nghỉ" → máy tự xoá. Ở đây: xoá / đưa lại người trên máy mà <b>không đụng tài khoản app</b>, hoặc thêm tài khoản khác (Quản lý, Kho…). Thay đổi tới máy trong ~1 phút, sau đó ra máy: Người sử dụng → chọn tên → lấy mặt.</div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0 0 8px;"><input type="text" placeholder="🔎 Tìm tên / mã" value="${escHtml(attDevMgrQ)}" oninput="attDevMgrQ = this.value; clearTimeout(window._adq); window._adq = setTimeout(()=>renderLuckyMgrCard(true), 300)" style="max-width:200px;">
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0 0 8px;"><input type="text" placeholder="🔎 Tìm tên / mã" value="${escHtml(attDevMgrQ)}" oninput="attDevMgrQ = this.value; clearTimeout(window._adq); window._adq = setTimeout(()=>{ const a = document.activeElement; a && a.blur && a.blur(); renderTimeClockCard(); const i = document.querySelector('#timeClockCard input[type=text]'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 500)" style="max-width:200px;">
       <select id="attDevAddSel"><option value="">— Thêm tài khoản lên máy —</option>${cand.map(u=>`<option value="${u.id}">${escHtml(u.name || '')}</option>`).join('')}</select><button class="btn-primary btn-small" onclick="attDevMgrAdd()">➕ Thêm lên máy</button>
       <button class="btn-secondary btn-small" onclick="attDevMgrLoad()">🔄 Tải lại</button></div>
     <div class="table-wrap" style="max-height:420px; overflow:auto;"><table class="lk-ptable"><thead><tr><th>Mã</th><th>Tên</th><th>Vai trò</th><th>Lần chấm gần nhất (7 ngày)</th><th></th></tr></thead><tbody>${on.map(tr).join('')}${off.length ? `<tr><td colspan="5" class="lk-sub" style="padding-top:10px;">Đã xoá khỏi máy (tài khoản app vẫn giữ):</td></tr>` + off.map(tr).join('') : ''}</tbody></table></div></details>`; }
-let attDevMgrOpen = false;
+let attDevMgrOpen = true;
+// ⏰ 5/12: MỤC CHÍNH "Máy chấm công" (trang Quản lý → Chi nhánh & nhân sự): trạng thái máy · người trên máy · xuất Excel
+function renderTimeClockCard(){ const el = document.getElementById('timeClockCard'); if(!el) return; const me = currentUser();
+  if(!me || me.role!=='general_manager'){ el.style.display = 'none'; return; }
+  if(document.activeElement && el.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if(!attDevMgr){ attDevMgrLoad(); }
+  if(attDevInfo===null && !attDevInfoBusy){ attDevInfoBusy = true; fbRoot.child('attDev').once('value').then(s=>{ attDevInfo = s.val() || {}; }).catch(()=>{ attDevInfo = {}; }).finally(()=>{ attDevInfoBusy = false; renderTimeClockCard(); }); }
+  const M = attDevMgr, nOn = M ? Object.entries(M.map).filter(([p, u])=>/^\d+$/.test(p) && u && u!=='-' && !M.ex[u] && !((state.users.find(x=>x.id===u)||{}).loginBlocked)).length : 0;
+  const dv = Object.values(attDevInfo || {})[0] || {}, online = dv.at && nowMs() - dv.at < 10*60000;
+  const sc = boxScrollSave(el); queueMicrotask(()=>boxScrollRestore(el, sc));
+  el.style.display = '';
+  el.innerHTML = `<div><div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;"><h2 style="margin:0;">Máy SenseFace 2A</h2><span class="mgr-sec-sum">${dv.at ? (online ? '🟢 đang kết nối' : '🔴 mất kết nối') : 'chưa kết nối'} · ${nOn} người trên máy</span></div>
+    ${attDevLine()}
+    ${attDevMgrHtml()}
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 0;"><b>📤 Xuất Excel chấm công</b><input type="month" id="attExpMon2" value="${todayStr().slice(0,7)}"><button class="btn-primary btn-small" onclick="document.getElementById('attExpMon') ? (document.getElementById('attExpMon').value = document.getElementById('attExpMon2').value) : null; attExportMonth(document.getElementById('attExpMon2').value)">Tải file</button></div>
+  </div>`; }
+let attDevInfoBusy = false;
 function attDevMgrSet(uid, del){ const u = state.users.find(x=>x.id===uid); if(!u) return;
   if(del && !confirm(`Xoá ${u.name} khỏi máy chấm công?\n(Tài khoản app giữ nguyên · khuôn mặt / vân tay trên máy sẽ mất, đưa lại phải lấy mặt lại)`)) return;
   fbRoot.child('attDevExclude/' + uid).set(del ? true : null).then(()=>{ showToast(del ? `🗑 Đã gửi lệnh xoá ${u.name} khỏi máy — khoảng 1 phút` : `↩ Đã đưa ${u.name} lại lên máy — khoảng 1 phút, rồi ra máy lấy mặt`); setTimeout(attDevMgrLoad, 1500); }).catch(()=>showToast('Không lưu được — thử lại')); }
@@ -13098,7 +13123,6 @@ function attImportHtml(){
     <div class="lk-sub" style="margin:-4px 0 10px;">Máy mới: ZKBio Zlink → Kiểm soát ra vào → Bản ghi ra vào → chọn ngày → Xuất (Excel) rồi chọn file (máy cũ: "Tất cả báo cáo" .xls). Tính từ ${fmtDate(ATT_FROM)} · tải lúc nào tính lúc đó: ai đã chấm thì tính ngay (vào sáng, ra trưa, vào chiều) · ai chưa chấm / ra chiều → tính ở lần tải sáng hôm sau · mỗi lần chấm chỉ tính 1 lần · nghỉ cả ngày thì bỏ qua · muộn / về sớm / quên chấm: mỗi lỗi −2 · về sớm mà hôm đó đã bấm "Dùng phiếu" → không trừ (mỗi ngày 1 phiếu, không cộng dồn).</div>
     ${attDutyHtml()}
     ${attDevLine()}
-    ${attDevMgrHtml()}
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:0 0 10px;"><b>📤 Xuất Excel chấm công</b><input type="month" id="attExpMon" value="${todayStr().slice(0,7)}"><button class="btn-primary btn-small" onclick="attExportMonth()">Tải file</button><span class="lk-sub">dữ liệu máy chấm công gửi về (từ ${fmtDate(ATT_ZLINK_FROM)})</span></div>
     <input type="file" accept=".xls,.xlsx,.csv" onchange="attParseFile(this)">`;
   if(!attImp && !attAutoBusy && !attImpTried){ attImpTried = true; attLoadPunch().then(ok=>ok && attLoadMeta()).then(()=>renderLuckyMgrCard(true)).catch(()=>{}); }
@@ -18429,7 +18453,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05e';
+const APP_BUILD = '2026-12-05g';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -18872,7 +18896,7 @@ function enterApp(){
   // 🎯 Mục tiêu: Sale + Quản lý team tự đặt mục tiêu; Quản lý chung xem tất cả + chọn lịch nghỉ CN
   document.getElementById('navGoals').style.display = ['staff','team_manager','general_manager'].includes(user.role) ? 'block' : 'none';
   { const sb = document.getElementById('selfBulkOpenBtn'); if(sb) sb.style.display = user.role==='general_manager' ? '' : 'none'; } // 🔒 nhập hàng loạt Data tự tìm: chỉ Quản lý chung
-  { const na = document.getElementById('navAttMine'); if(na) na.style.display = ['staff','team_manager','mkt','mkt_manager','general_manager'].includes(user.role) ? 'block' : 'none'; } // ⏰ xem công của mình
+  { const na = document.getElementById('navAttMine'); if(na) na.style.display = ['staff','team_manager','mkt','mkt_manager','general_manager'].includes(user.role) ? 'block' : 'none'; const nt = document.getElementById('navTimeClock'); if(nt) nt.style.display = user.role==='general_manager' ? 'block' : 'none'; } // ⏰ xem công của mình
   { const ri = document.getElementById('navItem_mgrRecare'); if(ri) ri.style.display = ['general_manager','data_manager'].includes(user.role) ? 'flex' : 'none'; } // ♻️ nhập data chăm sóc lại
   document.getElementById('navInbox').style.display = user.role!=='packer' ? 'block' : 'none'; // 💬 hộp thư riêng (đóng gói dùng chat ngay trong bàn đóng)
   { const li = document.getElementById('navItem_mgrLoyal'); if(li) li.style.display = user.role==='general_manager' ? 'flex' : 'none'; } // ⭐ khách thân thiết của Sale — CHỈ Quản lý chung xem
@@ -19337,6 +19361,7 @@ function goPage(pageId){
   document.getElementById('page-'+pageId).style.display='block';
   if(pageId!=='mktRevenue') mktRevenueViewUserId = null;
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.page===pageId || (pageId==='mgrSelfLeadsList' && n.dataset.page==='mgrLeadsList') || (pageId==='mktRevenue' && mktRevenueViewUserId && n.dataset.page===((currentUser()||{}).role==='mkt_manager' ? 'mktReportsAdmin' : 'mktOverview'))));
+  if(pageId==='timeClock') renderTimeClockCard();
   if(pageId==='staffReport') renderStaffReport();
   if(pageId==='staffHistory') renderStaffHistory();
   if(pageId==='myLeads') renderMyLeads();
