@@ -13000,7 +13000,7 @@ async function attExportMonth(monArg){ const me = currentUser(); if(!me || me.ro
 // 🛑 5/12: đang chạy SONG SONG máy cũ + máy mới (đang lấy mặt dần) → KHÔNG tự cộng/trừ lượt từ riêng dữ liệu máy mới (lần chấm lúc lấy mặt bị hiểu nhầm là "ra trưa sớm").
 // Bật tự tính khi cả công ty đã chuyển hẳn sang máy mới: đặt attDevOnlyFrom = 'YYYY-MM-DD' (ngày bắt đầu chỉ dùng máy mới) → chỉ tự tính từ ngày đó.
 let attDevOnlyFrom = null;
-async function attAutoTick(){ const me = currentUser(); if(!me || me.role!=='general_manager' || attAutoBusy || attBusy) return;
+async function attAutoTick(){ const me = currentUser(); if(!me || !['general_manager', 'data_manager'].includes(me.role) || attAutoBusy || attBusy) return; // 5/12: thêm Quản lý data (mở app cả ngày) → chuyên cần tự tính kể cả khi Quản lý chung không mở app
   try{ attDevOnlyFrom = (await fbRoot.child('attDevOnlyFrom').once('value')).val(); }catch(e){ return; } if(!attDevOnlyFrom || todayStr() < attDevOnlyFrom) return;
   try{ if(!luckyConf('att').enabled) return; }catch(e){ return; }
   attAutoBusy = true;
@@ -13153,7 +13153,7 @@ function attSaveMap(){ const up = {}; let miss = 0;
   fbRoot.update(up).then(()=>{ Object.entries(up).forEach(([k, v])=>{ attMap[k.slice(7)] = v; }); showToast(miss ? `✅ Đã lưu ${Object.keys(up).length} người · còn ${miss} người chưa ghép (chưa được tính công)` : '✅ Đã lưu ghép người'); renderLuckyMgrCard(true); attSaveLogs(); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
 }
 async function attApply(){
-  const me = currentUser(); if(!me || me.role!=='general_manager' || attBusy) return;
+  const me = currentUser(); if(!me || !(me.role==='general_manager' || (me.role==='data_manager' && attImp && attImp.auto)) || attBusy) return; // 5/12: Quản lý data chỉ được chạy phần TỰ ĐỘNG (dữ liệu máy chấm công)
   attBusy = true; renderLuckyMgrCard(true);
   try{
     await attLoadMeta(); // đọc lại để chắc không tính trùng
@@ -18458,7 +18458,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05k';
+const APP_BUILD = '2026-12-05l';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
