@@ -17361,7 +17361,7 @@ function renderMgrLeads(){
         : (cnt>=DAILY_LEAD_CAP ? 'Đã đầy' : (confirmed ? 'Sẵn sàng' : 'Chưa xác nhận')));
       if(!checkinManual){ // ⏰ 5/12: chế độ TỰ ĐỘNG — điểm danh / xác nhận lấy từ máy chấm công, chỉ hiển thị (không bấm)
         const cc = `<span class="badge ${checked?'badge-ok':'badge-warn'}">${checked?'✓ Đã chấm công':'Chưa chấm công'}</span>`, fc = `<span class="badge ${confirmed?'badge-ok':'badge-warn'}">${confirmed?'✓ Đang được chia':'Chưa được chia'}</span>`;
-        return `<tr><td data-label="STT">${idx+1}</td><td data-label="Người">${u.name}</td><td data-label="Chi nhánh">${u.branchId ? branchName(u.branchId) : 'Toàn công ty'}</td><td data-label="Điểm danh">${cc}</td>${scope ? '' : '<td style="padding:5px 4px;"></td>'}<td data-label="Xác nhận Quản lý">${fc}</td><td class="num" data-label="Đã nhận hôm nay">${cnt}/${DAILY_LEAD_CAP}</td><td data-label="Trạng thái">${status}</td></tr>`; }
+        return `<tr><td data-label="STT">${idx+1}</td><td data-label="Người">${u.name}</td><td data-label="Chi nhánh">${u.branchId ? branchName(u.branchId) : 'Toàn công ty'}</td><td data-label="Điểm danh">${cc}</td>${scope ? '' : '<td style="padding:5px 4px;"></td>'}<td data-label="Xác nhận Quản lý">${fc}</td><td class="num" data-label="Đã nhận hôm nay">${cnt}/${DAILY_LEAD_CAP}${(()=>{ const b = state.leads.filter(l=>l.assignedTo===u.id && l.distributedDate===today && l.luckyPrio).length, h = state.leads.filter(l=>l.assignedTo===u.id && l.distributedDate===today && l.handedFrom && !l.luckyPrio).length; return (b ? `<div style="font-size:11.5px; color:#FFC25C; font-weight:700;" title="Data thưởng vòng quay — không tính vào hạn mức ${DAILY_LEAD_CAP}">+${b} thưởng 🎡</div>` : '') + (h ? `<div style="font-size:11.5px; color:var(--ink-soft);" title="Data nhận qua bàn giao — không tính vào hạn mức">+${h} bàn giao</div>` : ''); })()}</td><td data-label="Trạng thái">${status}</td></tr>`; }
       const checkinCell = scope
         ? `<span class="badge ${checked?'badge-ok':'badge-warn'}" style="cursor:pointer;" onclick="toggleCheckinByManager('${u.id}')">${checked?'✓ Đã điểm danh (bấm để bỏ)':'Chưa điểm danh (bấm để điểm danh hộ)'}</span>`
         : `<span class="badge ${checked?'badge-ok':'badge-warn'}">${checked?'✓ Đã điểm danh':'Chưa điểm danh'}</span>`;
@@ -18479,7 +18479,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05n';
+const APP_BUILD = '2026-12-05o';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
