@@ -13069,7 +13069,7 @@ function attDutyHtml(){
 //   • danh sách người đang có trên máy (mã · tên · tài khoản · lần chấm gần nhất trên máy mới)
 //   • Xoá khỏi máy (attDevExclude/{uid}=true → máy chủ gửi lệnh xoá, tài khoản app giữ nguyên) · Đưa lại lên máy (bỏ loại trừ)
 //   • Thêm tài khoản chưa có trên máy (vd Quản lý, Kho…): app cấp mã máy trống tiếp theo → máy chủ đẩy mã + tên xuống máy → ra máy lấy mặt
-let attDevMgr = null, attDevMgrBusy = false, attDevMgrQ = '';
+let attDevMgr = null, attDevMgrBusy = false, attDevMgrQ = '', attDevShowOff = false; // 5/12: người đã xoá khỏi máy ẩn mặc định (bấm "Xem" mới hiện, để đưa lại khi cần)
 function attDevMgrLoad(){ if(attDevMgrBusy) return; attDevMgrBusy = true;
   const g = p=>fbRoot.child(p).once('value').then(s=>s.val()).catch(()=>null), d0 = todayStr(), d1 = toLocalDateStr(new Date(Date.now() - 6*86400000));
   Promise.all([g('attMap'), g('attDevExclude'), g('attDevSync'), g('attDevUser'), g('attDev'), fbRoot.child('attPunch').orderByKey().startAt(d1).endAt(d0).once('value').then(s=>s.val()).catch(()=>null)])
@@ -13092,7 +13092,7 @@ function attDevMgrHtml(){ const me = currentUser(); if(!me || me.role!=='general
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0 0 8px;"><input type="text" placeholder="🔎 Tìm tên / mã" value="${escHtml(attDevMgrQ)}" oninput="attDevMgrQ = this.value; clearTimeout(window._adq); window._adq = setTimeout(()=>{ const a = document.activeElement; a && a.blur && a.blur(); renderTimeClockCard(); const i = document.querySelector('#timeClockCard input[type=text]'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 500)" style="max-width:200px;">
       <select id="attDevAddSel"><option value="">— Thêm tài khoản lên máy —</option>${cand.map(u=>`<option value="${u.id}">${escHtml(u.name || '')}</option>`).join('')}</select><button class="btn-primary btn-small" onclick="attDevMgrAdd()">➕ Thêm lên máy</button>
       <button class="btn-secondary btn-small" onclick="attDevMgrLoad()">🔄 Tải lại</button></div>
-    <div class="table-wrap" style="max-height:420px; overflow:auto;"><table class="lk-ptable"><thead><tr><th>Mã</th><th>Tên</th><th>Vai trò</th><th>Lần chấm gần nhất (7 ngày)</th><th></th></tr></thead><tbody>${on.map(tr).join('')}${off.length ? `<tr><td colspan="5" class="lk-sub" style="padding-top:10px;">Đã xoá khỏi máy (tài khoản app vẫn giữ):</td></tr>` + off.map(tr).join('') : ''}</tbody></table></div></details>`; }
+    <div class="table-wrap" style="max-height:420px; overflow:auto;"><table class="lk-ptable"><thead><tr><th>Mã</th><th>Tên</th><th>Vai trò</th><th>Lần chấm gần nhất (7 ngày)</th><th></th></tr></thead><tbody>${on.map(tr).join('')}${off.length && attDevShowOff ? `<tr><td colspan="5" class="lk-sub" style="padding-top:10px;">Đã xoá khỏi máy (tài khoản app vẫn giữ):</td></tr>` + off.map(tr).join('') : ''}</tbody></table></div>${off.length ? `<div style="margin-top:6px;"><button class="btn-ghost btn-small" onclick="attDevShowOff = !attDevShowOff; renderTimeClockCard()">${attDevShowOff ? '▴ Ẩn' : '▾ Xem'} ${off.length} người đã xoá khỏi máy</button></div>` : ''}</details>`; }
 let attDevMgrOpen = true;
 // ⏰ 5/12: MỤC CHÍNH "Máy chấm công" (trang Quản lý → Chi nhánh & nhân sự): trạng thái máy · người trên máy · xuất Excel
 function renderTimeClockCard(){ const el = document.getElementById('timeClockCard'); if(!el) return; const me = currentUser();
@@ -18454,7 +18454,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05i';
+const APP_BUILD = '2026-12-05j';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
