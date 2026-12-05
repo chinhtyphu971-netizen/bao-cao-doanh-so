@@ -239,15 +239,33 @@ process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 // ⏰ Cổng riêng cho MÁY CHẤM CÔNG (HTTP thường, mở ra ngoài): máy chỉ gõ được IP + cổng → 14.225.27.58:8081 · CHỈ nhận đường /iclock/ (máy lạ bị chặn theo số SN)
 const ICLOCK_PORT = +process.env.ICLOCK_PORT || 8081;
 try {
-  const hits = [];
-  http.createServer((req, res) => { const url = new URL(req.url, 'http://x'); const p = url.pathname;
+  const hits = [], conns = [];
+  const logHit = o => { hits.push(o); if (hits.length > 30) hits.shift(); try { store.update('/', {'sysIclockPort/hits': hits.slice()}, 'sys'); } catch (_) {} };
+  const logConn = o => { conns.push(o); if (conns.length > 30) conns.shift(); try { store.update('/', {'sysIclockPort/conns': conns.slice()}, 'sys'); } catch (_) {} };
+  const H = (req, res) => { const url = new URL(req.url, 'http://x'); const p = url.pathname;
     // 🔎 ghi 30 lần gọi gần nhất (mọi đường dẫn) → xem máy chấm công có gọi tới không, gọi đường nào
-    hits.push({t: Date.now(), m: req.method, u: String(req.url).slice(0, 160), ip: String(req.socket.remoteAddress || ''), ua: String(req.headers['user-agent'] || '').slice(0, 60)}); if (hits.length > 30) hits.shift();
-    try { store.update('/', {'sysIclockPort/hits': hits.slice()}, 'sys'); } catch (_) {}
+    logHit({t: Date.now(), m: req.method, u: String(req.url).slice(0, 160), ip: String(req.socket.remoteAddress || ''), tls: !!req.socket.encrypted, ua: String(req.headers['user-agent'] || '').slice(0, 60)});
     if (!/^\/iclock\//i.test(p)) { res.statusCode = 404; return res.end('Not found'); }
     iclock.handle(req, res, p.slice(8).replace(/\/+$/, '').replace(/\.aspx$/i, ''), url).catch(e => { console.error('[iclock-port]', e); try { res.end('OK'); } catch (_) {} });
+  };
+  const cErr = kind => (err, sock) => { logConn({t: Date.now(), ip: String((sock && sock.remoteAddress) || ''), kind, err: String(err && err.message || err).slice(0, 120)}); try { sock.destroy(); } catch (_) {} };
+  const httpSrv = http.createServer(H).on('clientError', cErr('http'));
+  // 🔐 nhiều firmware ZKTeco gửi HTTPS kể cả khi chỉ nhập IP + cổng → cùng cổng 8081 nhận CẢ http lẫn https (chứng chỉ tự ký, máy chấm công không kiểm tra)
+  let httpsSrv = null;
+  try {
+    const kf = path.join(DATA_DIR, 'iclock-key.pem'), cf = path.join(DATA_DIR, 'iclock-cert.pem');
+    if (!fs.existsSync(kf) || !fs.existsSync(cf)) require('child_process').execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', kf, '-out', cf, '-days', '3650', '-subj', '/CN=14.225.27.58'], {timeout: 30000, stdio: 'ignore'});
+    httpsSrv = require('https').createServer({key: fs.readFileSync(kf), cert: fs.readFileSync(cf), minVersion: 'TLSv1'}, H).on('tlsClientError', cErr('tls')).on('clientError', cErr('https'));
+  } catch (e) { console.error('[iclock-port] không tạo được https:', e.message); store.update('/', {'sysIclockPort/tlsErr': e.message.slice(0, 200)}, 'sys'); }
+  require('net').createServer(sock => {
+    const ip = String(sock.remoteAddress || ''); let got = false;
+    sock.once('data', buf => { got = true; sock.pause(); sock.unshift(buf); const tls = buf[0] === 0x16;
+      logConn({t: Date.now(), ip, kind: tls ? 'tls' : 'http', first: buf.slice(0, 24).toString('latin1').replace(/[^\x20-\x7e]/g, '.')});
+      (tls && httpsSrv ? httpsSrv : httpSrv).emit('connection', sock); process.nextTick(() => sock.resume()); });
+    sock.on('close', () => { if (!got) logConn({t: Date.now(), ip, kind: 'empty'}); });
+    sock.on('error', () => {});
   }).on('error', e => { console.error('[iclock-port] không mở được cổng', ICLOCK_PORT, e.message); store.update('/', {'sysIclockPort/listen': 'LỖI: ' + e.message, 'sysIclockPort/at': Date.now()}, 'sys'); })
-    .listen(ICLOCK_PORT, '0.0.0.0', () => { console.log('[iclock] cổng máy chấm công', ICLOCK_PORT); store.update('/', {'sysIclockPort/listen': 'ok', 'sysIclockPort/at': Date.now()}, 'sys'); openFirewall(); });
+    .listen(ICLOCK_PORT, '0.0.0.0', () => { console.log('[iclock] cổng máy chấm công', ICLOCK_PORT, httpsSrv ? '(http + https)' : '(http)'); store.update('/', {'sysIclockPort/listen': httpsSrv ? 'ok http+https' : 'ok http', 'sysIclockPort/at': Date.now()}, 'sys'); openFirewall(); });
 } catch (e) { console.error('[iclock-port]', e); }
 // 🔓 tường lửa Ubuntu (ufw) đang bật mà chưa mở cổng máy chấm công → mở RIÊNG cổng này (TCP) · ghi kết quả vào sysIclockPort để xem trên app
 function openFirewall() {
