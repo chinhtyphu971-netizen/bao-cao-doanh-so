@@ -2665,6 +2665,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
         <div class="card">
           <h2>Tình hình nhận data hôm nay <span id="leadsDistributionCount" style="font-weight:400; font-size:13px; color:var(--ink-soft);"></span></h2>
+          <div id="checkinModeBar" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:6px 0 10px; font-size:13px;"></div>
           <div id="bulkConfirmBar" style="display:none; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 0; padding:10px 12px; background:var(--accent-soft); border:1px solid var(--accent); border-radius:var(--radius-s);">
             <span>Đã chọn <b id="bulkConfirmCount">0</b> người —</span>
             <button class="btn-primary btn-small" onclick="applyBulkConfirm(true)">✓ Xác nhận tất cả</button>
@@ -4316,6 +4317,7 @@ function startFirebaseListeners(){
   fbAutoRecall = db.ref('system/autoRecall');
   fbLeadsArchive = db.ref('leadsArchive');   // KHO LƯU TRỮ: data "chết" cũ hơn 90 ngày — chỉ tải khi xem khoảng ngày cũ
   fbRoot = db.ref(); // đánh dấu đã chạy thu hồi tự động của từng ngày (chỉ 1 máy chạy)
+  try{ checkinModeListen(); }catch(e){} // 🖐 công tắc điểm danh bằng tay
   fbEnforceUnprocessedLock = db.ref('system/enforceUnprocessedLock');
 
   fbBranches.on('value', snap=>{ state.branches = Object.values(snap.val()||{}); markLoaded('branches'); onDataChanged(); });
@@ -15800,6 +15802,7 @@ function renderMyLeads(){
     ? '<span class="badge badge-ok">✓ Đã điểm danh (máy chấm công) — đang được chia data</span>'
     : checkedIn
       ? '<span class="badge badge-warn">✓ Đã điểm danh — chờ Quản lý xác nhận</span>'
+      : checkinManual ? '<button class="btn-primary" onclick="checkinToday()">Điểm danh đi làm hôm nay</button><div class="lk-sub" style="margin-top:4px; font-size:12px;">Hôm nay điểm danh bằng tay (máy chấm công đang lỗi) — bấm rồi chờ Quản lý xác nhận.</div>'
       : '<span class="badge badge-warn">⏰ Chưa điểm danh — chấm mặt ở máy chấm công để được chia data</span><div class="lk-sub" style="margin-top:4px; font-size:12px;">Máy không nhận mặt / mất mạng → báo Quản lý xác nhận hộ. Đã ra trưa mà 13:05 chưa chấm vào chiều → tự tạm dừng chia, chấm vào lại là chia tiếp.</div>';
 
   const myLeadsToday = state.leads.filter(l=>l.assignedTo===user.id && l.distributedDate===today);
@@ -17341,6 +17344,7 @@ function renderMgrLeads(){
     return a.name.localeCompare(b.name,'vi');
   });
   const table = document.getElementById('leadsDistributionTable');
+  renderCheckinModeBar();
   if(relevantUsers.length===0){ table.innerHTML='<tr><td class="empty-note">Chưa có ai trong đội.</td></tr>'; return; }
   // Xoá khỏi danh sách đã chọn những người không còn hiển thị nữa (đổi bộ lọc, xoá tài khoản...)
   const visibleIds = new Set(relevantUsers.map(u=>u.id));
@@ -17355,6 +17359,9 @@ function renderMgrLeads(){
       const status = u.active===false ? 'Tạm nghỉ'
         : (isLocked ? '🔒 Bị khoá (còn tồn đọng)'
         : (cnt>=DAILY_LEAD_CAP ? 'Đã đầy' : (confirmed ? 'Sẵn sàng' : 'Chưa xác nhận')));
+      if(!checkinManual){ // ⏰ 5/12: chế độ TỰ ĐỘNG — điểm danh / xác nhận lấy từ máy chấm công, chỉ hiển thị (không bấm)
+        const cc = `<span class="badge ${checked?'badge-ok':'badge-warn'}">${checked?'✓ Đã chấm công':'Chưa chấm công'}</span>`, fc = `<span class="badge ${confirmed?'badge-ok':'badge-warn'}">${confirmed?'✓ Đang được chia':'Chưa được chia'}</span>`;
+        return `<tr><td data-label="STT">${idx+1}</td><td data-label="Người">${u.name}</td><td data-label="Chi nhánh">${u.branchId ? branchName(u.branchId) : 'Toàn công ty'}</td><td data-label="Điểm danh">${cc}</td>${scope ? '' : '<td style="padding:5px 4px;"></td>'}<td data-label="Xác nhận Quản lý">${fc}</td><td class="num" data-label="Đã nhận hôm nay">${cnt}/${DAILY_LEAD_CAP}</td><td data-label="Trạng thái">${status}</td></tr>`; }
       const checkinCell = scope
         ? `<span class="badge ${checked?'badge-ok':'badge-warn'}" style="cursor:pointer;" onclick="toggleCheckinByManager('${u.id}')">${checked?'✓ Đã điểm danh (bấm để bỏ)':'Chưa điểm danh (bấm để điểm danh hộ)'}</span>`
         : `<span class="badge ${checked?'badge-ok':'badge-warn'}">${checked?'✓ Đã điểm danh':'Chưa điểm danh'}</span>`;
@@ -17400,10 +17407,20 @@ function toggleBulkSelectAll(isChecked){
   });
   updateBulkConfirmBar();
 }
+// 🖐 5/12: CÔNG TẮC "điểm danh bằng tay" (checkinManualMode, dùng chung cả công ty) — mặc định TẮT: máy chấm công tự điểm danh + xác nhận.
+// Bật khi máy chấm công mất mạng / hỏng → hiện lại nút điểm danh của Sale + nút xác nhận / chọn nhiều của Quản lý như trước.
+let checkinManual = false;
+function checkinModeListen(){ try{ fbRoot.child('checkinManualMode').on('value', s=>{ const v = !!s.val(); if(v!==checkinManual){ checkinManual = v; try{ renderMgrLeads(); }catch(e){} try{ renderMyLeads(); }catch(e){} } }); }catch(e){} }
+function renderCheckinModeBar(){ const el = document.getElementById('checkinModeBar'); if(!el) return; const me = currentUser(); const can = me && ['general_manager', 'data_manager', 'team_manager'].includes(me.role);
+  el.innerHTML = checkinManual
+    ? `<span class="badge badge-warn">🖐 Đang điểm danh BẰNG TAY</span><span class="lk-sub">Sale tự bấm điểm danh, Quản lý bấm xác nhận như trước.</span>${can ? '<button class="btn-primary btn-small" onclick="setCheckinManual(false)">↩ Về tự động (máy chấm công)</button>' : ''}`
+    : `<span class="badge badge-ok">⏰ Điểm danh TỰ ĐỘNG theo máy chấm công</span><span class="lk-sub">Chấm mặt là được chia · 13:05 chưa vào chiều thì tạm dừng.</span>${can ? '<button class="btn-ghost btn-small" onclick="setCheckinManual(true)">🖐 Chuyển sang bằng tay (máy hỏng / mất mạng)</button>' : ''}`; }
+function setCheckinManual(on){ const go = ()=>fbRoot.child('checkinManualMode').set(on ? true : null).then(()=>showToast(on ? '🖐 Đã bật điểm danh bằng tay — Sale bấm điểm danh, Quản lý xác nhận' : '⏰ Đã về điểm danh tự động theo máy chấm công')).catch(()=>showToast('Không lưu được — thử lại'));
+  if(on) askConfirm('Chuyển sang điểm danh bằng tay?', 'Dùng khi máy chấm công mất mạng / hỏng. Sale sẽ thấy lại nút "Điểm danh", Quản lý bấm xác nhận từng người như trước. Máy chấm công vẫn tự điểm danh cho ai chấm được.', go); else go(); }
 function updateBulkConfirmBar(){
   const bar = document.getElementById('bulkConfirmBar');
   if(!bar) return;
-  bar.style.display = bulkConfirmSelected.size>0 ? 'flex' : 'none';
+  bar.style.display = (bulkConfirmSelected.size>0 && checkinManual) ? 'flex' : 'none';
   const countEl = document.getElementById('bulkConfirmCount');
   if(countEl) countEl.textContent = bulkConfirmSelected.size;
 }
@@ -18462,7 +18479,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05m';
+const APP_BUILD = '2026-12-05n';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
