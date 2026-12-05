@@ -239,8 +239,12 @@ process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 // ⏰ Cổng riêng cho MÁY CHẤM CÔNG (HTTP thường, mở ra ngoài): máy chỉ gõ được IP + cổng → 14.225.27.58:8081 · CHỈ nhận đường /iclock/ (máy lạ bị chặn theo số SN)
 const ICLOCK_PORT = +process.env.ICLOCK_PORT || 8081;
 try {
+  const hits = [];
   http.createServer((req, res) => { const url = new URL(req.url, 'http://x'); const p = url.pathname;
-    if (!p.startsWith('/iclock/')) { res.statusCode = 404; return res.end('Not found'); }
+    // 🔎 ghi 30 lần gọi gần nhất (mọi đường dẫn) → xem máy chấm công có gọi tới không, gọi đường nào
+    hits.push({t: Date.now(), m: req.method, u: String(req.url).slice(0, 160), ip: String(req.socket.remoteAddress || ''), ua: String(req.headers['user-agent'] || '').slice(0, 60)}); if (hits.length > 30) hits.shift();
+    try { store.update('/', {'sysIclockPort/hits': hits.slice()}, 'sys'); } catch (_) {}
+    if (!/^\/iclock\//i.test(p)) { res.statusCode = 404; return res.end('Not found'); }
     iclock.handle(req, res, p.slice(8).replace(/\/+$/, '').replace(/\.aspx$/i, ''), url).catch(e => { console.error('[iclock-port]', e); try { res.end('OK'); } catch (_) {} });
   }).on('error', e => { console.error('[iclock-port] không mở được cổng', ICLOCK_PORT, e.message); store.update('/', {'sysIclockPort/listen': 'LỖI: ' + e.message, 'sysIclockPort/at': Date.now()}, 'sys'); })
     .listen(ICLOCK_PORT, '0.0.0.0', () => { console.log('[iclock] cổng máy chấm công', ICLOCK_PORT); store.update('/', {'sysIclockPort/listen': 'ok', 'sysIclockPort/at': Date.now()}, 'sys'); openFirewall(); });
