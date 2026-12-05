@@ -15805,6 +15805,11 @@ function renderMyLeads(){
       : checkinManual ? '<button class="btn-primary" onclick="checkinToday()">Điểm danh đi làm hôm nay</button><div class="lk-sub" style="margin-top:4px; font-size:12px;">Hôm nay điểm danh bằng tay (máy chấm công đang lỗi) — bấm rồi chờ Quản lý xác nhận.</div>'
       : '<span class="badge badge-warn">⏰ Chưa điểm danh — chấm mặt ở máy chấm công để được chia data</span><div class="lk-sub" style="margin-top:4px; font-size:12px;">Máy không nhận mặt / mất mạng → báo Quản lý xác nhận hộ. Đã ra trưa mà 13:05 chưa chấm vào chiều → tự tạm dừng chia, chấm vào lại là chia tiếp.</div>';
 
+  // 💤 5/12: TEAM HÔM NAY NGHỈ NHẬN DATA (vòng xoay) → báo rõ để bạn chủ động tự tìm data (FB / Zalo / TikTok…) + cho biết ngày làm tiếp theo có được nhận không
+  try{ const rot = state.dailyRotation; if(user.branchId && rot && Array.isArray(rot.branchIds) && !rot.branchIds.includes(user.branchId)){
+      if(rotAutoCache===null){ rotAutoCache = false; fbRoot.child('dataRotAuto').once('value').then(s=>{ rotAutoCache = s.val() || {}; renderMyLeads(); }).catch(()=>{}); }
+      let nextTxt = ''; if(rotAutoCache){ const c = rotAutoCache, o = rotOrder(c), nextOff = c.lastDate===today ? rotOffAt(o, c.next) : rotOffAt(o, (Number(c.next)||0) + ROT_OFF_PER_DAY); if(o.includes(user.branchId)) nextTxt = nextOff.includes(user.branchId) ? ' Ngày làm tiếp theo team bạn <b>vẫn nghỉ nhận</b>.' : ' <b>Ngày làm tiếp theo team bạn được nhận data</b> 🎉'; }
+      checkinEl.innerHTML += `<div style="margin-top:8px; padding:10px 12px; border-radius:12px; border:1px solid rgba(255,179,71,.45); background:rgba(255,179,71,.10); font-size:13px; line-height:1.55;">💤 <b>Hôm nay ${escHtml(branchName(user.branchId))} nghỉ nhận data</b> (xoay vòng: ${escHtml((rot.branchIds||[]).map(id=>branchName(id)).join(', ') || '—')} nhận).<br>👉 Chủ động <b>tự tìm khách</b> từ <b>Facebook, Zalo, TikTok</b>… rồi nhập vào tab <b>"Data tự tìm"</b>. Khi team được chia đã nhận đủ, bạn vẫn có thể được chia <b>data tràn</b>.${nextTxt}</div>`; } }catch(e){}
   const myLeadsToday = state.leads.filter(l=>l.assignedTo===user.id && l.distributedDate===today);
   let allMyLeads = state.leads.filter(l=>l.assignedTo===user.id).sort((a,b)=>b.assignedAt-a.assignedAt);
 
@@ -18480,7 +18485,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05p';
+const APP_BUILD = '2026-12-05q';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
