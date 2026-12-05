@@ -13232,6 +13232,9 @@ function attMineRender(){
   }).catch(e=>{ console.error(e); m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa tải được dữ liệu — kiểm tra mạng.</div>'); });
 }
 let luckyHonorF = 'pend';
+// 🧷 giữ vị trí cuộn của các ô có thanh cuộn bên trong khi vẽ lại innerHTML (ghép theo thứ tự xuất hiện + class)
+function boxScrollSave(root){ const L = []; root.querySelectorAll('*').forEach((e, i)=>{ if(e.scrollTop > 0 || e.scrollLeft > 0) L.push({i, c: e.className, t: e.scrollTop, l: e.scrollLeft}); }); return L; }
+function boxScrollRestore(root, L){ if(!L || !L.length) return; const all = root.querySelectorAll('*'); L.forEach(o=>{ let e = all[o.i]; if(!e || e.className !== o.c) e = [...all].find(x=>x.className===o.c && x.scrollHeight > x.clientHeight); if(e){ e.scrollTop = o.t; e.scrollLeft = o.l; } }); }
 function renderLuckyMgrCard(force){
   const el = document.getElementById('luckyMgrCard'); if(!el) return;
   const me = currentUser(); if(!me || me.role!=='general_manager'){ el.style.display = 'none'; return; }
@@ -13259,6 +13262,7 @@ function renderLuckyMgrCard(force){
     const act = r.revoked ? '<span class="badge badge-warn">Đã thu hồi</span>' : none ? '<span class="lk-sub">Không có quà</span>' : man ? (r.given ? `<button class="lk-give sm done" onclick="luckyGive('${escHtml(r._k)}', false)" title="Bấm để bỏ đánh dấu">✓ ${packTimeShort(r.givenAt)}</button>` : `<button class="lk-give sm" onclick="luckyGive('${escHtml(r._k)}', true)">Đã trao</button>`) : (early ? '<span class="lk-auto">🕐 Bạn tự dùng</span>' : '<span class="lk-auto">Tự áp dụng</span>');
     return `<div class="lk-row ${r.revoked ? 'revoked' : ''}"><span class="lk-badge ${i===0 ? 'gold' : ''}">${none ? '🍀' : r.bonus || r.extra ? luckyRankLabel(r) : (luckyTier(r) > 1 ? 'L' + luckyTier(r) : (r.rank || i+1))}</span><span class="lk-row-t">${packTimeShort(r.at)}</span><b class="lk-row-n">${escHtml(r.name||'')}</b><span class="lk-row-p ${none ? 'none' : ''}">${escHtml(luckyPrizeLabel(r.prize))}${isM || isA || isK ? '' : ` <span class="lk-sub">· ${luckyMetricFmt(r.revenue, P)}</span>`}</span><span class="lk-row-a">${act}</span></div>`; };
   const honor = hAll.length ? `<div class="chip-row" style="margin:0 0 8px;">${[['pend','⏳ Chờ trao'],['all','Tất cả'],['auto','App tự áp dụng']].map(([k,l])=>`<div class="chip ${hF===k ? 'selected' : ''}" onclick="luckyHonorF='${k}'; renderLuckyMgrCard(true)">${l} (${hCnt[k]})</div>`).join('')}</div><div class="lk-rows">${hList.map(hRow).join('') || `<div class="lk-sub" style="padding:10px;">${hF==='pend' ? '✓ Không còn quà nào chờ trao' : 'Chưa có lượt nào'}</div>`}</div>` : '<div class="lk-sub">Chưa ai quay hôm nay</div>';
+  { const sc = boxScrollSave(el); queueMicrotask(()=>boxScrollRestore(el, sc)); } // 🧷 5/12: vẽ lại (dữ liệu cập nhật trực tiếp) không làm các ô cuộn nhảy về đầu
   el.innerHTML = `<details class="mgr-sec in-card" data-k="lucky" ${secOpen('lucky', false)} ontoggle="mgrSecToggle(this)"><summary><h2>🎡 Vòng quay may mắn</h2><span class="mgr-sec-sum">Sale: hôm nay <b>${luckyUsed('sale')}</b> · MKT: <b>${luckyUsed('mkt')}</b> người đã quay · Chuyên cần: <b>${luckyConf('att').enabled ? 'đang bật' : 'chưa áp dụng'}</b></span></summary>
   ${luckyPendHtml()}
   <div class="chip-row" style="margin:10px 0 0;">${[['sale','👑 VIP Sale'],['mkt','👑 VIP MKT'],['pack','📦 Kho'],['att','⏰ Chuyên cần']].map(([k,l])=>`<div class="chip ${P===k ? 'selected' : ''}" onclick="luckyPoolEdit='${k}'; luckyDraft = null; luckyDraftMeta = null; renderLuckyMgrCard(true)">${l}</div>`).join('')}</div>
@@ -18388,7 +18392,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05c';
+const APP_BUILD = '2026-12-05d';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
