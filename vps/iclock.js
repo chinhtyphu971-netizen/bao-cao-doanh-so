@@ -61,8 +61,10 @@ function savePunches(list, sn) {
   // cập nhật bảng công của người đã ghép mã
   const map = store.get('attMap') || {}, up2 = {};
   touched.forEach(x => { const [d, pin] = x.split('|'), uid = map[pin]; if (!uid || uid === '-') return;
-    const day = store.get(`attPunch/${d}/p${pin}`) || {}, v = split(Object.keys(day).map(h => h.slice(1, 3) + ':' + h.slice(3, 5)));
-    up2[`attLog/${uid}/${d.slice(0, 7)}/${d.slice(8)}`] = (v.a || v.b || v.c || v.d) ? v : null; });
+    const day = store.get(`attPunch/${d}/p${pin}`) || {}, k = `attLog/${uid}/${d.slice(0, 7)}/${d.slice(8)}`, old = store.get(k) || {};
+    // 🔀 gộp với giờ đã có (vd tải file máy cũ cùng ngày) → không ghi đè mất giờ chấm ở máy kia
+    const L = Object.keys(day).map(h => h.slice(1, 3) + ':' + h.slice(3, 5)); ['a', 'b', 'c', 'd'].forEach(x => { if (/^\d{2}:\d{2}$/.test(old[x] || '')) L.push(old[x]); });
+    const v = split(L); up2[k] = (v.a || v.b || v.c || v.d) ? v : null; });
   up2[`attDev/${sn}/last`] = Date.now();
   store.update('/', up2, 'iclock');
   touched.forEach(x => { const [d, pin] = x.split('|'); autoConfirm(d, map[pin]); });

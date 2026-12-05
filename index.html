@@ -13111,10 +13111,15 @@ async function attApply(){
   attBusy = false; renderLuckyMgrCard(true);
 }
 // 📒 Bảng công từng người: attLog/{uid}/{YYYY-MM}/{DD} = {a: vào sáng, b: ra trưa, c: vào chiều, d: ra chiều} — ghi mỗi lần Quản lý chọn file (cả tháng cũ)
-function attSaveLogs(){ if(!attImp || !attMap) return Promise.resolve(0); const up = {}, who = new Set();
+// 🔀 5/12: chạy song song máy cũ (file) + máy mới (tự gửi attPunch) → GỘP mọi lần chấm của cả 2 máy rồi mới chia buổi (không ghi đè nhau)
+async function attMergeDevice(){ if(!attImp || attImp.auto) return; const days = Object.keys(attImp.days).filter(d=>d >= ATT_ZLINK_FROM); if(!days.length) return;
+  for(const d of days){ let P = null; try{ P = (await fbRoot.child('attPunch/' + d).once('value')).val(); }catch(e){} if(!P) continue;
+    Object.entries(P).forEach(([pk, ts])=>{ const mid = pk.replace(/^p/, ''), L = Object.keys(ts || {}).map(t=>t.slice(1,3) + ':' + t.slice(3,5)), v = attImp.days[d][mid] || {};
+      [v.am, v.amOut, v.pm, v.pmOut].forEach(t=>{ if(t) L.push(t); }); if(L.length) attImp.days[d][mid] = attSplit(L); }); } }
+async function attSaveLogs(){ if(!attImp || !attMap) return 0; try{ await attMergeDevice(); }catch(e){ console.warn('attMergeDevice', e); } const up = {}, who = new Set();
   Object.entries(attImp.days).forEach(([d, day])=>Object.entries(day).forEach(([mid, v])=>{ const uid = attMap[mid]; if(!uid || uid==='-') return; who.add(uid);
     up[`attLog/${uid}/${d.slice(0,7)}/${d.slice(8)}`] = (v.am || v.amOut || v.pm || v.pmOut) ? {a: v.am || null, b: v.amOut || null, c: v.pm || null, d: v.pmOut || null} : null; }));
-  if(!Object.keys(up).length) return Promise.resolve(0);
+  if(!Object.keys(up).length) return 0;
   up['attLogMeta'] = {at: nowMs(), by: (currentUser()||{}).name || '', file: attImp.file || ''};
   return fbRoot.update(up).then(()=>{ showToast(`📒 Đã lưu bảng công cho ${who.size} người — mọi người tự xem ở "⏰ Chấm công của tôi"`); return who.size; }).catch(e=>{ console.warn('attSaveLogs', e); return 0; }); }
 let attMineMonth = null, attMineUid = null, attAllRows = null, attVipCand = null;
@@ -18379,7 +18384,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05a';
+const APP_BUILD = '2026-12-05b';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
