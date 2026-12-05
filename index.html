@@ -13111,8 +13111,9 @@ function renderTimeClockCard(){ const el = document.getElementById('timeClockCar
   </div>`; }
 let attDevInfoBusy = false;
 function attDevMgrSet(uid, del){ const u = state.users.find(x=>x.id===uid); if(!u) return;
-  if(del && !confirm(`Xoá ${u.name} khỏi máy chấm công?\n(Tài khoản app giữ nguyên · khuôn mặt / vân tay trên máy sẽ mất, đưa lại phải lấy mặt lại)`)) return;
-  fbRoot.child('attDevExclude/' + uid).set(del ? true : null).then(()=>{ showToast(del ? `🗑 Đã gửi lệnh xoá ${u.name} khỏi máy — khoảng 1 phút` : `↩ Đã đưa ${u.name} lại lên máy — khoảng 1 phút, rồi ra máy lấy mặt`); setTimeout(attDevMgrLoad, 1500); }).catch(()=>showToast('Không lưu được — thử lại')); }
+  const go = ()=>fbRoot.child('attDevExclude/' + uid).set(del ? true : null).then(()=>{ showToast(del ? `🗑 Đã gửi lệnh xoá ${u.name} khỏi máy — khoảng 1 phút` : `↩ Đã đưa ${u.name} lại lên máy — khoảng 1 phút, rồi ra máy lấy mặt`); setTimeout(attDevMgrLoad, 1500); }).catch(()=>showToast('Không lưu được — thử lại'));
+  if(!del) return go();
+  askConfirmWithPin('Xoá khỏi máy chấm công', `Xoá ${u.name} khỏi máy chấm công? Tài khoản app giữ nguyên, nhưng khuôn mặt / vân tay trên máy sẽ mất (đưa lại phải lấy mặt lại).`, go); } // 🔐 5/12: xoá phải nhập mã PIN của Quản lý đang đăng nhập
 function attDevMgrAdd(){ const el = document.getElementById('attDevAddSel'), uid = el && el.value; if(!uid){ showToast('Chọn tài khoản cần thêm'); return; } const u = state.users.find(x=>x.id===uid); const M = attDevMgr || {map: {}};
   let pin = Math.max(76, ...Object.keys(M.map).map(Number).filter(n=>Number.isFinite(n) && n < 100000)) + 1; while(M.map[String(pin)]) pin++;
   fbRoot.child('attMap/' + pin).transaction(c=>c ? undefined : uid).then(r=>{ if(!r.committed){ showToast('Mã vừa bị dùng — bấm lại'); attDevMgrLoad(); return; }
@@ -18453,7 +18454,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05g';
+const APP_BUILD = '2026-12-05h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
