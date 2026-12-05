@@ -149,9 +149,9 @@ function syncCmds(sn, ac) {
     const name = clean(u.name); if (!name) return;
     const known = was.n || (devName && clean(devName)); if (known === name && !was.del) { if (!was.n) up[`attDevSync/${sn}/${k}`] = {n: name}; return; }
     if (ac) { cmds.push(`DATA UPDATE user CardNo=\tPin=${pin}\tPassword=\tGroup=0\tStartTime=0\tEndTime=0\tName=${name}\tPrivilege=0`); cmds.push(`DATA UPDATE userauthorize Pin=${pin}\tAuthorizeTimezoneId=1\tAuthorizeDoorId=1`); }
-    else cmds.push(known || was.del ? `DATA UPDATE USERINFO PIN=${pin}\tName=${name}` // người đã có trên máy: chỉ đổi tên, KHÔNG đụng quyền / mật khẩu / khuôn mặt
+    else cmds.push(known && !was.del ? `DATA UPDATE USERINFO PIN=${pin}\tName=${name}` // người đã có trên máy: chỉ đổi tên, KHÔNG đụng quyền / mật khẩu / khuôn mặt
       : `DATA UPDATE USERINFO PIN=${pin}\tName=${name}\tPri=0\tPasswd=\tCard=\tGrp=1\tTZ=0000000100000000\tVerify=-1`); // người mới
-    up[`attDevSync/${sn}/${k}`] = {n: name, at: Date.now()}; up[`attDevUser/${k}`] = name;
+    up[`attDevSync/${sn}/${k}`] = {n: name, at: Date.now()}; up[`attDevUser/${k}`] = name; // (bỏ cờ del → người được đưa lại lên máy)
   });
   if (Object.keys(up).length) store.update('/', up, 'iclock');
   if (!cmds.length) return '';
