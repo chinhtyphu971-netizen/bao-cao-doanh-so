@@ -112,7 +112,7 @@ function seedCmds(sn, ac) {
     const map = store.get('attMap') || {}, users = store.get('users') || {}, q = [];
     const clean = v => String(v || '').replace(/[\t\r\n=]/g, ' ').trim().slice(0, 24);
     Object.keys(map).filter(pin => /^\d+$/.test(pin) && map[pin] && map[pin] !== '-').sort((a, b) => a - b).forEach(pin => {
-      const u = users[map[pin]] || {}; if (u.loginBlocked) return;
+      const u = users[map[pin]] || {}; if (u.loginBlocked || (store.get('attDevExclude') || {})[map[pin]]) return;
       const name = clean(u.name) || clean(store.get(`attDevUser/p${pin}`)) || ('Ma ' + pin);
       if (ac) { q.push(`DATA UPDATE user CardNo=\tPin=${pin}\tPassword=\tGroup=0\tStartTime=0\tEndTime=0\tName=${name}\tPrivilege=0`);
         q.push(`DATA UPDATE userauthorize Pin=${pin}\tAuthorizeTimezoneId=1\tAuthorizeDoorId=1`); }
@@ -130,9 +130,9 @@ function seedCmds(sn, ac) {
 //   attDevSync/{SN}/p{mã} = {n: tên đã đẩy, del: true nếu đã xoá} — để không gửi lặp
 const AUTO_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager'];
 function autoAssignPins() {
-  const map = store.get('attMap') || {}, users = store.get('users') || {}, mapped = new Set(Object.values(map)), up = {};
+  const map = store.get('attMap') || {}, users = store.get('users') || {}, mapped = new Set(Object.values(map)), up = {}, ex = store.get('attDevExclude') || {};
   let next = Math.max(76, ...Object.keys(map).map(Number).filter(n => Number.isFinite(n) && n < 100000)) + 1;
-  Object.values(users).forEach(u => { if (!u || !u.id || !AUTO_ROLES.includes(u.role) || u.loginBlocked || mapped.has(u.id)) return;
+  Object.values(users).forEach(u => { if (!u || !u.id || !AUTO_ROLES.includes(u.role) || u.loginBlocked || ex[u.id] || mapped.has(u.id)) return;
     while (map[String(next)] || up[`attMap/${next}`]) next++; up[`attMap/${next}`] = u.id; mapped.add(u.id); console.log(`[iclock] cấp mã máy ${next} cho ${u.name}`); next++; });
   if (Object.keys(up).length) store.update('/', up, 'iclock');
 }
@@ -144,7 +144,7 @@ function syncCmds(sn, ac) {
   const clean = v => String(v || '').replace(/[\t\r\n=]/g, ' ').trim().slice(0, 24);
   Object.keys(map).filter(pin => /^\d+$/.test(pin) && map[pin] && map[pin] !== '-').forEach(pin => {
     const u = users[map[pin]]; if (!u || full()) return; const k = 'p' + pin, was = done[k] || {}, devName = store.get(`attDevUser/${k}`);
-    if (u.loginBlocked) { if (was.del) return; // nghỉ việc → xoá khỏi máy
+    if (u.loginBlocked || (store.get('attDevExclude') || {})[map[pin]]) { if (was.del) return; // nghỉ việc / tài khoản thử (attDevExclude/{uid}=true) → xoá khỏi máy
       cmds.push(ac ? `DATA DELETE user Pin=${pin}` : `DATA DELETE USERINFO PIN=${pin}`); up[`attDevSync/${sn}/${k}`] = {n: was.n || '', del: true, at: Date.now()}; return; }
     const name = clean(u.name); if (!name) return;
     const known = was.n || (devName && clean(devName)); if (known === name && !was.del) { if (!was.n) up[`attDevSync/${sn}/${k}`] = {n: name}; return; }
