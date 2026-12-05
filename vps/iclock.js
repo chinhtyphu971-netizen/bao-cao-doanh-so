@@ -73,7 +73,7 @@ function savePunches(list, sn) {
 }
 // 🗓️ Điểm danh tự động (chia data): Sale (staff / team_manager) chấm vào lần đầu HÔM NAY → tự tích checkins + managerConfirms (= được vào vòng chia data)
 //   • Quản lý đã bấm BỎ xác nhận (managerConfirms = false) → tôn trọng, không tự tích lại
-//   • ra trưa (có giờ ra buổi sáng) mà tới 13:30 chưa chấm vào chiều → tự bỏ (nghỉ chiều → không chia data buổi chiều); chấm vào lại → tự tích lại
+//   • ra trưa (có giờ ra buổi sáng) mà tới 13:05 chưa chấm vào chiều → tự bỏ (nghỉ chiều → không chia data buổi chiều); chấm vào lại → tự tích lại
 //   • attAutoConf/{ngày}/{uid} = 'on' | 'off' — đánh dấu việc tự động (chỉ tự bỏ những người do máy tự tích)
 const vnNow = () => { const t = new Date(Date.now() + 7 * 3600e3); return {d: t.toISOString().slice(0, 10), m: t.getUTCHours() * 60 + t.getUTCMinutes()}; };
 const SALE = u => u && (u.role === 'staff' || u.role === 'team_manager') && u.active !== false && !u.loginBlocked;
@@ -87,9 +87,10 @@ function autoConfirm(d, uid) {
   up[`attAutoConf/${d}/${uid}`] = 'on';
   store.update('/', up, 'iclock'); console.log(`[iclock] tự điểm danh ${uid} ${d}`);
 }
+const UNCONF_AT = 13 * 60 + 5; // 5/12: 13:05 chưa chấm vào chiều → tự bỏ điểm danh (chấm vào sau đó → tự điểm danh lại)
 function autoUnconfirmTick() {
   try {
-    const {d, m} = vnNow(); if (m < 13 * 60 + 30 || m > 18 * 60) return;
+    const {d, m} = vnNow(); if (m < UNCONF_AT || m > 18 * 60) return;
     const auto = store.get(`attAutoConf/${d}`) || {}, map = store.get('attMap') || {}, byUid = {};
     Object.entries(map).forEach(([pin, uid]) => { if (uid && uid !== '-') (byUid[uid] = byUid[uid] || []).push(pin); });
     const up = {};
@@ -101,7 +102,7 @@ function autoUnconfirmTick() {
     if (Object.keys(up).length) { store.update('/', up, 'iclock'); console.log('[iclock] tự bỏ điểm danh (nghỉ chiều):', Object.keys(up).length / 3); }
   } catch (e) { st.lastErr = 'unconfirm: ' + e.message; }
 }
-setInterval(autoUnconfirmTick, 5 * 60e3).unref();
+setInterval(autoUnconfirmTick, 60e3).unref(); // kiểm tra mỗi phút
 
 // 👥 NẠP SẴN NGƯỜI DÙNG xuống máy (1 lần / máy): mọi mã đã ghép ở attMap (trừ người nghỉ việc) → lệnh DATA UPDATE (mã + tên, quyền thường)
 // attDevSeed/{SN} = 'done' khi đã gửi xong · Quản lý xoá node này (= null) để nạp lại. Mỗi lần máy hỏi lệnh → gửi 10 người.
