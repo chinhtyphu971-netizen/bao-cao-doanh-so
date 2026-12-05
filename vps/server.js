@@ -242,7 +242,25 @@ try {
   http.createServer((req, res) => { const url = new URL(req.url, 'http://x'); const p = url.pathname;
     if (!p.startsWith('/iclock/')) { res.statusCode = 404; return res.end('Not found'); }
     iclock.handle(req, res, p.slice(8).replace(/\/+$/, '').replace(/\.aspx$/i, ''), url).catch(e => { console.error('[iclock-port]', e); try { res.end('OK'); } catch (_) {} });
-  }).on('error', e => console.error('[iclock-port] không mở được cổng', ICLOCK_PORT, e.message)).listen(ICLOCK_PORT, '0.0.0.0', () => console.log('[iclock] cổng máy chấm công', ICLOCK_PORT));
+  }).on('error', e => { console.error('[iclock-port] không mở được cổng', ICLOCK_PORT, e.message); store.update('/', {'sysIclockPort/listen': 'LỖI: ' + e.message, 'sysIclockPort/at': Date.now()}, 'sys'); })
+    .listen(ICLOCK_PORT, '0.0.0.0', () => { console.log('[iclock] cổng máy chấm công', ICLOCK_PORT); store.update('/', {'sysIclockPort/listen': 'ok', 'sysIclockPort/at': Date.now()}, 'sys'); openFirewall(); });
+} catch (e) { console.error('[iclock-port]', e); }
+// 🔓 tường lửa Ubuntu (ufw) đang bật mà chưa mở cổng máy chấm công → mở RIÊNG cổng này (TCP) · ghi kết quả vào sysIclockPort để xem trên app
+function openFirewall() {
+  const {execFile} = require('child_process'), rec = {};
+  const run = (cmd, args) => new Promise(ok => execFile(cmd, args, {timeout: 15000}, (err, out, errOut) => ok({err: err ? err.message.slice(0, 200) : '', out: String(out || '').slice(0, 600), errOut: String(errOut || '').slice(0, 200)})));
+  (async () => {
+    rec.uid = process.getuid ? process.getuid() : -1;
+    const st1 = await run('ufw', ['status']); rec.before = st1.out || st1.err || st1.errOut;
+    if (/Status:\s*active/i.test(st1.out) && !new RegExp('\\b' + ICLOCK_PORT + '(/tcp)?\\b').test(st1.out)) {
+      const r = await run('ufw', ['allow', ICLOCK_PORT + '/tcp']); rec.allow = r.out || r.err || r.errOut;
+      const st2 = await run('ufw', ['status']); rec.after = st2.out || st2.err;
+    }
+    const ipt = await run('iptables', ['-S', 'INPUT']); rec.iptables = (ipt.out || ipt.err || ipt.errOut).slice(0, 600);
+    store.update('/', {'sysIclockPort/fw': rec}, 'sys'); console.log('[iclock-port] tường lửa', JSON.stringify(rec).slice(0, 500));
+  })().catch(e => store.update('/', {'sysIclockPort/fw': {err: e.message}}, 'sys'));
+}
+try {
 } catch (e) { console.error('[iclock-port]', e); }
 server.listen(PORT, '127.0.0.1', () => { console.log(`[server] chạy ở cổng ${PORT}, host ${PUBLIC_HOST}`); fbsync.init(store, DATA_DIR).catch(e => console.error('fbsync', e)); });
 module.exports = {store, signToken};
