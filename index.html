@@ -13198,6 +13198,10 @@ function attVipAward(){ const me = currentUser(); if(!me || me.role!=='general_m
       up[gm ? `attBal/${id}/vip` : `luckyBonus/${id}/left`] = firebase.database.ServerValue.increment(ATT_VIP_SPINS); up[`attVipMonth/${mon}/${id}`] = {at: now, by: me.name || '', to: gm ? 'attvip' : 'saleBonus', n: ATT_VIP_SPINS, why: `Đủ công tháng ${mon.slice(5)}/${mon.slice(0,4)}, không muộn, không quên chấm`}; });
     return fbRoot.update(up).then(()=>{ showToast(`🌟 Đã trao ${ATT_VIP_SPINS} lượt đặc biệt vòng VIP Sale / MKT cho ${todo.length} người`); attAllRender(mon); }); }).catch(()=>showToast('Chưa trao được — kiểm tra mạng')); }
 // 📊 Quản lý chung: bảng công cả công ty theo tháng (ngày công, đúng giờ, muộn, quên chấm) + xuất Excel
+// 🖱️ 5/12: kéo chọn chữ / kéo thanh cuộn trong hộp rồi thả chuột ra ngoài → trình duyệt coi là "bấm ra nền" → hộp tự đóng (khó thao tác).
+// Chỉ đóng hộp khi CẢ lúc nhấn lẫn lúc thả chuột đều ở vùng nền tối — áp dụng cho mọi hộp (.modal-backdrop)
+(function(){ let downOn = null; document.addEventListener('pointerdown', e=>{ downOn = e.target; }, true);
+  document.addEventListener('click', e=>{ const t = e.target; if(t && t.classList && t.classList.contains('modal-backdrop') && downOn !== t){ e.stopPropagation(); e.preventDefault(); } }, true); })();
 function attDayStat(r, ds, lim, passMin){ // passMin: số phút thẻ về sớm đã bấm dùng hôm đó (1 thẻ/ngày)
   const passSes = passMin && typeof passMin==='object' ? passMin.ses || null : null; let passLeft = passMin && typeof passMin==='object' ? Number(passMin.min)||0 : Number(passMin)||0; // trả về {a:'ok'|'late'|'miss'|'wait', c:..., b/d: 'ok'|'early'|'miss'|'skip'|'wait', late, early}
   const isT = ds===todayStr(), pend = isT && new Date().getHours() < 14, one = (t, k)=>{ if(!t) return (k==='c' && pend) ? ['wait', 0] : ((k==='a' ? r.b : r.d) ? ['miss', 0] : ['absent', 0]); const o = attMin(t) - lim[k]; return o > 0 ? ['late', o] : ['ok', 0]; };
@@ -18454,7 +18458,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-05j';
+const APP_BUILD = '2026-12-05k';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
