@@ -12914,13 +12914,13 @@ function attDutySet(week, val){ const me = currentUser(); if(!me || me.role!=='g
 function attNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/\b(sale|sales|mkt|ql|team)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim(); }
 function attMin(t){ const a = String(t).split(':'); return Number(a[0])*60 + Number(a[1]); }
 // 🕛 Tự chia buổi theo GIỜ CHẤM (không theo cách máy xếp cột): trước 12:30 = buổi sáng · 12:30–16:00 = vào chiều · sau 16:00 = ra về
-const ATT_NOON = 12*60 + 30, ATT_PM_END = 16*60; // 🕧 1/12: vào chiều chỉ tính từ 12:30 (chấm 12:00–12:29 = vẫn là ra trưa) → chặn chấm 12:01 rồi đi ăn tiếp
+const ATT_NOON = 12*60 + 30, ATT_PM_END = 16*60, ATT_DUP_MIN = 60; // 🔁 6/12: chấm thêm trong 60 phút sau giờ vào = bấm trùng → bỏ qua (không bị coi là ra trưa / ra về) // 🕧 1/12: vào chiều chỉ tính từ 12:30 (chấm 12:00–12:29 = vẫn là ra trưa) → chặn chấm 12:01 rồi đi ăn tiếp
 function attSplit(list){ const P = Array.from(new Set(list.filter(Boolean))).sort((x, y)=>attMin(x) - attMin(y)), mn = P.map(attMin);
   let amI = mn.findIndex(x=>x < ATT_NOON); const pmI = mn.findIndex(x=>x >= ATT_NOON && x < ATT_PM_END);
   if(amI >= 0 && mn.filter(x=>x < ATT_NOON).length===1 && mn[amI] >= 10*60) amI = -1; // 🍱 cả buổi sáng chỉ có 1 lần chấm, lúc 10:00–12:29 → đó là RA TRƯA (quên chấm vào sáng), không phải vào sáng muộn
   const am = amI >= 0 ? P[amI] : null, pm = pmI >= 0 ? P[pmI] : null;
-  const amOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] < ATT_NOON && i!==amI) return P[i]; return null; })();
-  const pmOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] >= ATT_NOON && i!==pmI) return P[i]; return null; })();
+  const amOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] < ATT_NOON && i!==amI && !(amI >= 0 && mn[i] - mn[amI] < ATT_DUP_MIN)) return P[i]; return null; })();
+  const pmOut = (()=>{ for(let i = mn.length - 1; i >= 0; i--) if(mn[i] >= ATT_NOON && i!==pmI && !(pmI >= 0 && mn[i] - mn[pmI] < ATT_DUP_MIN)) return P[i]; return null; })();
   return {am, amOut, pm, pmOut}; }
 function attLoadMeta(){ return Promise.all([fbRoot.child('attMap').once('value'), fbRoot.child('attDays').orderByKey().startAt(ATT_FROM).once('value'), fbRoot.child('attDuty').once('value'), fbRoot.child('earlyPasses').once('value')]).then(([a, b, c, e])=>{ attMap = a.val() || {}; attDaysDone = b.val() || {}; attDuty = c.val() || {}; attPasses = e.val() || {}; }); }
 function attParseFile(input){
@@ -18536,7 +18536,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-06k';
+const APP_BUILD = '2026-12-06l';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

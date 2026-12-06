@@ -17,7 +17,17 @@ const DEFAULT_SN = ['NYU7254800058'];
 let store = null;
 const st = {reqs: 0, punches: 0, rejected: 0, lastAt: 0, lastSN: '', lastPath: '', lastErr: '', askedUsers: {}, proto: {}, seedQ: {}, cmdRes: []};
 
-function init(s) { store = s; }
+function init(s) { store = s; setTimeout(() => { try { rebuildDay(vnNow().d); } catch (e) { st.lastErr = 'rebuild: ' + e.message; } }, 5000).unref(); }
+// 🔁 tính lại bảng công 1 ngày từ các lần chấm (dùng khi đổi cách chia buổi, vd 6/12 bỏ lần chấm trùng trong 60 phút)
+function rebuildDay(d) {
+  const map = store.get('attMap') || {}, punch = store.get(`attPunch/${d}`) || {}, up = {}; let n = 0;
+  Object.keys(punch).forEach(pk => { const pin = pk.slice(1), uid = map[pin]; if (!uid || uid === '-') return;
+    const k = `attLog/${uid}/${d.slice(0, 7)}/${d.slice(8)}`, old = store.get(k) || {};
+    const L = Object.keys(punch[pk] || {}).map(h => h.slice(1, 3) + ':' + h.slice(3, 5)); ['a', 'b', 'c', 'd'].forEach(x => { if (/^\d{2}:\d{2}$/.test(old[x] || '')) L.push(old[x]); });
+    const v = split(L), nv = (v.a || v.b || v.c || v.d) ? v : null; if (JSON.stringify(nv) !== JSON.stringify(old.a || old.b || old.c || old.d ? {a: old.a || null, b: old.b || null, c: old.c || null, d: old.d || null} : null)) { up[k] = nv; n++; } });
+  if (n) { store.update('/', up, 'iclock'); console.log(`[iclock] tính lại công ${d}: ${n} người`); }
+  return n;
+}
 const pad = n => String(n).padStart(2, '0');
 function allowed(sn) {
   if (!sn) return false;
@@ -35,15 +45,15 @@ function readRaw(req, max) {
 function kv(line) { const o = {}; line.split(/\t/).forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim().toLowerCase().replace(/^\S+\s+/, '')] = p.slice(i + 1).trim(); }); return o; }
 
 // ---- chia buổi (giống attSplit trong index.html): trước 12:30 = sáng · 12:30–16:00 = vào chiều · sau = ra về
-const NOON = 12 * 60 + 30, PM_END = 16 * 60;
+const NOON = 12 * 60 + 30, PM_END = 16 * 60, DUP_MIN = 60; // chấm thêm trong 60 phút sau giờ vào = bấm trùng → bỏ qua
 const mn = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 function split(list) {
   const P = Array.from(new Set(list)).sort((x, y) => mn(x) - mn(y)), M = P.map(mn);
   let amI = M.findIndex(x => x < NOON); const pmI = M.findIndex(x => x >= NOON && x < PM_END);
   if (amI >= 0 && M.filter(x => x < NOON).length === 1 && M[amI] >= 600) amI = -1; // cả sáng chỉ 1 lần, lúc 10:00–12:29 → đó là ra trưa
   let amOut = null, pmOut = null;
-  for (let i = M.length - 1; i >= 0; i--) if (M[i] < NOON && i !== amI) { amOut = P[i]; break; }
-  for (let i = M.length - 1; i >= 0; i--) if (M[i] >= NOON && i !== pmI) { pmOut = P[i]; break; }
+  for (let i = M.length - 1; i >= 0; i--) if (M[i] < NOON && i !== amI && !(amI >= 0 && M[i] - M[amI] < DUP_MIN)) { amOut = P[i]; break; }
+  for (let i = M.length - 1; i >= 0; i--) if (M[i] >= NOON && i !== pmI && !(pmI >= 0 && M[i] - M[pmI] < DUP_MIN)) { pmOut = P[i]; break; }
   return {a: amI >= 0 ? P[amI] : null, b: amOut, c: pmI >= 0 ? P[pmI] : null, d: pmOut};
 }
 
