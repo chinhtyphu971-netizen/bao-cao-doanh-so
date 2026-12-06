@@ -7875,10 +7875,11 @@ function renderShipLockCard(){
     <h2 style="margin-top:16px;">⏳ Sale thấy "Chờ hàng về"</h2>
     <p class="goal-hint">Hàng kho báo tạm hết: Sale thấy nhãn "⏳ Chờ hàng" trên hoá đơn, thông báo khi có hàng lại, cảnh báo khi lên hoá đơn. Tắt → Sale không thấy gì (kho vẫn xếp đơn tạm hết xuống cuối như thường).</p>
     <div class="chip-row"><div class="chip ${oosShowSale ? 'selected' : ''}" onclick="oosShowSaleSet(true)">👀 Cho Sale thấy</div><div class="chip ${!oosShowSale ? 'selected' : ''}" onclick="oosShowSaleSet(false)">🙈 Ẩn với Sale</div></div>
-    <h2 style="margin-top:16px;">⚡ Tiết kiệm lượt tải (giảm phí Firebase)</h2>
-    <p class="goal-hint">Bật: mỗi máy NHỚ data / hoá đơn / trạng thái đóng hàng trên máy, lần mở sau chỉ tải phần THAY ĐỔI (mỗi máy vẫn tải lại toàn bộ ~1 lần/ngày cho chắc). Rules đã thêm index "_u" (16/11). ${deltaCfg && deltaCfg.on===undefined ? '<b>Tự bật từ 6h sáng 21/11</b> (đợi mọi máy lên bản mới) nếu không ai bấm Tắt.' : ''}${deltaCfg===null ? ' (đang tải…)' : ''}</p>
+    <details style="margin-top:16px;"><summary style="cursor:pointer;"><h2 style="display:inline; font-size:inherit;">⚙️ Bộ nhớ đệm dữ liệu (kỹ thuật)</h2> <span class="goal-hint" style="display:inline;">· ${deltaEnabled() ? 'đang bật' : 'đang tắt'} · không cần chỉnh</span></summary>
+    <p class="goal-hint">Bật (nên để bật): mỗi máy NHỚ data / hoá đơn / trạng thái đóng hàng, lần mở app sau chỉ tải phần THAY ĐỔI từ máy chủ → mở app nhanh, máy chủ nhẹ (mỗi máy vẫn tải lại toàn bộ ~1 lần/ngày cho chắc). Máy nào hiện số liệu lệch → bấm "Bắt mọi máy tải lại toàn bộ".
     <div class="chip-row"><div class="chip ${deltaEnabled() ? 'selected' : ''}" onclick="deltaSyncSet(true)">⚡ Bật tiết kiệm</div><div class="chip ${!deltaEnabled() ? 'selected' : ''}" onclick="deltaSyncSet(false)">Tắt — tải toàn bộ như cũ</div><div class="chip" onclick="deltaForceFull()">🔄 Bắt mọi máy tải lại toàn bộ</div></div>
     ${Object.keys(deltaActive).length ? `<div class="goal-hint">Máy này: ${Object.entries(deltaActive).map(([n, st])=>`${n} ${st.stats.mode==='cache' ? '✅ dùng bản nhớ' : (st.stats.mode==='full' ? '⬇ tải toàn bộ' : '…')} (${st.stats.items} mục, +${st.stats.delta} thay đổi)`).join(' · ')}</div>` : ''}
+    </details>
     </div></details>`;
   if(deltaCfg===null && fbRoot) deltaLoadCfg().then(()=>{ try{ renderShipLockCard(); }catch(e){} });
 }
@@ -18509,7 +18510,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-06f';
+const APP_BUILD = '2026-12-06g';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
