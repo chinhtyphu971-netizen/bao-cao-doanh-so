@@ -4320,6 +4320,7 @@ function startFirebaseListeners(){
   fbRoot = db.ref(); // đánh dấu đã chạy thu hồi tự động của từng ngày (chỉ 1 máy chạy)
   try{ checkinModeListen(); }catch(e){} // 🖐 công tắc điểm danh bằng tay
   try{ breakBellListen(); }catch(e){} // ☕ chuông giờ giải lao
+  try{ attCoOffListen(); }catch(e){} // 🔌 buổi cả công ty nghỉ
   fbEnforceUnprocessedLock = db.ref('system/enforceUnprocessedLock');
 
   fbBranches.on('value', snap=>{ state.branches = Object.values(snap.val()||{}); markLoaded('branches'); onDataChanged(); });
@@ -12910,6 +12911,32 @@ function luckyMonthCounts(){ // số lần trúng từng giải trong tháng (b�
 // 5 buổi đúng giờ liên tiếp → +1 lượt VIP (muộn / quên chấm → đếm lại) · âm tối đa = maxNeg · mỗi người mỗi ngày chỉ tính 1 lần
 const ATT_FROM = '2026-12-01', ATT_ROLES = ['staff','team_manager','mkt','mkt_manager','general_manager']; // Quản lý chung chỉ tính khi đã ghép với máy chấm công (vd chị Thảo Lớn)
 let attImp = null, attMap = null, attDaysDone = null, attBusy = false, attDuty = null;
+// 🔌 7/12: buổi CẢ CÔNG TY NGHỈ (mất điện, lễ…) — attCoOff/{ngày} = {am?: true, pm?: true, why, by, at} → không tính muộn / quên chấm / nghỉ buổi, KHÔNG tính công buổi đó, không làm đứt chuỗi
+let attCoOffMap = {};
+function attCoOffListen(){ try{ fbRoot.child('attCoOff').on('value', s=>{ attCoOffMap = s.val() || {}; try{ if(currentPageId==='timeClock') renderTimeClockCard(); }catch(e){} }); }catch(e){} }
+// đánh dấu + SỬA LẠI những buổi đã tính điểm: trả lại lượt bị trừ, buổi đó = 'off', tính lại chuỗi 5 buổi từ lịch sử
+async function attCoOffMark(d, ses, why){ const me = currentUser(); if(!me || me.role!=='general_manager') return;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return showToast('Chọn ngày');
+  const S = ses==='all' ? ['am', 'pm'] : [ses], up = {}; S.forEach(k=>{ up[`attCoOff/${d}/${k}`] = true; }); up[`attCoOff/${d}/why`] = why || ''; up[`attCoOff/${d}/by`] = me.name || ''; up[`attCoOff/${d}/at`] = nowMs();
+  await fbRoot.update(up); S.forEach(k=>{ (attCoOffMap[d] = attCoOffMap[d] || {})[k] = true; });
+  const KEYS = {am: ['am', 'ao'], pm: ['pm', 'po']}, done = (await fbRoot.child('attDays/' + d).once('value')).val() || {}; let fixed = 0, refund = 0;
+  for(const [uid, rec] of Object.entries(done)){ if(!rec || typeof rec!=='object') continue; const fix = {}; let back = 0;
+    S.forEach(k=>KEYS[k].forEach(x=>{ if(rec[x + 'S'] && rec[x + 'S']!=='off'){ fix[x + 'S'] = 'off'; const dl = Number(rec[x + 'D']) || 0; if(dl < 0) back += -dl; fix[x + 'D'] = 0; } }));
+    if(!Object.keys(fix).length) continue; const before = Object.assign({}, rec); await fbRoot.child(`attDays/${d}/${uid}`).update(fix); Object.assign(rec, fix); fixed++;
+    // tính lại chuỗi 5 buổi từ toàn bộ lịch sử đã tính (buổi 'off' bỏ qua, không làm đứt chuỗi)
+    const hist = (await fbRoot.child('attDays').orderByKey().startAt(ATT_FROM).once('value')).val() || {};
+    const replay = withFix=>{ let streak = 0; Object.keys(hist).sort().forEach(dd=>{ let h = (hist[dd] || {})[uid]; if(!h) return; if(dd===d) h = withFix ? rec : before; ['am', 'ao', 'pm', 'po'].forEach(x=>{ const st = h[x + 'S']; if(!st || ['off', 'skip', 'pass'].includes(st)) return; if(st==='absent'){ streak = 0; return; }
+      if(st==='ok'){ if(x==='am' || x==='pm'){ streak += 1; if(streak >= 5) streak = 0; } } else streak = 0; }); }); return streak; };
+    const sNew = replay(true), sOld = replay(false);
+    await fbRoot.child('attBal/' + uid).transaction(cur=>{ cur = Object.assign({}, cur || {}); cur.left = (Number(cur.left) || 0) + back; if((Number(cur.streak) || 0)===sOld) cur.streak = sNew; return cur; }); refund += back; } // chuỗi chỉ sửa khi khớp lịch sử (tránh đè số đã chỉnh tay)
+  try{ attDaysDone = null; }catch(e){}
+  showToast(`🔌 Đã đánh dấu ${fmtDate(d)} ${ses==='all' ? 'cả ngày' : ses==='am' ? 'buổi sáng' : 'buổi chiều'} cả công ty nghỉ${fixed ? ` · sửa ${fixed} người${refund ? `, trả lại ${refund} lượt` : ''}` : ''}`); renderTimeClockCard(); }
+async function attCoOffDel(d){ const me = currentUser(); if(!me || me.role!=='general_manager') return; if(!confirm(`Bỏ đánh dấu ngày ${fmtDate(d)}? (Lượt đã trả lại sẽ KHÔNG bị trừ lại)`)) return;
+  await fbRoot.child('attCoOff/' + d).remove(); delete attCoOffMap[d]; showToast('Đã bỏ đánh dấu'); renderTimeClockCard(); }
+function attCoOffHtml(){ const L = Object.entries(attCoOffMap || {}).sort((a, b)=>b[0].localeCompare(a[0])).slice(0, 12);
+  return `<h3 style="margin:16px 0 6px;">🔌 Buổi cả công ty nghỉ (mất điện, nghỉ lễ…)</h3><p class="goal-hint">Đánh dấu buổi cả công ty nghỉ → không ai bị tính muộn / quên chấm / nghỉ buổi, KHÔNG tính công buổi đó, không làm đứt chuỗi. Buổi đã tính điểm sẽ được sửa lại + trả lại lượt bị trừ.</p>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><input type="date" id="coOffDate" value="${todayStr()}" style="width:auto;"><select id="coOffSes" style="width:auto;"><option value="pm">Buổi chiều</option><option value="am">Buổi sáng</option><option value="all">Cả ngày</option></select><input type="text" id="coOffWhy" placeholder="Lý do (vd mất điện)" style="width:auto; flex:1; min-width:160px;"><button class="btn-primary btn-small" onclick="attCoOffMark(document.getElementById('coOffDate').value, document.getElementById('coOffSes').value, document.getElementById('coOffWhy').value.trim())">🔌 Đánh dấu nghỉ</button></div>
+    ${L.length ? `<div style="margin-top:8px;">${L.map(([d, x])=>`<div style="font-size:13px; margin:3px 0;">📅 <b>${fmtDate(d)}</b> · ${x.am && x.pm ? 'cả ngày' : x.am ? 'buổi sáng' : 'buổi chiều'}${x.why ? ' · ' + escHtml(x.why) : ''} <span class="lk-sub">(${escHtml(x.by || '')})</span> <button class="btn-ghost btn-small" onclick="attCoOffDel('${d}')">Bỏ</button></div>`).join('')}</div>` : ''}`; }
 // 🧹 TRỰC NHẬT: mỗi tuần (thứ 2 → CN) Quản lý chọn 1 team · người trong team vào sáng sớm ≥ 15 phút (≤ 07:15) → +1 lượt chuyên cần ngày đó
 const ATT_DUTY_EARLY = 15;
 function attWeekKey(d){ const dt = new Date(d + 'T00:00:00'), wd = (dt.getDay() + 6) % 7; dt.setDate(dt.getDate() - wd); return toLocalDateStr(dt); }
@@ -13045,7 +13072,7 @@ function attCalc(){ // trả về từng BUỔI chưa tính: vào sáng tính ng
     const dayEnd = (past || hh >= 19) && pmOutN >= Math.max(1, Math.ceil(pmN * 0.3)); // ⏱ 1/12: tải lúc nào tính lúc đó — ai ĐÃ chấm thì tính ngay; ai CHƯA chấm thì chờ tới lần tải hôm sau mới kết luận quên / nghỉ
     Object.entries(day).forEach(([mid, v])=>{ const uid = attMap[mid], u = uid && uid!=='-' && state.users.find(x=>x.id===uid);
       if(!u || !ATT_ROLES.includes(u.role)) return;
-      const prev = (attDaysDone[d] && attDaysDone[d][u.id]) || {}, off = !(v.am || v.amOut || v.pm || v.pmOut);
+      const prev = (attDaysDone[d] && attDaysDone[d][u.id]) || {}, off = !(v.am || v.amOut || v.pm || v.pmOut), co = attCoOffMap[d] || {}; // 🔌 co: buổi cả công ty nghỉ
       const st = ses=>{ const t = v[ses]; return !t ? (v[ses==='am' ? 'amOut' : 'pmOut'] ? 'miss' : 'absent') : (attMin(t) <= lim[ses] ? 'ok' : 'late'); }; // 🛌 cả buổi không chấm lần nào = NGHỈ BUỔI: không trừ lượt, mất 0,5 công, chuỗi 5 buổi đếm lại
       const pool = pools[u.id] || (pools[u.id] = JSON.parse(JSON.stringify((attPasses && attPasses[u.id]) || {})));
       const outSt = (ses, key, inKey)=>{ if(off) return {s: 'off'}; if(!v[inKey] && !v[key]) return {s: 'skip'}; // nghỉ nguyên buổi → đã tính 1 lỗi ở giờ vào
@@ -13053,15 +13080,18 @@ function attCalc(){ // trả về từng BUỔI chưa tính: vào sáng tính ng
         const pk = attPickPass(pool, d, ses); return pk ? (Number(pool[pk].min) >= early ? {s: 'pass', early, pass: pk} : {s: 'early', early, pass: pk}) : {s: 'early', early}; };
       let amS = prev.amS || null, amNew = false;
       const aftStarted = !!(v.pm || v.pmOut); // đã chấm buổi chiều → buổi sáng đã khép lại
-      if(!amS){ if(v.am) amS = st('am'); else if(past || aftStarted) amS = off ? 'off' : st('am'); amNew = !!amS; }
+      if(!amS){ if(co.am) amS = 'off'; else if(v.am) amS = st('am'); else if(past || aftStarted) amS = off ? 'off' : st('am'); amNew = !!amS; }
       const duty = !!(v.am && attDuty && attDuty[attWeekKey(d)] && attDuty[attWeekKey(d)]===attTeamKey(u) && attMin(v.am) <= attMin(c.inTime || '07:30') - ATT_DUTY_EARLY); // 🧹 trực nhật: vào ≤ 07:15
       if(amS) rows.push({d, ses: 'am', mid, u, v, s: amS, duty, done: !amNew});
       if(!amS) return; // buổi sáng chưa rõ → các buổi sau cũng chờ
       if(prev.aoS) rows.push({d, ses: 'ao', mid, u, v, s: prev.aoS, done: true});
+      else if(co.am) rows.push({d, ses: 'ao', mid, u, v, s: 'off', done: false});
       else if(past || aftStarted) rows.push(Object.assign({d, ses: 'ao', mid, u, v, done: false}, outSt('ao', 'amOut', 'am')));
       if(prev.pmS) rows.push({d, ses: 'pm', mid, u, v, s: prev.pmS, done: true});
+      else if(co.pm && (v.pm || past || hh >= 14)) rows.push({d, ses: 'pm', mid, u, v, s: 'off', done: false});
       else if(v.pm || past) rows.push({d, ses: 'pm', mid, u, v, s: off ? 'off' : st('pm'), done: false});
       if(prev.poS) rows.push({d, ses: 'po', mid, u, v, s: prev.poS, done: true});
+      else if(co.pm && (past || hh >= 19)) rows.push({d, ses: 'po', mid, u, v, s: 'off', done: false});
       else if(dayEnd) rows.push(Object.assign({d, ses: 'po', mid, u, v, done: false}, outSt('po', 'pmOut', 'pm'))); });
   });
   return rows;
@@ -13117,6 +13147,7 @@ function renderTimeClockCard(){ const el = document.getElementById('timeClockCar
   el.innerHTML = `<div><div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;"><h2 style="margin:0;">Máy SenseFace 2A</h2><span class="mgr-sec-sum">${dv.at ? (online ? '🟢 đang kết nối' : '🔴 mất kết nối') : 'chưa kết nối'} · ${nOn} người trên máy</span></div>
     ${attDevLine()}
     ${attDevMgrHtml()}
+    ${attCoOffHtml()}
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 0;"><b>📤 Xuất Excel chấm công</b><input type="month" id="attExpMon2" value="${todayStr().slice(0,7)}"><button class="btn-primary btn-small" onclick="document.getElementById('attExpMon') ? (document.getElementById('attExpMon').value = document.getElementById('attExpMon2').value) : null; attExportMonth(document.getElementById('attExpMon2').value)">Tải file</button></div>
   </div>`; }
 let attDevInfoBusy = false;
@@ -13222,7 +13253,8 @@ function attDayStat(r, ds, lim, passMin){ // passMin: số phút thẻ về sớ
   const passSes = passMin && typeof passMin==='object' ? passMin.ses || null : null; let passLeft = passMin && typeof passMin==='object' ? Number(passMin.min)||0 : Number(passMin)||0; // trả về {a:'ok'|'late'|'miss'|'wait', c:..., b/d: 'ok'|'early'|'miss'|'skip'|'wait', late, early}
   const isT = ds===todayStr(), pend = isT && new Date().getHours() < 14, one = (t, k)=>{ if(!t) return (k==='c' && pend) ? ['wait', 0] : ((k==='a' ? r.b : r.d) ? ['miss', 0] : ['absent', 0]); const o = attMin(t) - lim[k]; return o > 0 ? ['late', o] : ['ok', 0]; };
   const ol = attOutLim(luckyConf('att')), out = (t, inT, k)=>{ if(!t && !inT) return ['skip', 0]; if(k==='d' ? isT : pend) return [t ? 'ok' : 'wait', 0]; if(!t) return ['miss', 0]; const e = ol[k==='b' ? 'ao' : 'po'] - attMin(t), pOk = !passSes || passSes===(k==='b' ? 'ao' : 'po'); if(e > 0 && pOk && passLeft >= e){ passLeft = 0; return ['ok', 0]; } if(e > 0 && pOk) passLeft = 0; return e > 0 ? ['early', e] : ['ok', 0]; };
-  const [a, la] = one(r.a, 'a'), [c, lc] = one(r.c, 'c'), [b, eb] = out(r.b, r.a, 'b'), [d, ed] = out(r.d, r.c, 'd'); return {a, c, b, d, late: la + lc, early: eb + ed}; }
+  let [a, la] = one(r.a, 'a'), [c, lc] = one(r.c, 'c'), [b, eb] = out(r.b, r.a, 'b'), [d, ed] = out(r.d, r.c, 'd'); const co = attCoOffMap[ds] || {}; // 🔌 buổi cả công ty nghỉ (mất điện, lễ…) → không tính muộn / quên / nghỉ
+  if(co.am){ a = b = 'off'; la = eb = 0; } if(co.pm){ c = d = 'off'; lc = ed = 0; } return {a, c, b, d, late: la + lc, early: eb + ed}; }
 function attAllRender(mon){
   const me = currentUser(); if(!me || me.role!=='general_manager') return;
   let m = document.getElementById('attMineModal'); if(!m) return; m.classList.add('show');
@@ -13278,7 +13310,7 @@ function attAllRender(mon){
       ${stTodo.length ? `<button class="btn-primary btn-small" style="margin-top:8px;" onclick="attStreakAward()">🔥 Trao lượt chuỗi cho ${stTodo.length} người (${stTodo.reduce((t, u)=>t + (stEarn[u.id] - stGot(u.id)) * ATT_STREAK_SPINS, 0)} lượt)</button>` : ''}</div>`;
     const monthOver = mon < todayStr().slice(0,7), vipBox = `<div style="margin:8px 0 10px; padding:12px 14px; border:2px solid #FFC25C; border-radius:14px; background:linear-gradient(135deg,rgba(255,194,92,.16),rgba(255,122,122,.10));"><b style="color:#FFC25C; font-size:16px;">🏅 Thưởng đủ công tháng ${mon.slice(5)}</b><div style="margin:8px 0 6px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;"><span style="display:inline-block; padding:6px 16px; border-radius:999px; background:linear-gradient(90deg,#FFB020,#FF5C7A); color:#fff; font-weight:900; font-size:22px; letter-spacing:.5px; box-shadow:0 0 18px rgba(255,176,32,.55);">🎁 TẶNG ${ATT_VIP_SPINS} LƯỢT ĐẶC BIỆT</span><span style="font-weight:700; color:#FFE3A3;">vòng VIP Sale / VIP MKT</span></div><span class="lk-sub">Điều kiện: đi mọi ngày công ty làm — ${workDays.length} ngày, không muộn, không về sớm, không quên chấm, không nghỉ buổi nào</span><div style="margin-top:6px;"><b>📉 Còn ${perfect.length}/${withMon.length} người đủ công</b>${vipTrend ? ` <span class="lk-sub">— ${vipTrend}</span>` : ''}</div><div style="margin-top:6px;">${perfect.length ? perfect.map(u=>`${escHtml(u.name)}${vipDone[u.id] ? ' <span class="lk-sub">✓ đã trao</span>' : ''}`).join(' · ') : '<span class="lk-sub">Chưa có ai đạt</span>'}</div>${perfect.some(u=>!vipDone[u.id]) ? (attVipCanAward(mon) ? `<button class="btn-primary btn-small" style="margin-top:8px;" onclick="attVipAward()">🌟 Trao ${ATT_VIP_SPINS} lượt VIP cho ${perfect.filter(u=>!vipDone[u.id]).length} người${monthOver ? '' : ' (tháng chưa hết — nên trao cuối tháng)'}</button>` : `<div class="lk-sub" style="margin-top:8px;">🔒 Nút trao lượt VIP mở từ ngày 25/${mon.slice(5)} (tránh bấm nhầm) — danh sách trên vẫn cập nhật hằng ngày</div>`) : ''}</div>`;
     attAllRows = users.map(u=>{ const rec = (all[u.id] || {})[mon] || {}; const st = {name: u.name, team: u.branchId ? branchName(u.branchId) : (u.mktBranchId ? mktBranchName(u.mktBranchId) : ''), work: 0, cong: 0, ok: 0, late: 0, lateMin: 0, early: 0, miss: 0, absent: 0, full: 0};
-      Object.entries(rec).forEach(([dd, r])=>{ if(!r) return; const x = attDayStat(r, `${mon}-${dd}`, lim, passOf(u.id, `${mon}-${dd}`)); st.work++; let good = 0; st.cong += ((r.a || r.b ? 1 : 0) + (r.c || r.d ? 1 : 0)) / 2; // 💼 công: mỗi buổi có chấm (vào hoặc ra) = 0,5 công — quên chấm vào nhưng có chấm ra vẫn tính có đi làm
+      Object.entries(rec).forEach(([dd, r])=>{ if(!r) return; const x = attDayStat(r, `${mon}-${dd}`, lim, passOf(u.id, `${mon}-${dd}`)); st.work++; let good = 0; const co = attCoOffMap[`${mon}-${dd}`] || {}; st.cong += ((r.a || r.b) && !co.am ? 1 : 0) / 2 + ((r.c || r.d) && !co.pm ? 1 : 0) / 2; // 💼 công: mỗi buổi có chấm (vào hoặc ra) = 0,5 công — quên chấm vào nhưng có chấm ra vẫn tính có đi làm
         [x.a, x.c].forEach(k=>{ if(k==='ok'){ st.ok++; good++; } else if(k==='late') st.late++; else if(k==='miss') st.miss++; else if(k==='absent') st.absent++; }); [x.b, x.d].forEach(k=>{ if(k==='early') st.early++; else if(k==='miss') st.miss++; }); st.lateMin += x.late; if(good===2) st.full++; });
       return st; }).filter(r=>r.work).sort((a,b)=>a.team.localeCompare(b.team,'vi') || a.name.localeCompare(b.name,'vi'));
     if(!attAllRows.length){ m.innerHTML = shell('<div class="lk-sub" style="padding:16px; text-align:center;">Chưa có dữ liệu chấm công tháng này.</div>'); return; }
@@ -13315,8 +13347,9 @@ function attMineRender(){
       const cmk = v=>v===1 ? '<b style="color:#4BE08A;">X</b>' : v===0.5 ? '<b style="color:#FFB020;">/</b>' : '<b class="lk-sub">N</b>'; // 💼 ký hiệu công: X = 1 công · / = nửa công · N = nghỉ
       const sun = wd==='CN', trS = sun ? 'background:rgba(167,139,250,.13);' : '', dTd = `<td${sun ? ' style="color:#C4B5FD; font-weight:700;"' : ''}>${dd}/${mo} <span ${sun ? 'style="color:#C4B5FD;"' : 'class="lk-sub"'}>${sun ? 'Chủ nhật' : wd}</span></td>`; // 🟣 Chủ nhật tô màu riêng cho dễ nhìn
       if(!r){ rows.push(`<tr style="opacity:${sun ? '.8' : '.55'}; ${trS}">${dTd}<td class="num">${cmk(0)}</td><td colspan="4" class="lk-sub">Nghỉ / không chấm</td><td></td></tr>`); continue; }
-      const dc = ((r.a || r.b ? 1 : 0) + (r.c || r.d ? 1 : 0)) / 2; work++; cong += dc; const notes = [], pend = ds===today && new Date().getHours() < 14; const passSes = (passDay[ds] || {}).ses || null; let passLeft = (passDay[ds] || {}).min || 0; // hôm nay trước 14h: chưa tới giờ vào chiều → chưa báo quên chấm chiều
-      const cell = (t, k)=>{ if(k!=='a' && k!=='c'){ const inT = k==='b' ? r.a : r.c, wait = k==='d' ? ds===today : (pend && (!t || new Date().getHours()*60 + new Date().getMinutes() < attMin('12:30'))), nm = k==='b' ? 'trưa' : 'chiều'; // 5/12: đã qua 12:30 mà có giờ ra trưa → hiện luôn (sớm / dùng thẻ), không chờ tới 14h
+      const co = attCoOffMap[ds] || {}, dc = (((r.a || r.b) && !co.am ? 1 : 0) + ((r.c || r.d) && !co.pm ? 1 : 0)) / 2; work++; cong += dc; // 🔌 buổi cả công ty nghỉ → không tính công const notes = [], pend = ds===today && new Date().getHours() < 14; const passSes = (passDay[ds] || {}).ses || null; let passLeft = (passDay[ds] || {}).min || 0; // hôm nay trước 14h: chưa tới giờ vào chiều → chưa báo quên chấm chiều
+      const cell = (t, k)=>{ if(((k==='a' || k==='b') && co.am) || ((k==='c' || k==='d') && co.pm)){ if(k==='a' || k==='c') notes.push(`<span class="lk-sub">🔌 cả công ty nghỉ buổi ${k==='a' ? 'sáng' : 'chiều'}${co.why ? ' (' + escHtml(co.why) + ')' : ''}</span>`); return t ? `<span class="lk-sub">${escHtml(t)}</span>` : '<span class="lk-sub">—</span>'; }
+        if(k!=='a' && k!=='c'){ const inT = k==='b' ? r.a : r.c, wait = k==='d' ? ds===today : (pend && (!t || new Date().getHours()*60 + new Date().getMinutes() < attMin('12:30'))), nm = k==='b' ? 'trưa' : 'chiều'; // 5/12: đã qua 12:30 mà có giờ ra trưa → hiện luôn (sớm / dùng thẻ), không chờ tới 14h
           if(!t && !inT) return '<span class="lk-sub">—</span>'; if(wait) return t ? escHtml(t) : '<span class="lk-sub">…</span>';
           if(!t){ miss++; notes.push(`<span style="color:#FF7A7A;">quên chấm ra ${nm}</span>`); return '<span style="color:#FF7A7A;">—</span>'; }
           const e = ol[k==='b' ? 'ao' : 'po'] - attMin(t), pOk = !passSes || passSes===(k==='b' ? 'ao' : 'po'); if(e > 0 && pOk && passLeft >= e){ passLeft = 0; notes.push(`<span style="color:#FFB020;">🕐 dùng thẻ về sớm (${e}p ${nm})</span>`); return `<b style="color:#FFB020;">${escHtml(t)}</b>`; } if(e > 0){ if(pOk) passLeft = 0; early++; notes.push(`<span style="color:#FF7A7A;">về sớm ${e}p ${nm}</span>`); return `<b style="color:#FF7A7A;">${escHtml(t)}</b>`; }
@@ -18541,7 +18574,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-06q';
+const APP_BUILD = '2026-12-07a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
