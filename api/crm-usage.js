@@ -17,7 +17,8 @@ module.exports = async (req, res) => {
     if(!hash || !key || sha(key) !== hash) return res.status(403).json({ok: false, error: 'Sai mã key'});
     if(req.method === 'GET'){
       const date = String(q.date || ''); if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ok: false, error: 'Thiếu date=YYYY-MM-DD'});
-      return res.json({ok: true, date, nicks: (await D.ref('crmDaily/' + date).once('value')).val() || {}});
+      const db = String(process.env.FIREBASE_DB_URL || '').replace(/^https?:\/\//, '').split('/')[0], keyAt = (await D.ref('crmCfg/keyAt').once('value')).val(); // 🔎 7/12: để đối chiếu đúng kho dữ liệu với app
+      return res.json({ok: true, date, db, keyAt, nicks: (await D.ref('crmDaily/' + date).once('value')).val() || {}});
     }
     if(req.method !== 'POST') return res.status(405).json({ok: false, error: 'Chỉ nhận POST'});
     let b = req.body; if(Buffer.isBuffer(b)) b = b.toString('utf8'); if(typeof b === 'string'){ try{ b = JSON.parse(b); }catch(e){ return res.status(400).json({ok: false, error: 'Body không phải JSON'}); } }
@@ -30,6 +31,6 @@ module.exports = async (req, res) => {
     if(!Object.keys(day).length) return res.status(400).json({ok: false, error: 'Không có nick hợp lệ'});
     const now = Date.now(), old = new Date(Date.parse(date + 'T00:00:00Z') - 45 * 86400000).toISOString().slice(0, 10);
     await D.ref().update({['crmDaily/' + date]: day, ['crmDaily/' + old]: null, 'crmCfg/lastPush': {at: now, date, n: Object.keys(day).length}});
-    return res.json({ok: true, date, nicks: Object.keys(day).length});
+    console.log('[crm-usage] POST', date, Object.keys(day).length, 'nick'); return res.json({ok: true, date, nicks: Object.keys(day).length});
   }catch(e){ return res.status(500).json({ok: false, error: String(e && e.message || e)}); }
 };
