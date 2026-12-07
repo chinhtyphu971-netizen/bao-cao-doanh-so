@@ -18576,7 +18576,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-07d';
+const APP_BUILD = '2026-12-07e';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -20595,12 +20595,19 @@ function breakBellShow(icon, title, msg){ let el = document.getElementById('brea
   el = document.createElement('div'); el.id = 'breakBellBox'; el.className = 'modal-backdrop show'; el.style.zIndex = 9999;
   el.innerHTML = `<div class="modal" style="max-width:420px; text-align:center;"><div style="font-size:44px;">${icon}</div><h2 style="margin:6px 0;">${escHtml(title)}</h2><div style="font-size:16px; margin-bottom:14px;">${escHtml(msg)}</div><button class="btn-primary" onclick="document.getElementById('breakBellBox').remove()">OK</button> <button class="btn-ghost" onclick="breakBellStop(); document.getElementById('breakBellBox').remove()">🔇 Tắt nhạc</button></div>`;
   document.body.appendChild(el); setTimeout(()=>{ if(document.getElementById('breakBellBox') === el) el.remove(); }, 5 * 60000); }
+// 7/12: CHUÔNG ĐỒNG LOẠT — dùng giờ MÁY CHỦ (nowMs, không theo đồng hồ từng máy), tải sẵn bài nhạc trước ~1 phút, hẹn giờ kêu đúng tới từng giây
+let breakBellPre = {};
+function breakBellPrep(type){ try{ const cur = toneCurrent(type); if(!cur) return; const use = d=>{ if(!d) return; const a = new Audio(d); a.preload = 'auto'; try{ a.load(); }catch(e){} breakBellPre[type] = a; };
+    if(toneData[cur.libId]) use(toneData[cur.libId]); else if(typeof ringtoneGetData==='function') ringtoneGetData(cur.libId).then(use).catch(()=>{}); }catch(e){} }
+function breakBellFire(type, icon, title, msg){ const a = breakBellPre[type]; delete breakBellPre[type];
+  if(a){ breakBellStop(); a.volume = 1; window.__breakAudio = a; try{ a.currentTime = 0; }catch(e){} const p = a.play(); if(p && p.catch) p.catch(()=>breakBellPlay(type)); const sec = breakBellMaxSec(); if(sec) setTimeout(()=>{ if(window.__breakAudio === a) breakBellStop(); }, sec * 1000); }
+  else breakBellPlay(type);
+  breakBellShow(icon, title, msg); try{ if(window.Notification && Notification.permission === 'granted' && document.hidden) new Notification(icon + ' ' + title, {body: msg}); }catch(e){} }
 function breakBellTick(){ try{ const me = currentUser(); if(!me || me.loginBlocked || !ATT_ROLES.includes(me.role) || !breakBellOn()) return;
-    const n = new Date(), m = n.getHours() * 60 + n.getMinutes(), d = todayStr();
-    breakBellList().forEach(([t, icon, title, msg, typ])=>{ const bm = attMin(t), key = d + ' ' + t; if(m < bm || m > bm + 2 || breakBellDone[key]) return; breakBellDone[key] = 1; // mở app trễ quá 2 phút thì thôi không kêu
-      breakBellPlay(breakBellType([t, icon, title, msg, typ])); breakBellShow(icon, title, msg);
-      try{ if(window.Notification && Notification.permission === 'granted' && document.hidden) new Notification(icon + ' ' + title, {body: msg}); }catch(e){} }); }catch(e){} }
-setInterval(breakBellTick, 15000);
+    const n = new Date(nowMs()), ms = ((n.getHours() * 60 + n.getMinutes()) * 60 + n.getSeconds()) * 1000 + n.getMilliseconds(), d = todayStr();
+    breakBellList().forEach(x=>{ const [t, icon, title, msg] = x, key = d + ' ' + t, dt = attMin(t) * 60000 - ms; if(breakBellDone[key] || dt > 70000 || dt < -120000) return; // mở app trễ quá 2 phút thì thôi không kêu
+      breakBellDone[key] = 1; const type = breakBellType(x); breakBellPrep(type); setTimeout(()=>breakBellFire(type, icon, title, msg), Math.max(0, dt)); }); }catch(e){} }
+setInterval(breakBellTick, 10000);
 function soundStartWatch(user){
   soundOk = null; soundReported = null; renderSoundBanner();
   if(!user) return;
