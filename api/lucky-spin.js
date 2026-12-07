@@ -240,7 +240,7 @@ async function attSpin(D, uid, u, pool, res) {
     held = await bRef.transaction(cur => { cur = cur || {}; const sp = Number(cur.selfSpun) || 0, neg = Math.min(0, Number(cur.left) || 0); return earned - sp + neg > 0 ? Object.assign({}, cur, {selfSpun: sp + 1}) : undefined; });
     viaSelf = held.committed;
   }
-  if (!held.committed) return res.status(400).json({error: pool === 'attvip' ? 'Bạn chưa có lượt VIP — đúng giờ 5 ngày liên tiếp để có.' : 'Bạn chưa có lượt quay chuyên cần — vào làm đúng giờ' + (SELF_ROLES.includes(u.role) ? ' hoặc có đủ ' + selfPerOf(vnDay(Date.now())) + ' SĐT / link FB mới đã liên hệ / nhắn tin trong Data tự tìm hôm nay' : '') + ' để có.'});
+  if (!held.committed) return res.status(400).json({error: pool === 'attvip' ? 'Bạn chưa có lượt VIP — đúng giờ 10 buổi liên tiếp để có.' : 'Bạn chưa có lượt quay chuyên cần — vào làm đúng giờ' + (SELF_ROLES.includes(u.role) ? ' hoặc có đủ ' + selfPerOf(vnDay(Date.now())) + ' SĐT / link FB mới đã liên hệ / nhắn tin trong Data tự tìm hôm nay' : '') + ' để có.'});
   const pick = list => { const tot = list.reduce((a, x) => a + Number(x.w), 0); let r = Math.random() * tot, k = 0;
     for (; k < list.length; k++) { r -= Number(list[k].w); if (r < 0) break; } return list[Math.min(k, list.length - 1)]; };
   let p = pick(prizes);
