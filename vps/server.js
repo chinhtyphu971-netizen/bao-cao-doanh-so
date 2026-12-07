@@ -46,6 +46,8 @@ const crm = require('./crm');
 crm.init(store, DATA_DIR);
 const iclock = require('./iclock'); // ⏰ máy chấm công SenseFace 2A gửi thẳng từng lần chấm (giao thức PUSH)
 iclock.init(store);
+const automgr = require('./automgr'); // 🤖 máy quản lý ảo: xoay team 7:35, phạt báo cáo, chia data từ 8:00 (autoMgr/mode: off|shadow|on)
+automgr.init(store);
 const START = Date.now();
 
 // ---------- vé đăng nhập (HMAC) ----------
@@ -181,6 +183,7 @@ async function handleAdmin(req, res, sub, url) {
   if (sub === 'crm-key') return send(res, 200, {key: req.method === 'POST' ? crm.rotate() : crm.key()}); // POST = đổi khoá mới (khoá cũ hết hiệu lực ngay)
   if (sub === 'crm-status') return send(res, 200, crm.status());
   if (sub === 'iclock-status') return send(res, 200, iclock.status());
+  if (sub === 'automgr-status') return send(res, 200, automgr.status());
   if (sub === 'token' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, {token: signToken(b.uid, b.role || 'general_manager', b.days || 30)}); }
   return send(res, 404, {error: 'Không có lệnh này'});
 }
