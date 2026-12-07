@@ -122,8 +122,13 @@ async function handleOne(D, o, now){
     const parts = (await D.ref('invoices/' + id + '/abit/parts').once('value')).val();
     if(parts && typeof parts === 'object'){
       const k = Object.keys(parts).find(x=>parts[x] && String(parts[x].invoice_no) === String(invNo));
-      if(k){ if(status){ upd['invoices/' + id + '/abit/parts/' + k + '/status'] = status; upd['invoices/' + id + '/abit/parts/' + k + '/statusAt'] = now; }
-             if(tracking) upd['invoices/' + id + '/abit/parts/' + k + '/tracking'] = codeSet.length > 1 ? codeSet.join(', ') : tracking; result.part = Number(k); }
+      let kk = k;
+      // 7/12: kiện đã tạo bên Abit nhưng app không nhận được mã (Abit trả kèm lỗi) → ghép lại theo đuôi -K{n} của số HĐ app, tránh đẩy lại bị trùng
+      if(!kk && appNo){ const m = String(appNo).match(/-K(\d+)$/i); if(m && !(parts[m[1]] && parts[m[1]].invoice_no)){ kk = m[1]; upd['invoices/' + id + '/abit/parts/' + kk + '/invoice_no'] = invNo; upd['invoices/' + id + '/abit/parts/' + kk + '/recovered'] = now; if(o.invoice_id || o.invoiceid) upd['invoices/' + id + '/abit/parts/' + kk + '/invoiceid'] = String(o.invoice_id || o.invoiceid);
+          const pkgN = Number((await D.ref('invoices/' + id + '/abit/pkgCount').once('value')).val()) || 0, have = Object.keys(parts).filter(x=>parts[x] && parts[x].invoice_no).length + 1;
+          if(pkgN && have >= pkgN) upd['invoices/' + id + '/abit/error'] = null; } }
+      if(kk){ if(status){ upd['invoices/' + id + '/abit/parts/' + kk + '/status'] = status; upd['invoices/' + id + '/abit/parts/' + kk + '/statusAt'] = now; }
+             if(tracking) upd['invoices/' + id + '/abit/parts/' + kk + '/tracking'] = codeSet.length > 1 ? codeSet.join(', ') : tracking; result.part = Number(kk); }
     }
   }
   if(Object.keys(upd).length) await D.ref().update(stampDelta(upd));

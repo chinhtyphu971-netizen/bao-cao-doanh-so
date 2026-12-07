@@ -145,7 +145,10 @@ module.exports = async (req, res)=>{
     const createOne = async (order)=>{
       if(!order.listProduct.length) throw new Error('Hoá đơn không có sản phẩm');
       const r = await fetch(process.env.ABIT_CREATE_URL, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify([order])});
-      const text = await r.text(); let j = null; try{ j = JSON.parse(text); }catch(e){}
+      const text = await r.text(); let j = null; try{ j = JSON.parse(text); }catch(e){
+        // 7/12: máy chủ Abit đôi khi in kèm cảnh báo trước JSON (vd "cURL Error #:Could not resolve host: fcm.googleapis.com…{"status":"success",…}")
+        // → bỏ phần rác phía trước, đọc JSON phía sau. Nếu không làm vậy: đơn ĐÃ TẠO bên Abit nhưng app tưởng lỗi → bấm đẩy lại sẽ TẠO TRÙNG.
+        const k = text.search(/[\[{]\s*"/); if(k > 0){ try{ j = JSON.parse(text.slice(k)); }catch(e2){} } }
       const invNo = j && (j.invoice_no || (Array.isArray(j) && j[0] && j[0].invoice_no) || (j.data && j.data.invoice_no));
       if(!invNo) return {error: String((j && (j.message || j.msg)) || text.slice(0, 200) || ('HTTP ' + r.status))};
       return {invNo: String(invNo), invoiceid: String((j && j.invoiceid) || '')};
