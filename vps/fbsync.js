@@ -105,11 +105,11 @@ async function cas(p, expectHash, v) {
 // VPS vẫn đẩy mọi thay đổi sang Firebase (ghi lên Firebase gần như không tốn tiền), nhưng KHÔNG tải cả kho về nữa.
 // Chỉ nghe phần do BÊN NGOÀI ghi thẳng vào Firebase:
 //  - Vercel (Abit gửi trạng thái đơn / đẩy đơn sang Abit): invoices, packStatus, abitMap, abitWebhookLog, abitWebhookRejected, abitLocks, abitEvents
-//  - CRM Zalo: leads (status, customerName, _u) · selfLeads (status, customerName, note — KHÔNG có _u)
+//  - CRM Zalo: leads (status, customerName, _u) · selfLeads (status, customerName, note — KHÔNG có _u) · crmDaily + crmCfg/lastPush (số % dùng CRM mỗi đêm)
 //  Nhánh lớn có dấu giờ _u → chỉ lấy mục MỚI đổi; nhánh nhỏ (≤ ~1 MB) → nghe trọn.
 //  ⚠️ Máy nào mở ?vps=0 (dùng thẳng Firebase) thì phải chuyển lại chế độ full — chế độ này không nhận phần máy đó ghi.
 const BACKUP_DELTA = ['invoices', 'packStatus', 'leads'];
-const BACKUP_SMALL = ['abitMap', 'abitWebhookLog', 'abitWebhookRejected', 'abitLocks', 'abitEvents', 'selfLeads'];
+const BACKUP_SMALL = ['abitMap', 'abitWebhookLog', 'abitWebhookRejected', 'abitLocks', 'abitEvents', 'selfLeads', 'crmDaily', 'crmCfg']; // 7/12: + số dùng CRM (CRM gửi qua Vercel /api/crm-usage → Firebase)
 // ⏱ khởi động lại chỉ tải phần đổi TỪ LÚC TẮT (trừ lùi 10 phút) — không tải lại cả kho (~360 MB mỗi lần)
 let aliveFile = null, aliveTimer = null;
 function aliveAt() { try { return Number(JSON.parse(fs.readFileSync(aliveFile, 'utf8')).at) || 0; } catch (e) { return 0; } }
