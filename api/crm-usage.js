@@ -25,8 +25,8 @@ module.exports = async (req, res) => {
     let list = b.nicks; if(list && !Array.isArray(list) && typeof list === 'object') list = Object.entries(list).map(([nick, x]) => Object.assign({nick}, x));
     if(!Array.isArray(list) || !list.length) return res.status(400).json({ok: false, error: 'Thiếu "nicks": [{nick, crm, phone, pc}]'});
     const day = {};
-    list.forEach(x => { if(!x || !x.nick) return; const k = nickKey(x.nick), o = day[k] || (day[k] = {name: String(x.nick).slice(0, 80), crm: 0, phone: 0, pc: 0});
-      o.crm += n(x.crm); o.phone += n(x.phone != null ? x.phone : (x.dienthoai != null ? x.dienthoai : x.mobile)); o.pc += n(x.pc != null ? x.pc : (x.zalopc != null ? x.zalopc : x.zalo_pc)); });
+    list.forEach(x => { if(!x || !x.nick) return; const k = nickKey(x.nick), o = day[k] || (day[k] = {name: String(x.nick).slice(0, 80), crm: 0, phone: 0, pc: 0, unk: 0});
+      o.crm += n(x.crm); o.phone += n(x.phone != null ? x.phone : (x.dienthoai != null ? x.dienthoai : x.mobile)); o.pc += n(x.pc != null ? x.pc : (x.zalopc != null ? x.zalopc : x.zalo_pc)); o.unk += n(x.unknown != null ? x.unknown : x.unk); }); // unknown = tự gõ nhưng không rõ điện thoại hay Zalo PC → vẫn tính là KHÔNG qua CRM
     if(!Object.keys(day).length) return res.status(400).json({ok: false, error: 'Không có nick hợp lệ'});
     const now = Date.now(), old = new Date(Date.parse(date + 'T00:00:00Z') - 45 * 86400000).toISOString().slice(0, 10);
     await D.ref().update({['crmDaily/' + date]: day, ['crmDaily/' + old]: null, 'crmCfg/lastPush': {at: now, date, n: Object.keys(day).length}});

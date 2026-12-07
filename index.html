@@ -12493,7 +12493,7 @@ function crmEval(uid, today){ const cfg = crmGateCfg || {}, mode = cfg.mode || '
   const dates = Object.keys(crmDaily || {}).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d) && d < today).sort(); if(!dates.length){ out.stale = true; return out; }
   out.stale = dates[dates.length - 1] < crmPrevDay(today); const nicks = Object.keys(crmNickMap || {}).filter(k=>crmNickMap[k]===uid);
   for(let i = dates.length - 1, lim = 0; i >= 0 && lim < 7; i--, lim++){ const day = crmDaily[dates[i]] || {}; let crm = 0, tot = 0;
-    nicks.forEach(k=>{ const x = day[k]; if(!x) return; const c = Number(x.crm) || 0; crm += c; tot += c + (Number(x.phone) || 0) + (Number(x.pc) || 0); });
+    nicks.forEach(k=>{ const x = day[k]; if(!x) return; const c = Number(x.crm) || 0; crm += c; tot += c + (Number(x.phone) || 0) + (Number(x.pc) || 0) + (Number(x.unk) || 0); });
     if(tot >= minMsgs){ out.pct = Math.round(crm * 100 / tot); out.n = tot; out.crm = crm; out.date = dates[i]; break; } }
   out.block = mode==='block' && !out.stale && out.pct!=null && out.pct < min; return out; }
 function crmMine(){ const me = currentUser(); if(!me || !CRM_ROLES.includes(me.role)) return null; const e = crmEval(me.id); return e.mode==='off' ? null : e; }
@@ -12525,7 +12525,7 @@ function crmCardHtml(){ const g = crmGateCfg || {}, mode = g.mode || 'show', min
     <div class="chip-row">${[['off', 'Tắt'], ['show', 'Chỉ hiện số (chạy thử)'], ['block', '🔒 Chặn quay']].map(([v, l])=>`<div class="chip ${mode===v ? 'selected' : ''}" onclick="crmCfgSet('mode', '${v}')">${l}</div>`).join('')}</div>
     <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:6px 0;">Ngưỡng <input type="number" min="1" max="100" value="${min}" style="width:80px;" onchange="crmCfgSet('min', Math.max(1, Math.min(100, Number(this.value)||50)))">% · xét khi ngày đó có ≥ <input type="number" min="1" value="${minMsgs}" style="width:80px;" onchange="crmCfgSet('minMsgs', Math.max(1, Number(this.value)||30))"> tin</div>
     <h3 style="margin:12px 0 4px;">🔑 Kết nối CRM</h3>
-    ${crmNewKey ? `<div style="padding:10px; border:2px solid #FB923C; border-radius:10px; margin:6px 0;"><b>Mã mới cho CRM</b> (chỉ hiện 1 lần — chép gửi bên CRM ngay):<br><code style="user-select:all; font-size:14px;">${crmNewKey}</code><br><span class="lucky-muted">Gửi số: POST ${location.origin}/api/crm-usage?key=MÃ_TRÊN · body {"date":"YYYY-MM-DD","nicks":[{"nick":"Thà","crm":120,"phone":30,"pc":10}]}</span></div>` : ''}
+    ${crmNewKey ? `<div style="padding:10px; border:2px solid #FB923C; border-radius:10px; margin:6px 0;"><b>Mã mới cho CRM</b> (chỉ hiện 1 lần — chép gửi bên CRM ngay):<br><code style="user-select:all; font-size:14px;">${crmNewKey}</code><br><span class="lucky-muted">Gửi số: POST ${location.origin}/api/crm-usage?key=MÃ_TRÊN · body {"date":"YYYY-MM-DD","nicks":[{"nick":"Thà","crm":120,"phone":30,"pc":10,"unknown":2}]}</span></div>` : ''}
     <button class="btn-ghost btn-small" onclick="crmMakeKey()">🔑 Tạo mã cho CRM</button>
     <h3 style="margin:12px 0 4px;">👤 Nick nào của ai</h3>
     ${rows ? `<div class="table-wrap"><table><tr><th>Nick (CRM gửi)</th><th>Của ai</th></tr>${rows}</table></div>` : '<p class="lucky-muted">Chưa có nick nào — CRM gửi số lần đầu thì danh sách nick hiện ở đây để ghép.</p>'}
@@ -18630,7 +18630,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-07g';
+const APP_BUILD = '2026-12-07h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

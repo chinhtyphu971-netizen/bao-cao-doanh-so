@@ -18,7 +18,7 @@ function crmEval(daily, map, cfg, uid, today){
   const nicks = Object.keys(map || {}).filter(k => map[k] === uid);
   for(let i = dates.length - 1, lim = 0; i >= 0 && lim < 7; i--, lim++){
     const day = daily[dates[i]] || {}; let crm = 0, tot = 0;
-    nicks.forEach(k => { const x = day[k]; if(!x) return; const c = Number(x.crm) || 0; crm += c; tot += c + (Number(x.phone) || 0) + (Number(x.pc) || 0); });
+    nicks.forEach(k => { const x = day[k]; if(!x) return; const c = Number(x.crm) || 0; crm += c; tot += c + (Number(x.phone) || 0) + (Number(x.pc) || 0) + (Number(x.unk) || 0); });
     if(tot >= minMsgs){ out.pct = Math.round(crm * 100 / tot); out.n = tot; out.crm = crm; out.date = dates[i]; break; }
   }
   out.block = mode === 'block' && !out.stale && out.pct != null && out.pct < min;
