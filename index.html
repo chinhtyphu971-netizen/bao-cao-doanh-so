@@ -12910,14 +12910,14 @@ function luckyMonthCounts(){ // số lần trúng từng giải trong tháng (b�
 }
 // ⏰ NHẬP FILE CHẤM CÔNG (làm tạm khi máy chưa tự gửi): Quản lý chung tải "Tất cả báo cáo" (.xls) từ máy chấm công → app tính lượt Chuyên cần
 // Luật: vào đúng giờ (≤ giờ vào + phút cho trễ) +1 · muộn −2 · quên chấm buổi đó = như muộn (−2) · nghỉ cả ngày (không chấm lần nào) = bỏ qua
-const ATT_VIP_STREAK = 10; // 7/12: đổi 5 → 10 buổi đúng giờ liên tiếp mới được +1 lượt VIP
+const ATT_VIP_STREAK = 6; // 7/12: đổi 5 → 6 buổi đúng giờ liên tiếp mới được +1 lượt VIP
 // ATT_VIP_STREAK buổi đúng giờ liên tiếp → +1 lượt VIP (muộn / quên chấm → đếm lại) · âm tối đa = maxNeg · mỗi người mỗi ngày chỉ tính 1 lần
 const ATT_FROM = '2026-12-01', ATT_ROLES = ['staff','team_manager','mkt','mkt_manager','general_manager']; // Quản lý chung chỉ tính khi đã ghép với máy chấm công (vd chị Thảo Lớn)
 let attImp = null, attMap = null, attDaysDone = null, attBusy = false, attDuty = null;
 // 🔌 7/12: buổi CẢ CÔNG TY NGHỈ (mất điện, lễ…) — attCoOff/{ngày} = {am?: true, pm?: true, why, by, at} → không tính muộn / quên chấm / nghỉ buổi, KHÔNG tính công buổi đó, không làm đứt chuỗi
 let attCoOffMap = {};
 function attCoOffListen(){ try{ fbRoot.child('attCoOff').on('value', s=>{ attCoOffMap = s.val() || {}; try{ if(currentPageId==='timeClock') renderTimeClockCard(); }catch(e){} }); }catch(e){} }
-// đánh dấu + SỬA LẠI những buổi đã tính điểm: trả lại lượt bị trừ, buổi đó = 'off', tính lại chuỗi 10 buổi từ lịch sử
+// đánh dấu + SỬA LẠI những buổi đã tính điểm: trả lại lượt bị trừ, buổi đó = 'off', tính lại chuỗi 6 buổi từ lịch sử
 async function attCoOffMark(d, ses, why){ const me = currentUser(); if(!me || me.role!=='general_manager') return;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return showToast('Chọn ngày');
   const S = ses==='all' ? ['am', 'pm'] : [ses], up = {}; S.forEach(k=>{ up[`attCoOff/${d}/${k}`] = true; }); up[`attCoOff/${d}/why`] = why || ''; up[`attCoOff/${d}/by`] = me.name || ''; up[`attCoOff/${d}/at`] = nowMs();
@@ -12926,7 +12926,7 @@ async function attCoOffMark(d, ses, why){ const me = currentUser(); if(!me || me
   for(const [uid, rec] of Object.entries(done)){ if(!rec || typeof rec!=='object') continue; const fix = {}; let back = 0;
     S.forEach(k=>KEYS[k].forEach(x=>{ if(rec[x + 'S'] && rec[x + 'S']!=='off'){ fix[x + 'S'] = 'off'; const dl = Number(rec[x + 'D']) || 0; if(dl < 0) back += -dl; fix[x + 'D'] = 0; } }));
     if(!Object.keys(fix).length) continue; const before = Object.assign({}, rec); await fbRoot.child(`attDays/${d}/${uid}`).update(fix); Object.assign(rec, fix); fixed++;
-    // tính lại chuỗi 10 buổi từ toàn bộ lịch sử đã tính (buổi 'off' bỏ qua, không làm đứt chuỗi)
+    // tính lại chuỗi 6 buổi từ toàn bộ lịch sử đã tính (buổi 'off' bỏ qua, không làm đứt chuỗi)
     const hist = (await fbRoot.child('attDays').orderByKey().startAt(ATT_FROM).once('value')).val() || {};
     const replay = withFix=>{ let streak = 0; Object.keys(hist).sort().forEach(dd=>{ let h = (hist[dd] || {})[uid]; if(!h) return; if(dd===d) h = withFix ? rec : before; ['am', 'ao', 'pm', 'po'].forEach(x=>{ const st = h[x + 'S']; if(!st || ['off', 'skip', 'pass'].includes(st)) return; if(st==='absent'){ streak = 0; return; }
       if(st==='ok'){ if(x==='am' || x==='pm'){ streak += 1; if(streak >= ATT_VIP_STREAK) streak = 0; } } else streak = 0; }); }); return streak; };
@@ -13076,7 +13076,7 @@ function attCalc(){ // trả về từng BUỔI chưa tính: vào sáng tính ng
     Object.entries(day).forEach(([mid, v])=>{ const uid = attMap[mid], u = uid && uid!=='-' && state.users.find(x=>x.id===uid);
       if(!u || !ATT_ROLES.includes(u.role)) return;
       const prev = (attDaysDone[d] && attDaysDone[d][u.id]) || {}, off = !(v.am || v.amOut || v.pm || v.pmOut), co = attCoOffMap[d] || {}; // 🔌 co: buổi cả công ty nghỉ
-      const st = ses=>{ const t = v[ses]; return !t ? (v[ses==='am' ? 'amOut' : 'pmOut'] ? 'miss' : 'absent') : (attMin(t) <= lim[ses] ? 'ok' : 'late'); }; // 🛌 cả buổi không chấm lần nào = NGHỈ BUỔI: không trừ lượt, mất 0,5 công, chuỗi 10 buổi đếm lại
+      const st = ses=>{ const t = v[ses]; return !t ? (v[ses==='am' ? 'amOut' : 'pmOut'] ? 'miss' : 'absent') : (attMin(t) <= lim[ses] ? 'ok' : 'late'); }; // 🛌 cả buổi không chấm lần nào = NGHỈ BUỔI: không trừ lượt, mất 0,5 công, chuỗi 6 buổi đếm lại
       const pool = pools[u.id] || (pools[u.id] = JSON.parse(JSON.stringify((attPasses && attPasses[u.id]) || {})));
       const outSt = (ses, key, inKey)=>{ if(off) return {s: 'off'}; if(!v[inKey] && !v[key]) return {s: 'skip'}; // nghỉ nguyên buổi → đã tính 1 lỗi ở giờ vào
         if(!v[key]) return {s: 'miss'}; const early = olim[ses] - attMin(v[key]); if(early <= 0) return {s: 'ok'};
@@ -13206,7 +13206,7 @@ async function attApply(){
     let n = 0;
     for(const [uid, list] of Object.entries(byU)){
       const L = list.sort((a,b)=>a.d.localeCompare(b.d) || ATT_ORD[a.ses] - ATT_ORD[b.ses]); if(!L.length) continue;
-      const uu = state.users.find(x=>x.id===uid) || {}, toSale = uu.role!=='general_manager'; let gained = 0; // 10 buổi liên tiếp → +1 lượt đặc biệt ở vòng VIP Sale / MKT (Quản lý chung: lượt VIP chuyên cần)
+      const uu = state.users.find(x=>x.id===uid) || {}, toSale = uu.role!=='general_manager'; let gained = 0; // 6 buổi liên tiếp → +1 lượt đặc biệt ở vòng VIP Sale / MKT (Quản lý chung: lượt VIP chuyên cần)
       const res = await fbRoot.child('attBal/' + uid).transaction(cur=>{ cur = Object.assign({}, cur || {}); let left = Number(cur.left)||0, streak = Number(cur.streak)||0, vip = Number(cur.vip)||0; gained = 0;
         L.forEach(r=>{ if(r.s==='absent'){ streak = 0; return; } if(['off','skip','pass'].includes(r.s)) return; if(r.duty) left += 1; if(r.s==='ok'){ if(r.ses==='am' || r.ses==='pm'){ left += 1; streak += 1; if(streak >= ATT_VIP_STREAK){ gained += 1; streak = 0; } } } else { left = Math.max(-maxNeg, left - 2); streak = 0; } });
         cur.left = left; cur.streak = streak; cur.vip = toSale ? vip : vip + gained; return cur; });
@@ -13417,7 +13417,7 @@ function renderLuckyMgrCard(force){
       <label class="lk-f">④ Ra chiều (chấm sau)<input type="time" value="${escHtml(mt.outTime)}" oninput="luckyMetaGet().outTime = this.value"></label>
       <label class="lk-f">Cho trễ (phút)<input type="number" min="0" max="30" value="${mt.grace}" oninput="luckyMetaGet().grace = Number(this.value)||0"></label>
       <label class="lk-f">Âm tối đa (lượt)<input type="number" min="0" max="20" value="${mt.maxNeg}" oninput="luckyMetaGet().maxNeg = Number(this.value)||0"></label>
-      <div class="lk-f">Luật<span class="lk-static">Mỗi buổi vào đúng giờ → +1 lượt (sáng 1, chiều 1) · vào muộn, về sớm, quên chấm (cả 4 lần: vào sáng, ra trưa, vào chiều, ra chiều) → mỗi lỗi −2 lượt · nghỉ nguyên buổi (không chấm lần nào trong buổi) → không trừ lượt nhưng mất 0,5 công, chuỗi 10 buổi đếm lại, tháng đó không được thưởng đủ công · về sớm mà hôm đó đã bấm "Dùng phiếu về sớm" (🎁 Quà của tôi) → không bị trừ · mỗi ngày dùng 1 phiếu, không cộng dồn · để dành được · 10 buổi đúng giờ liên tiếp, không ngắt quãng → +1 lượt đặc biệt ở vòng Sale / MKT của mình (có giải 8.868.000đ)</span></div><div class="lk-f">Áp dụng cho<span class="lk-static">Chỉ Sale và MKT (không áp dụng kho, nhặt hàng, người in)</span></div>`) : `
+      <div class="lk-f">Luật<span class="lk-static">Mỗi buổi vào đúng giờ → +1 lượt (sáng 1, chiều 1) · vào muộn, về sớm, quên chấm (cả 4 lần: vào sáng, ra trưa, vào chiều, ra chiều) → mỗi lỗi −2 lượt · nghỉ nguyên buổi (không chấm lần nào trong buổi) → không trừ lượt nhưng mất 0,5 công, chuỗi 6 buổi đếm lại, tháng đó không được thưởng đủ công · về sớm mà hôm đó đã bấm "Dùng phiếu về sớm" (🎁 Quà của tôi) → không bị trừ · mỗi ngày dùng 1 phiếu, không cộng dồn · để dành được · 6 buổi đúng giờ liên tiếp, không ngắt quãng → +1 lượt đặc biệt ở vòng Sale / MKT của mình (có giải 8.868.000đ)</span></div><div class="lk-f">Áp dụng cho<span class="lk-static">Chỉ Sale và MKT (không áp dụng kho, nhặt hàng, người in)</span></div>`) : `
       <label class="lk-f">${isM ? 'Số SĐT hợp lệ nhập trong ngày (số)' : 'Mốc doanh số trong ngày (đ)'}<input id="lkThreshold" type="number" min="0" step="${isM ? 50 : 500000}" value="${mt.threshold}" oninput="luckyMetaGet().threshold = Number(this.value)||0"></label>${isM ? `<label class="lk-f">HOẶC doanh thu Sale chốt theo Nguồn mình phụ trách (đ)<input type="number" min="0" step="1000000" value="${mt.thrRev}" oninput="luckyMetaGet().thrRev = Number(this.value)||0"></label>` : ''}
       <div class="lk-f">Số người / số lượt mỗi ngày<span class="lk-static">Không giới hạn — mỗi mốc = 1 lượt</span></div>
       <div class="lk-f">${isM ? 'Tính theo' : 'Tính doanh số theo'}<span class="lk-static">${isM ? 'Số SĐT hợp lệ MKT nhập (đã lọc trùng) + doanh thu Sale chốt trong ngày từ Nguồn phụ trách — lượt của 2 điều kiện cộng dồn' : 'Hoá đơn đã cọc trong ngày'}</span></div>
