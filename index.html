@@ -4321,6 +4321,7 @@ function startFirebaseListeners(){
   try{ checkinModeListen(); }catch(e){} // 🖐 công tắc điểm danh bằng tay
   try{ breakBellListen(); }catch(e){} // ☕ chuông giờ giải lao
   try{ attCoOffListen(); }catch(e){} // 🔌 buổi cả công ty nghỉ
+  try{ crmListen(); }catch(e){} // 📱 điều kiện dùng CRM
   fbEnforceUnprocessedLock = db.ref('system/enforceUnprocessedLock');
 
   fbBranches.on('value', snap=>{ state.branches = Object.values(snap.val()||{}); markLoaded('branches'); onDataChanged(); });
@@ -7878,6 +7879,7 @@ function renderShipLockCard(){
     <p class="goal-hint">Hàng kho báo tạm hết: Sale thấy nhãn "⏳ Chờ hàng" trên hoá đơn, thông báo khi có hàng lại, cảnh báo khi lên hoá đơn. Tắt → Sale không thấy gì (kho vẫn xếp đơn tạm hết xuống cuối như thường).</p>
     <div class="chip-row"><div class="chip ${oosShowSale ? 'selected' : ''}" onclick="oosShowSaleSet(true)">👀 Cho Sale thấy</div><div class="chip ${!oosShowSale ? 'selected' : ''}" onclick="oosShowSaleSet(false)">🙈 Ẩn với Sale</div></div>
     ${breakBellCardHtml()}
+    ${crmCardHtml()}
     <details style="margin-top:16px;"><summary style="cursor:pointer;"><h2 style="display:inline; font-size:inherit;">⚙️ Bộ nhớ đệm dữ liệu (kỹ thuật)</h2> <span class="goal-hint" style="display:inline;">· ${deltaEnabled() ? 'đang bật' : 'đang tắt'} · không cần chỉnh</span></summary>
     <p class="goal-hint">Bật (nên để bật): mỗi máy NHỚ data / hoá đơn / trạng thái đóng hàng, lần mở app sau chỉ tải phần THAY ĐỔI từ máy chủ → mở app nhanh, máy chủ nhẹ (mỗi máy vẫn tải lại toàn bộ ~1 lần/ngày cho chắc). Máy nào hiện số liệu lệch → bấm "Bắt mọi máy tải lại toàn bộ".
     <div class="chip-row"><div class="chip ${deltaEnabled() ? 'selected' : ''}" onclick="deltaSyncSet(true)">⚡ Bật tiết kiệm</div><div class="chip ${!deltaEnabled() ? 'selected' : ''}" onclick="deltaSyncSet(false)">Tắt — tải toàn bộ như cũ</div><div class="chip" onclick="deltaForceFull()">🔄 Bắt mọi máy tải lại toàn bộ</div></div>
@@ -12480,6 +12482,56 @@ let luckyCfgMkt = null, luckyPoolEdit = 'sale', mktPasses = {}, mktPassUsed = {}
 let luckyCfg = null, luckyToday = {}, luckyPerksToday = {}, penaltyPasses = {}, penaltyPassesLoaded = false, luckyRefs = [], luckyDate = '';
 let luckySpinning = false, luckyRot = 0, luckyResult = null, luckyAutoShown = '';
 function luckyConf(pool){ pool = ['mkt','att','attvip','pack'].includes(pool) ? pool : 'sale'; const D = {sale: LUCKY_DEFAULT, mkt: LUCKY_DEFAULT_MKT, att: LUCKY_DEFAULT_ATT, attvip: LUCKY_DEFAULT_ATTVIP, pack: LUCKY_DEFAULT_PACK}[pool]; const c = Object.assign({}, D, ({sale: luckyCfg, mkt: luckyCfgMkt, att: luckyCfgAtt, attvip: luckyCfgAttVip, pack: luckyCfgPack})[pool]||{}); if(!Array.isArray(c.prizes) || !c.prizes.length) c.prizes = D.prizes; c.prizes = c.prizes.map(luckyGrandFix); c.threshold = Number(c.threshold)||D.threshold||0; c.maxPerDay = Number(c.maxPerDay)||D.maxPerDay||0; c.pool = pool; if(pool==='attvip') c.enabled = !!(luckyCfgAtt && luckyCfgAtt.enabled); return c; }
+// 📱 7/12: ĐIỀU KIỆN DÙNG CRM — hôm nay được quay chuyên cần hay không dựa vào % dùng CRM của ngày làm việc trước (CRM gửi mỗi đêm qua /api/crm-usage)
+// Logic giống hệt api/_crm-gate.js (máy chủ cũng kiểm tra lại khi quay). Chỉ xét Sale (staff, team_manager).
+let crmDaily = {}, crmNickMap = {}, crmGateCfg = {}, crmLastPush = null, crmNewKey = '', crmCardOpen = false;
+const CRM_ROLES = ['staff', 'team_manager'];
+function crmNickKey(s){ return String(s || '').trim().toLowerCase().replace(/[.#$\[\]\/]/g, '_').slice(0, 80) || '_'; }
+function crmPrevDay(d){ const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 10); }
+function crmEval(uid, today){ const cfg = crmGateCfg || {}, mode = cfg.mode || 'show', min = Number(cfg.min) || 50, minMsgs = Number(cfg.minMsgs) || 30; today = today || todayStr();
+  const out = {mode, min, minMsgs, pct: null, n: 0, crm: 0, date: null, stale: false, block: false}; if(mode==='off') return out;
+  const dates = Object.keys(crmDaily || {}).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d) && d < today).sort(); if(!dates.length){ out.stale = true; return out; }
+  out.stale = dates[dates.length - 1] < crmPrevDay(today); const nicks = Object.keys(crmNickMap || {}).filter(k=>crmNickMap[k]===uid);
+  for(let i = dates.length - 1, lim = 0; i >= 0 && lim < 7; i--, lim++){ const day = crmDaily[dates[i]] || {}; let crm = 0, tot = 0;
+    nicks.forEach(k=>{ const x = day[k]; if(!x) return; const c = Number(x.crm) || 0; crm += c; tot += c + (Number(x.phone) || 0) + (Number(x.pc) || 0); });
+    if(tot >= minMsgs){ out.pct = Math.round(crm * 100 / tot); out.n = tot; out.crm = crm; out.date = dates[i]; break; } }
+  out.block = mode==='block' && !out.stale && out.pct!=null && out.pct < min; return out; }
+function crmMine(){ const me = currentUser(); if(!me || !CRM_ROLES.includes(me.role)) return null; const e = crmEval(me.id); return e.mode==='off' ? null : e; }
+function crmLineHtml(e){ if(!e) return ''; if(e.pct==null) return `<div class="lucky-muted" style="text-align:center; margin:4px 0;">📱 CRM: chưa có số liệu hôm trước${e.mode==='block' ? ' — chưa xét' : ''}</div>`;
+  const ok = e.pct >= e.min, d = fmtDate(e.date).slice(0, 5);
+  return `<div style="text-align:center; margin:4px 0; font-weight:700; color:${ok ? '#4BE08A' : '#F87171'};">📱 Dùng CRM ngày ${d}: ${e.pct}% ${ok ? '✅' : `🔒 (cần ≥ ${e.min}%)`}${e.mode!=='block' && !ok ? ' <span class="lucky-muted" style="font-weight:400;">· đang chạy thử, chưa khoá</span>' : ''}</div>`; }
+function crmListen(){ try{ fbRoot.child('crmCfg/gate').on('value', s=>{ crmGateCfg = s.val() || {}; crmRefreshUi(); }); fbRoot.child('crmCfg/lastPush').on('value', s=>{ crmLastPush = s.val() || null; crmRefreshUi(); });
+    fbRoot.child('crmNickMap').on('value', s=>{ crmNickMap = s.val() || {}; crmRefreshUi(); }); fbRoot.child('crmDaily').orderByKey().limitToLast(8).on('value', s=>{ crmDaily = s.val() || {}; crmRefreshUi(); }); }catch(e){} }
+function crmRefreshUi(){ try{ if(document.getElementById('luckyModal') && document.getElementById('luckyModal').classList.contains('show') && !luckySpinning) luckyModalRender(); }catch(e){} try{ luckyAttFab(); }catch(e){} try{ if(crmCardOpen) renderShipLockCard(); }catch(e){} }
+function crmCfgSet(k, v){ const me = currentUser(); if(!me || me.role!=='general_manager') return; fbRoot.child('crmCfg/gate/' + k).set(v).then(()=>showToast('✅ Đã lưu')).catch(()=>showToast('Chưa lưu được')); }
+async function crmMakeKey(){ const me = currentUser(); if(!me || me.role!=='general_manager') return; const old = (await fbRoot.child('crmCfg/keyHash').once('value')).val();
+  if(old && !confirm('Tạo mã mới? Mã cũ của CRM sẽ hết dùng được — phải gửi mã mới cho bên CRM.')) return;
+  const a = new Uint8Array(18); crypto.getRandomValues(a); const key = 'crm_' + Array.from(a, b=>b.toString(16).padStart(2, '0')).join('');
+  const h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))), b=>b.toString(16).padStart(2, '0')).join('');
+  await fbRoot.child('crmCfg/keyHash').set(h); await fbRoot.child('crmCfg/keyAt').set({at: nowMs(), by: me.name || ''}); crmNewKey = key; crmCardOpen = true; renderShipLockCard(); }
+function crmMapSet(k, v){ const me = currentUser(); if(!me || me.role!=='general_manager') return; fbRoot.child('crmNickMap/' + k).set(v || null).catch(()=>showToast('Chưa lưu được')); }
+function crmGuess(name){ const norm = x=>String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w=>w && !['sale', 'mkt', 'qtv'].includes(w));
+  const n = norm(name); if(!n.length) return null; const L = (state.users||[]).filter(u=>u && CRM_ROLES.includes(u.role) && !u.loginBlocked).map(u=>[u, norm(u.name)]);
+  const same = (x, y)=>x.length===y.length && x.every(w=>y.includes(w)), sub = (x, y)=>x.length && x.every(w=>y.includes(w)); // so khớp theo TỪ (tránh "Thà" khớp nhầm "Thảo Xưởng Sỉ")
+  const ex = L.filter(([u, m])=>same(n, m)); if(ex.length===1) return ex[0][0]; const pa = L.filter(([u, m])=>sub(n, m) || sub(m, n)); return pa.length===1 ? pa[0][0] : null; }
+function crmCardHtml(){ const g = crmGateCfg || {}, mode = g.mode || 'show', min = Number(g.min) || 50, minMsgs = Number(g.minMsgs) || 30, lp = crmLastPush;
+  const nk = {}; Object.keys(crmDaily || {}).sort().forEach(d=>Object.entries(crmDaily[d] || {}).forEach(([k, x])=>{ nk[k] = (x && x.name) || k; }));
+  const sales = (state.users||[]).filter(u=>u && CRM_ROLES.includes(u.role) && !u.loginBlocked).sort((a, b)=>String(a.name).localeCompare(String(b.name), 'vi'));
+  const rows = Object.keys(nk).sort((a, b)=>String(nk[a]).localeCompare(String(nk[b]), 'vi')).map(k=>{ const cur = crmNickMap[k], g2 = cur==null ? crmGuess(nk[k]) : null;
+    return `<tr><td>${escHtml(nk[k])}</td><td><select onchange="crmMapSet('${k}', this.value)" style="width:auto;"><option value="">— chưa chọn —</option><option value="-" ${cur==='-' ? 'selected' : ''}>Nick chung / không tính</option>${sales.map(u=>`<option value="${escHtml(u.id)}" ${cur===u.id ? 'selected' : ''}>${escHtml(u.name)}</option>`).join('')}</select>${g2 ? ` <button class="btn-ghost btn-small" onclick="crmMapSet('${k}', '${escHtml(g2.id)}')">Gợi ý: ${escHtml(g2.name)}</button>` : ''}</td></tr>`; }).join('');
+  const ev = sales.map(u=>[u, crmEval(u.id)]).sort((a, b)=>(b[1].pct==null ? -1 : b[1].pct) - (a[1].pct==null ? -1 : a[1].pct));
+  return `<details ${crmCardOpen ? 'open' : ''} ontoggle="crmCardOpen = this.open" style="margin-top:16px;"><summary style="cursor:pointer;"><h2 style="display:inline; font-size:inherit;">📱 Điều kiện dùng CRM để quay chuyên cần</h2> <span class="goal-hint" style="display:inline;">· ${mode==='off' ? 'tắt' : mode==='show' ? 'chạy thử — chỉ hiện số' : `ĐANG CHẶN dưới ${min}%`} · ${lp ? `CRM gửi số ngày ${fmtDate(lp.date).slice(0, 5)} (${lp.n} nick)` : 'CRM chưa gửi số'}</span></summary>
+    <p class="goal-hint">Hôm nay Sale được quay vòng Chuyên cần / VIP hay không dựa vào <b>% dùng CRM của ngày làm việc trước</b> (CRM ÷ (CRM + điện thoại + Zalo PC), cộng dồn mọi nick của người đó). Ngày có dưới ${minMsgs} tin thì lấy ngày trước nữa. Đêm qua CRM chưa gửi số → không khoá ai. Bị khoá vẫn giữ lượt, đạt lại thì quay bù. MKT và Quản lý chung không xét.</p>
+    <div class="chip-row">${[['off', 'Tắt'], ['show', 'Chỉ hiện số (chạy thử)'], ['block', '🔒 Chặn quay']].map(([v, l])=>`<div class="chip ${mode===v ? 'selected' : ''}" onclick="crmCfgSet('mode', '${v}')">${l}</div>`).join('')}</div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:6px 0;">Ngưỡng <input type="number" min="1" max="100" value="${min}" style="width:80px;" onchange="crmCfgSet('min', Math.max(1, Math.min(100, Number(this.value)||50)))">% · xét khi ngày đó có ≥ <input type="number" min="1" value="${minMsgs}" style="width:80px;" onchange="crmCfgSet('minMsgs', Math.max(1, Number(this.value)||30))"> tin</div>
+    <h3 style="margin:12px 0 4px;">🔑 Kết nối CRM</h3>
+    ${crmNewKey ? `<div style="padding:10px; border:2px solid #FB923C; border-radius:10px; margin:6px 0;"><b>Mã mới cho CRM</b> (chỉ hiện 1 lần — chép gửi bên CRM ngay):<br><code style="user-select:all; font-size:14px;">${crmNewKey}</code><br><span class="lucky-muted">Gửi số: POST ${location.origin}/api/crm-usage?key=MÃ_TRÊN · body {"date":"YYYY-MM-DD","nicks":[{"nick":"Thà","crm":120,"phone":30,"pc":10}]}</span></div>` : ''}
+    <button class="btn-ghost btn-small" onclick="crmMakeKey()">🔑 Tạo mã cho CRM</button>
+    <h3 style="margin:12px 0 4px;">👤 Nick nào của ai</h3>
+    ${rows ? `<div class="table-wrap"><table><tr><th>Nick (CRM gửi)</th><th>Của ai</th></tr>${rows}</table></div>` : '<p class="lucky-muted">Chưa có nick nào — CRM gửi số lần đầu thì danh sách nick hiện ở đây để ghép.</p>'}
+    <h3 style="margin:12px 0 4px;">📊 Hôm nay xét theo</h3>
+    <div class="table-wrap"><table><tr><th>Sale</th><th>% CRM</th><th>Ngày</th><th>Tin (CRM / tổng)</th><th></th></tr>${ev.map(([u, e])=>`<tr><td>${escHtml(u.name)}</td><td><b style="color:${e.pct==null ? 'inherit' : e.pct >= e.min ? '#4BE08A' : '#F87171'};">${e.pct==null ? '—' : e.pct + '%'}</b></td><td>${e.date ? fmtDate(e.date).slice(0, 5) : ''}</td><td>${e.n ? `${e.crm} / ${e.n}` : ''}</td><td>${e.pct==null ? '<span class="lucky-muted">chưa có số / chưa ghép nick</span>' : e.pct >= e.min ? '✅' : (e.block ? '🔒 khoá' : '⚠ dưới ngưỡng')}</td></tr>`).join('')}</table></div>
+  </details>`; }
 function luckyAttState(){ const me = currentUser(); if(!me || me.loginBlocked || me.active===false || !(luckyPoolOf(me) || me.role==='general_manager')) return null; /* chỉ Sale + MKT */ const c = luckyConf('att'); const isSale = luckyPoolOf(me)==='sale' || me.role==='general_manager', sf = isSale ? selfSpinInfo(me.id) : {left: 0}, base = Number(attBalMe.left)||0;
   if(!c.enabled){ /* chưa có máy chấm công: Sale vẫn quay lượt từ Data tự tìm (+ lượt "+1" trúng thưởng) */ const n = Math.max(0, base) + sf.left; const open = document.getElementById('luckyModal'); if(!isSale || (n <= 0 && !(open && open.classList.contains('show') && luckyModalPool==='att'))) return null; return {c, left: n, vip: 0, streak: 0, selfOnly: true}; }
   return {c, left: base + sf.left, vip: Number(attBalMe.vip)||0, streak: Number(attBalMe.streak)||0}; } // 1/12: tính chung — lượt Data tự tìm bù vào phần âm chuyên cần
@@ -12611,7 +12663,7 @@ function luckyAttFab(){
   const vipOnly = s.vip > 0 && s.left <= 0;
   el.onclick = ()=>vipOnly ? luckyOpenAttVip() : luckyOpenAtt();
   el.classList.toggle('neg', s.left < 0 && !vipOnly); el.classList.toggle('vip', s.vip > 0);
-  el.innerHTML = vipOnly ? `🌟 <b>${s.vip}</b> lượt quay VIP` : `⏰ <b>${s.left < 0 ? '−' + Math.abs(s.left) : s.left}</b> lượt chuyên cần${s.vip > 0 ? ` · 🌟 ${s.vip} VIP` : ''}`;
+  el.innerHTML = vipOnly ? `🌟 <b>${s.vip}</b> lượt quay VIP` : `⏰ <b>${s.left < 0 ? '−' + Math.abs(s.left) : s.left}</b> lượt chuyên cần${s.vip > 0 ? ` · 🌟 ${s.vip} VIP` : ''}`; { const ce = crmMine(); if(ce && ce.block) el.innerHTML += ' · 🔒 CRM'; }
   if(s.vip > 0) luckyAutoOnce('lucky_attvip_auto_' + (currentUser()||{}).id + '_' + s.vip, luckyOpenAttVip, '🌟 Chúc mừng! Bạn được thưởng lượt quay VIP chuyên cần — mời quay!');
   if(s.left > 0){ const me = currentUser() || {}, sf = luckyPoolOf(me)==='sale' ? selfSpinInfo(me.id) : {earned: 0};
     const plus = luckyRecs().filter(r=>r.uid===me.id && r.pool==='att' && r.prize && r.prize.kind==='attspin').length;
@@ -12805,7 +12857,8 @@ function luckyModalRender0(){
   if(luckyModalPool){ // ⏰ vòng quay chuyên cần (thường / VIP)
     const a = luckyAttState(), P = luckyModalPool, c = luckyConf(P), bal = a ? (P==='attvip' ? a.vip : a.left) : 0;
     const res = luckyResult, k = res && res.prize ? res.prize.kind : '';
-    const btn = bal > 0 ? `<button class="btn-primary lucky-spin-btn" ${luckySpinning ? 'disabled' : ''} onclick="luckySpinGo()">${luckySpinning ? 'Đang quay…' : (P==='attvip' ? `📱 QUAY LƯỢT VIP (còn ${bal})` : `⏰ QUAY NGAY (còn ${bal} lượt)`)}</button>` : '';
+    const crmE = crmMine(), crmL = crmLineHtml(crmE), crmLock = !!(crmE && crmE.block);
+    const btn = crmL + (crmLock && bal > 0 ? `<div class="lucky-muted" style="text-align:center; padding:8px;">🔒 Hôm nay chưa quay được — lượt vẫn giữ nguyên (${bal} lượt). Hôm nay nhắn khách bằng CRM ≥ ${crmE.min}% để mai quay bù.</div>` : '') + (bal > 0 && !crmLock ? `<button class="btn-primary lucky-spin-btn" ${luckySpinning ? 'disabled' : ''} onclick="luckySpinGo()">${luckySpinning ? 'Đang quay…' : (P==='attvip' ? `📱 QUAY LƯỢT VIP (còn ${bal})` : `⏰ QUAY NGAY (còn ${bal} lượt)`)}</button>` : '');
     const sw = !a || luckySpinning ? '' : (P==='att' && a.vip > 0 ? `<button class="btn-ghost" style="margin-top:8px; width:100%;" onclick="luckyOpenAttVip()">🌟 Sang vòng VIP — bạn có ${a.vip} lượt VIP</button>` : (P==='attvip' && a.left > 0 ? `<button class="btn-ghost" style="margin-top:8px; width:100%;" onclick="luckyOpenAtt()">⏰ Về vòng Chuyên cần (${a.left} lượt)</button>` : ''));
     let act = res && res.prize && !luckySpinning ? `<div class="lucky-result"><div class="lucky-res-t">CHÚC MỪNG BẠN TRÚNG</div><div class="lucky-res-n">${escHtml(luckyIcon(res.prize))} ${escHtml(luckyPrizeLabel(res.prize))}</div><div class="lucky-muted">${escHtml((LUCKY_KIND_NOTE[k] || LUCKY_KIND_NOTE.manual)(res.prize.n))}${(k||'manual')==='manual' && luckyEarlyExp(todayStr(), res.prize) ? ` Hạn dùng ${LUCKY_EARLY_DAYS} ngày — đến hết ${escHtml(fmtDate(luckyEarlyExp(todayStr(), res.prize)))}. Hôm muốn về sớm, vào 🎁 Quà của tôi bấm "Dùng hôm nay".` : ''}</div>${res.gift ? '<div class="lucky-teaser" style="margin-top:8px;">🎁 Đủ 6 lượt — bạn được tặng <b>1 lượt đặc biệt</b> ở vòng quay Sale / MKT của mình!</div>' : ''}</div>${btn}` : btn;
     if(!act) act = `<div class="lucky-muted" style="text-align:center;">${a && a.selfOnly ? `Hết lượt — thêm ${selfSpinInfo((currentUser()||{}).id).need} SĐT / link FB mới (trạng thái Đã liên hệ / nhắn tin) vào Data tự tìm hôm nay để có lượt tiếp (mỗi ${selfPerOf(todayStr())} số = 1 lượt).` : a && a.left < 0 ? `Bạn đang âm ${Math.abs(a.left)} lượt (vào muộn). Bù bằng cách vào đúng giờ, hoặc tìm thêm Data tự tìm (mỗi ${selfPerOf(todayStr())} số hợp lệ = 1 lượt).` : `Vào làm đúng giờ cả buổi sáng và buổi chiều để có lượt quay. Đúng giờ 5 ngày liên tiếp được thêm 1 lượt ở 👑 vòng VIP của bạn (có giải 8.868.000đ 💰).`}</div>`;
@@ -18577,7 +18630,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-07f';
+const APP_BUILD = '2026-12-07g';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

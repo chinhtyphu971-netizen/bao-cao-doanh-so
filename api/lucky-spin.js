@@ -2,6 +2,7 @@
 // POST, header Authorization: Bearer <Firebase ID token của người đang đăng nhập>
 // 1) Đúng là Sale / Quản lý team đang làm  2) Doanh số ĐÃ CỌC hôm nay (giờ VN) ≥ mốc, hoặc có "lượt quay thêm" hôm nay
 // 3) Giao dịch trên luckySpin/{ngày}: mỗi người 1 lượt, tối đa N người (không tính lượt thêm)  4) Chọn giải theo tỉ lệ + ghi quyền lợi
+const {crmCheck} = require('./_crm-gate');
 const {admin, db} = require('./_shared');
 const DEF = [
   {key:'jackpot', name:'Jackpot: tặng 50 sao', short:'50 sao', kind:'manual', w:3},
@@ -227,6 +228,8 @@ async function attSpin(D, uid, u, pool, res) {
   const cfg = (await D.ref('luckyCfgAtt').once('value')).val() || {};
   // Chưa bật chấm công: Sale vẫn quay được lượt chuyên cần có từ Data tự tìm (từ 28/11) + lượt "+1" trúng thưởng
   if (!cfg.enabled && !(pool === 'att' && SELF_ROLES.includes(u.role))) return res.status(403).json({error: 'Vòng quay chuyên cần chưa áp dụng.'});
+  { const cg = await crmCheck(D, uid, u.role, vnDay(Date.now())); // 📱 7/12: dùng CRM ngày hôm trước dưới ngưỡng → khoá quay (lượt vẫn giữ)
+    if (cg && cg.block) return res.status(403).json({error: `Hôm qua bạn dùng CRM ${cg.pct}% (cần ≥ ${cg.min}%) — hôm nay chưa quay được. Lượt vẫn giữ nguyên; hôm nay nhắn khách bằng CRM ≥ ${cg.min}% để mai quay bù.`}); }
   const cv = pool === 'attvip' ? ((await D.ref('luckyCfgAttVip').once('value')).val() || {}) : cfg;
   let prizes = (Array.isArray(cv.prizes) && cv.prizes.length ? cv.prizes : (pool === 'attvip' ? DEF_ATTVIP : DEF_ATT)).filter(p => p && p.key && Number(p.w) > 0);
   prizes = pool === 'attvip' ? prizes.map(x => isGrand(x) ? Object.assign({}, x, {w: Math.min(Number(x.w), GRAND_W)}) : x) : prizes.filter(x => !isGrand(x)); // iPhone chỉ ở vòng VIP
