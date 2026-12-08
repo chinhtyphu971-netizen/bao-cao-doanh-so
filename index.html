@@ -16516,6 +16516,13 @@ function addSelfLeadRow(){
 function updateSelfLeadField(id, field, value){
   const row = state.selfLeads.find(l=>l.id===id);
   if(!row) return;
+  if(field==='phone'){ // 🔁 8/12: chặn nhập lại SĐT / link FB đã có trong Data tự tìm của chính mình
+    const key = selfContactKey(value), dupRow = key ? state.selfLeads.find(l=>l.id!==id && l.userId===row.userId && selfContactKey(l.phone)===key) : null;
+    if(dupRow){ const inp = document.getElementById('selfPhone_' + id); if(inp) inp.value = row.phone || '';
+      const d = selfLeadDayOf(dupRow);
+      askConfirm('⚠️ Số này bạn đã nhập rồi', `${String(value).trim()} đã có trong Data tự tìm của bạn` + (d ? ` (nhập ngày ${d.split('-').reverse().join('/')}` + (dupRow.customerName ? `, khách ${dupRow.customerName}` : '') + ')' : '') + '. Không nhập lại được — bạn cập nhật trạng thái ở dòng cũ nhé.', ()=>{}); try{ document.getElementById('confirmOkBtn').textContent = 'Đã hiểu'; }catch(e){}
+      return; }
+  }
   row[field] = value;
   fbSetSelfLead(row);
 }
@@ -18632,7 +18639,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-07j';
+const APP_BUILD = '2026-12-08a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
