@@ -6,6 +6,9 @@
 // Chế độ: autoMgr/mode = 'off' | 'shadow' (chỉ TÍNH + ghi nhật ký autoMgrLog, không đổi dữ liệu) | 'on' (làm thật)
 'use strict';
 let store = null;
+const C = require('./core');
+// ⚠️ kho VPS lưu mảng dạng {0:..,1:..} → đọc qua toVal để ra mảng giống Firebase/app (8/12: thiếu bước này → xoay team sai thứ tự)
+const G = p => C.toVal(store.get(p));
 const st = {mode: 'off', runs: 0, lastRun: 0, lastAssigned: 0, lastErr: null, log: []};
 const DAILY_LEAD_CAP = 50, DIST_START_MIN = 8 * 60, ROT_PICK_MIN = 7 * 60 + 35, ROT_OFF_PER_DAY = 2, PENALTY_SKIPS = 3, PENALTY_FROM = '2026-11-26';
 const VN = 7 * 3600e3;
@@ -14,17 +17,17 @@ const dayShift = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') + k * 86400e3).
 const vnMidnight = d => Date.parse(d + 'T00:00:00Z') - VN; // 00:00 giờ VN của ngày d (ms)
 const obj = v => (v && typeof v === 'object') ? v : {};
 const cp = v => JSON.parse(JSON.stringify(obj(v))); // bản sao — không sửa thẳng cây dữ liệu của store
-const list = node => Object.entries(obj(store.get(node))).map(([id, v]) => Object.assign({id}, obj(v)));
+const list = node => Object.entries(obj(store.get(node))).map(([id, v]) => { const o = Object.assign({id}, obj(v)); if (node !== 'leads') return C.toVal(o) || o; if (o.recalledFrom && typeof o.recalledFrom === 'object') o.recalledFrom = C.toVal(o.recalledFrom); return o; });
 function note(msg) { const s = new Date(Date.now() + VN).toISOString().slice(11, 19) + ' ' + msg; st.log.push(s); if (st.log.length > 80) st.log.shift(); console.log('[automgr]', msg); }
 
 // ---------- dữ liệu dùng chung (giống state.* của app) ----------
 function snap(today) {
   const users = list('users'), branches = list('branches');
   return {today, users, branches, leads: list('leads'),
-    checkins: obj(store.get('checkins/' + today)), confirms: obj(store.get('managerConfirms/' + today)),
-    rotation: store.get('dailyRotation/' + today) || null, perks: cp(store.get('luckyPerks/' + today)),
-    penaltyToday: store.get('dataPenalty/' + today) || null, skips: cp(store.get('dataSkips/' + today)),
-    debt: cp(store.get('penaltyDebt')), debtApplied: !!store.get('penaltyDebtApplied/' + today)};
+    checkins: obj(G('checkins/' + today)), confirms: obj(G('managerConfirms/' + today)),
+    rotation: G('dailyRotation/' + today) || null, perks: cp(G('luckyPerks/' + today)),
+    penaltyToday: G('dataPenalty/' + today) || null, skips: cp(G('dataSkips/' + today)),
+    debt: cp(G('penaltyDebt')), debtApplied: !!G('penaltyDebtApplied/' + today)};
 }
 const isLeadEligibleRole = u => (u.role === 'staff' || u.role === 'team_manager') && u.active !== false;
 const userInactive = u => !!(u && (u.loginBlocked || u.active === false));
@@ -36,12 +39,12 @@ const rotTeams = S => S.branches.filter(b => !b.rotationOff).map(b => b.id);
 function rotOrder(S, saved) { const ids = rotTeams(S), o = (saved && Array.isArray(saved.order) ? saved.order : []).filter(id => ids.includes(id)); ids.forEach(id => { if (!o.includes(id)) o.push(id); }); return o; }
 function rotOffAt(o, next) { const n = o.length; if (n <= ROT_OFF_PER_DAY) return []; const r = []; for (let i = 0; i < ROT_OFF_PER_DAY; i++) r.push(o[((next || 0) + i) % n]); return r; }
 function rotNextFromOff(o, off) { const n = o.length, idx = (off || []).map(id => o.indexOf(id)).filter(i => i >= 0); if (!n || !idx.length) return null; const tail = idx.find(i => !idx.includes((i + 1) % n)); return ((tail === undefined ? Math.max(...idx) : tail) + 1) % n; }
-function rotPrevDay(today) { for (let k = 1; k <= 10; k++) { const d = dayShift(today, -k), v = store.get('dailyRotation/' + d); if (v && Array.isArray(v.branchIds) && v.branchIds.length) return {d, ids: v.branchIds}; } return null; }
+function rotPrevDay(today) { for (let k = 1; k <= 10; k++) { const d = dayShift(today, -k), v = G('dailyRotation/' + d); if (v && Array.isArray(v.branchIds) && v.branchIds.length) return {d, ids: v.branchIds}; } return null; }
 function rotEffective(S, c) { c = c || {}; const o = rotOrder(S, c), p = rotPrevDay(S.today); if (p && p.d > (c.lastDate || '') && p.d < S.today) { const off = o.filter(id => !p.ids.includes(id)), nx = rotNextFromOff(o, off); if (nx !== null) return Object.assign({}, c, {order: o, next: nx, lastDate: p.d, lastOff: off, healed: true}); } return c; }
 function rotationEnsure(S, m, apply) {
   const today = S.today, rot = S.rotation;
   if (rot && !rot.auto) { // Quản lý lưu tay team hôm nay → vẫn ghi lượt xoay (rotSyncManual)
-    const cur = obj(store.get('dataRotAuto')); if (cur.lastDate === today) return null;
+    const cur = obj(G('dataRotAuto')); if (cur.lastDate === today) return null;
     const o = rotOrder(S, cur), n = o.length; if (!n) return null;
     const off = o.filter(id => !(rot.branchIds || []).includes(id)), idx = off.map(id => o.indexOf(id)).filter(i => i >= 0);
     const tail = idx.find(i => !idx.includes((i + 1) % n)), next = idx.length ? ((tail === undefined ? Math.max(...idx) : tail) + 1) % n : (Number(cur.next) || 0) % n;
@@ -51,7 +54,7 @@ function rotationEnsure(S, m, apply) {
   }
   if (rot || m < ROT_PICK_MIN || m >= DIST_START_MIN + 60 || !rotTeams(S).length) return null;
   if (!S.users.some(u => isLeadEligibleRole(u) && !u.loginBlocked && (S.checkins[u.id] || S.confirms[u.id]))) return null; // 🏖️ ngày nghỉ: chưa ai điểm danh → không xoay
-  const cur = rotEffective(S, obj(store.get('dataRotAuto'))); if (cur.lastDate === today) return null;
+  const cur = rotEffective(S, obj(G('dataRotAuto'))); if (cur.lastDate === today) return null;
   const o = rotOrder(S, cur), next = (Number(cur.next) || 0) % Math.max(1, o.length), off = rotOffAt(o, next);
   const r = {branchIds: o.filter(id => !off.includes(id)), off, computedAt: Date.now(), setBy: '🔁 Tự xoay vòng', auto: true, by: 'vps'};
   if (apply) { store.set('dataRotAuto', {order: o, next: (next + ROT_OFF_PER_DAY) % Math.max(1, o.length), lastDate: today, lastOff: off}, 'automgr'); store.set('dailyRotation/' + today, r, 'automgr'); S.rotation = r; }
@@ -71,7 +74,7 @@ function penaltyCompute(S, day) {
     const r = rep[u.id]; if (r && !(subTs(r) && subTs(r) >= vnMidnight(dayShift(r.date, 1)))) return;
     (branches[u.branchId] = branches[u.branchId] || {missing: []}).missing.push({id: u.id, name: u.name || ''});
   });
-  const passes = obj(store.get('penaltyPasses')), left = {}; S.users.forEach(u => { const n = Number(passes[u.id]) || 0; if (n > 0) left[u.id] = n; });
+  const passes = obj(G('penaltyPasses')), left = {}; S.users.forEach(u => { const n = Number(passes[u.id]) || 0; if (n > 0) left[u.id] = n; });
   Object.entries(branches).forEach(([bid, b]) => {
     const holders = S.users.filter(u => u.branchId === bid && left[u.id] > 0 && (u.role === 'staff' || u.role === 'team_manager'));
     const lateIds = new Set(b.missing.map(x => x.id));
@@ -84,7 +87,7 @@ function penaltyCompute(S, day) {
 function penaltyEnsure(S, apply) {
   if (S.penaltyToday) return null; const y = dayShift(S.today, -1), {branches, passUsed} = penaltyCompute(S, y);
   const v = {for: y, at: Date.now(), by: '🤖 Máy chủ', branches, passUsed: passUsed.length ? passUsed : null};
-  if (apply) { const up = {['dataPenalty/' + S.today]: v}; passUsed.forEach(x => { up['penaltyPasses/' + x.id] = Math.max(0, (Number(store.get('penaltyPasses/' + x.id)) || 0) - 1); }); store.update('/', up, 'automgr'); S.penaltyToday = v; }
+  if (apply) { const up = {['dataPenalty/' + S.today]: v}; passUsed.forEach(x => { up['penaltyPasses/' + x.id] = Math.max(0, (Number(G('penaltyPasses/' + x.id)) || 0) - 1); }); store.update('/', up, 'automgr'); S.penaltyToday = v; }
   return {for: y, teams: Object.fromEntries(Object.entries(branches).map(([b, x]) => [b, x.missing.map(m => m.name)])), passUsed: passUsed.length};
 }
 const penaltyMembers = (S, bid) => S.users.filter(u => u.branchId === bid && isLeadEligibleRole(u) && !userInactive(u));
@@ -178,13 +181,14 @@ function distribute(S, apply) {
 let lastLogKey = '';
 function tick() {
   try {
-    const cfg = obj(store.get('autoMgr')), mode = cfg.mode === 'on' || cfg.mode === 'shadow' ? cfg.mode : 'off'; st.mode = mode; if (mode === 'off') return;
+    const cfg = obj(G('autoMgr')), mode = cfg.mode === 'on' || cfg.mode === 'shadow' ? cfg.mode : 'off'; st.mode = mode; if (mode === 'off') return;
     const {d: today, m} = vnNow(), apply = mode === 'on', S = snap(today), log = {};
     const pe = penaltyEnsure(S, apply); if (pe) log.penalty = pe;
     const pd = penaltyApplyDebt(S, apply); if (pd) log.debt = pd;
     const ro = rotationEnsure(S, m, apply); if (ro) log.rotation = ro;
-    if (m >= DIST_START_MIN) {
-      const lock = Number(store.get('system/distributionLock')) || 0;
+    // chạy thử: tính trước lúc 7:59 (app chia ngay 8:00:0x nên nếu đợi 8:00 máy không còn data chờ để so)
+    if (m >= DIST_START_MIN - (apply ? 0 : 1)) {
+      const lock = Number(G('system/distributionLock')) || 0;
       if (Math.abs(Date.now() - lock) >= 8000) {
         const unassigned = S.leads.some(l => !l.assignedTo);
         if (unassigned) { if (apply) store.set('system/distributionLock', Date.now(), 'automgr');
