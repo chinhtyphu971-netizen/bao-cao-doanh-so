@@ -224,12 +224,16 @@ async function selfEarned(D, uid) {
   return Object.entries(perDay).reduce((a, [d, n]) => a + Math.min(SELF_MAX_DAY, Math.floor(n / selfPerOf(d))), 0);
 }
 async function attSpin(D, uid, u, pool, res) {
+  let passRef = null; const passBack = async () => { if (passRef) { try { await passRef.transaction(v => (Number(v) || 0) + 1); } catch (e) {} passRef = null; } };
   if (!u || u.active === false || u.loginBlocked || !['staff', 'team_manager', 'mkt', 'mkt_manager', 'general_manager'].includes(u.role)) return res.status(403).json({error: 'Vòng quay chuyên cần chỉ dành cho Sale và MKT.'});
   const cfg = (await D.ref('luckyCfgAtt').once('value')).val() || {};
   // Chưa bật chấm công: Sale vẫn quay được lượt chuyên cần có từ Data tự tìm (từ 28/11) + lượt "+1" trúng thưởng
   if (!cfg.enabled && !(pool === 'att' && SELF_ROLES.includes(u.role))) return res.status(403).json({error: 'Vòng quay chuyên cần chưa áp dụng.'});
   { const cg = await crmCheck(D, uid, u.role, vnDay(Date.now())); // 📱 7/12: dùng CRM ngày hôm trước dưới ngưỡng → khoá quay (lượt vẫn giữ)
-    if (cg && cg.block) return res.status(403).json({error: `Hôm qua bạn dùng CRM ${cg.pct}% (cần ≥ ${cg.min}%) — hôm nay chưa quay được. Lượt vẫn giữ nguyên; hôm nay nhắn khách bằng CRM ≥ ${cg.min}% để mai quay bù.`}); }
+    if (cg && cg.block) { // 🔓 8/12: Quản lý mở tạm N lượt hôm nay → trừ 1 lượt mở tạm (hoàn lại nếu quay không thành)
+      const pr = D.ref(`crmCfg/gate/pass/${vnDay(Date.now())}/${uid}`), pt = await pr.transaction(v => Number(v) > 0 ? Number(v) - 1 : undefined);
+      if (!pt.committed) return res.status(403).json({error: `Hôm qua bạn dùng CRM ${cg.pct}% (cần ≥ ${cg.min}%) — hôm nay chưa quay được. Lượt vẫn giữ nguyên; hôm nay nhắn khách bằng CRM ≥ ${cg.min}% để mai quay bù.`});
+      passRef = pr; } }
   const cv = pool === 'attvip' ? ((await D.ref('luckyCfgAttVip').once('value')).val() || {}) : cfg;
   let prizes = (Array.isArray(cv.prizes) && cv.prizes.length ? cv.prizes : (pool === 'attvip' ? DEF_ATTVIP : DEF_ATT)).filter(p => p && p.key && Number(p.w) > 0);
   prizes = pool === 'attvip' ? prizes.map(x => isGrand(x) ? Object.assign({}, x, {w: Math.min(Number(x.w), GRAND_W)}) : x) : prizes.filter(x => !isGrand(x)); // iPhone chỉ ở vòng VIP
@@ -243,7 +247,7 @@ async function attSpin(D, uid, u, pool, res) {
     held = await bRef.transaction(cur => { cur = cur || {}; const sp = Number(cur.selfSpun) || 0, neg = Math.min(0, Number(cur.left) || 0); return earned - sp + neg > 0 ? Object.assign({}, cur, {selfSpun: sp + 1}) : undefined; });
     viaSelf = held.committed;
   }
-  if (!held.committed) return res.status(400).json({error: pool === 'attvip' ? 'Bạn chưa có lượt VIP — đúng giờ 6 buổi liên tiếp để có.' : 'Bạn chưa có lượt quay chuyên cần — vào làm đúng giờ' + (SELF_ROLES.includes(u.role) ? ' hoặc có đủ ' + selfPerOf(vnDay(Date.now())) + ' SĐT / link FB mới đã liên hệ / nhắn tin trong Data tự tìm hôm nay' : '') + ' để có.'});
+  if (!held.committed) { await passBack(); } if (!held.committed) return res.status(400).json({error: pool === 'attvip' ? 'Bạn chưa có lượt VIP — đúng giờ 6 buổi liên tiếp để có.' : 'Bạn chưa có lượt quay chuyên cần — vào làm đúng giờ' + (SELF_ROLES.includes(u.role) ? ' hoặc có đủ ' + selfPerOf(vnDay(Date.now())) + ' SĐT / link FB mới đã liên hệ / nhắn tin trong Data tự tìm hôm nay' : '') + ' để có.'});
   const pick = list => { const tot = list.reduce((a, x) => a + Number(x.w), 0); let r = Math.random() * tot, k = 0;
     for (; k < list.length; k++) { r -= Number(list[k].w); if (r < 0) break; } return list[Math.min(k, list.length - 1)]; };
   let p = pick(prizes);
@@ -252,7 +256,7 @@ async function attSpin(D, uid, u, pool, res) {
   p = grandName(p); const prize = {key: p.key, name: p.name || p.short || p.key, short: p.short || p.name || p.key, kind: p.kind || 'manual', n: Number(p.n) || null, icon: p.icon || null};
   const ref = D.ref('luckySpin/' + day).push(), key = ref.key;
   try { await ref.set({uid, k: key, name: u.name || '', branchId: u.branchId || u.mktBranchId || null, pool, revenue: null, prize, at: now}); }
-  catch (e) { try { if (viaSelf) await bRef.child('selfSpun').transaction(v => Math.max(0, (Number(v) || 0) - 1)); else await bRef.child(f).transaction(v => (Number(v) || 0) + 1); } catch (e2) {} throw e; }
+  catch (e) { try { if (viaSelf) await bRef.child('selfSpun').transaction(v => Math.max(0, (Number(v) || 0) - 1)); else await bRef.child(f).transaction(v => (Number(v) || 0) + 1); } catch (e2) {} await passBack(); throw e; }
   const inc = admin.database.ServerValue.increment, up = {};
   up[`luckyMine/${uid}/${day}/${key}`] = true;
   if (prize.kind === 'attspin') up[`attBal/${uid}/left`] = inc(Number(prize.n) || 1);
