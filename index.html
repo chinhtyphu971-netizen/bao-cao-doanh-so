@@ -15074,7 +15074,7 @@ function renderPrHistory(){
       <td><button class="btn-ghost btn-small" onclick="document.getElementById('pr_date').value='${r.date}'; prLoadForDate(); window.scrollTo({top:0, behavior:'smooth'});">Sửa</button></td></tr>`).join('') + '</tbody>';
 }
 // ---- Quản lý chung: đã in vs cần in ----
-let poFrom = null, poTo = null, poCode = '__print__', poOnlyGap = false, poViewTab = 'need', poSortCol = 'remain', poSortDir = 'desc', poOpenRep = null;
+let poFrom = null, poTo = null, poCode = '__print__', poOnlyGap = false, poViewTab = 'need', poSortCol = 'remain', poSortDir = 'desc', poOpenRep = null, poRepGroup = 'day'; // poRepGroup: gộp tổng báo cáo in theo day | week | month
 function poSet(field, v){
   if(field==='preset'){ const [f,t] = (v==='thismonth'||v==='lastmonth') ? calendarMonthRangeFor(v) : dateRangeFor(v); poFrom = f||todayStr(); poTo = t||todayStr(); }
   if(field==='from') poFrom = v || poFrom; if(field==='to') poTo = v || poTo;
@@ -15082,6 +15082,7 @@ function poSet(field, v){
   if(field==='tab') poViewTab = v;
   if(field==='sort'){ if(poSortCol===v) poSortDir = poSortDir==='asc'?'desc':'asc'; else { poSortCol = v; poSortDir = v==='design' ? 'asc' : 'desc'; } }
   if(field==='openrep') poOpenRep = poOpenRep===v ? null : v;
+  if(field==='repgroup') poRepGroup = v;
   renderPrintOverview();
 }
 // Số liệu "cần in / đã in / còn thiếu" theo hình — dùng BẢN RÚT GỌN hoá đơn (không có thông tin khách)
@@ -15138,8 +15139,8 @@ function renderPrintOverview(){
     : sd*((a[poSortCol]||0)-(b[poSortCol]||0)) || a.design.localeCompare(b.design,'vi',{numeric:true}));
   poLastRows = list;
   const T = list.reduce((t,r)=>({need:t.need+r.need, printed:t.printed+r.printed, remain:t.remain+r.remain}), {need:0, printed:0, remain:0});
-  const presets = [['today','Hôm nay'],['yesterday','Hôm qua'],['week','7 ngày'],['thismonth','Tháng này']];
-  const sel = k => { const [f,t] = k==='thismonth' ? calendarMonthRangeFor(k) : dateRangeFor(k); return f===poFrom && t===poTo; };
+  const presets = [['today','Hôm nay'],['yesterday','Hôm qua'],['week','7 ngày'],['thismonth','Tháng này'],['lastmonth','Tháng trước']];
+  const sel = k => { const [f,t] = (k==='thismonth'||k==='lastmonth') ? calendarMonthRangeFor(k) : dateRangeFor(k); return f===poFrom && t===poTo; };
   const arrow = c => poSortCol===c ? (poSortDir==='asc'?' ▲':' ▼') : ' <span style="opacity:0.35;">⇅</span>';
   const th = (label,c,num) => `<th class="sortable${num?' num':''}" style="cursor:pointer; user-select:none;" onclick="poSet('sort','${c}')">${label}${arrow(c)}</th>`;
   const reps = (state.printReports||[]).filter(r=>inRange(r.date));
@@ -15237,7 +15238,25 @@ function renderPrintOverview(){
     const printerUsers = state.users.filter(u=>u.role==='printer');
     const days = []; { const d = new Date(poFrom+'T00:00:00'); const e = new Date(poTo+'T00:00:00'); let g=0; while(d<=e && g++<60){ days.push(toLocalDateStr(d)); d.setDate(d.getDate()+1); } }
     const missing = []; days.forEach(dd=>printerUsers.forEach(u=>{ if(dd<=todayStr() && !reps.some(r=>r.userId===u.id && r.date===dd)) missing.push(`${u.name} (${fmtDate(dd).slice(0,5)})`); }));
-    content = (missing.length ? `<div style="font-size:13px; color:#F0A63A; margin:4px 0 10px;">⚠️ Chưa có báo cáo in: ${missing.slice(0,12).map(escHtml).join(', ')}${missing.length>12?'…':''}</div>` : '') +
+    // 📊 8/12: TỔNG khoảng đang chọn + gộp theo Ngày / Tuần / Tháng (cột theo từng thợ in)
+    const grpKey = d=>{ if(poRepGroup==='month') return d.slice(0,7); if(poRepGroup==='week'){ const x = new Date(d+'T00:00:00'); x.setDate(x.getDate() - ((x.getDay()+6)%7)); return toLocalDateStr(x); } return d; };
+    const grpLabel = k=>{ if(poRepGroup==='month') return 'Tháng ' + k.slice(5,7) + '/' + k.slice(0,4); if(poRepGroup==='week'){ const b = new Date(k+'T00:00:00'); b.setDate(b.getDate()+6); const lo = k < poFrom ? poFrom : k, hi = toLocalDateStr(b) > poTo ? poTo : toLocalDateStr(b); return 'Tuần ' + fmtDate(lo).slice(0,5) + ' – ' + fmtDate(hi).slice(0,5); } return fmtDate(k); };
+    const pNames = Array.from(new Set(reps.map(r=>r.userName||r.userId||'?'))).sort((a,b)=>a.localeCompare(b,'vi'));
+    const G = {}, GT = {total:0, meters:0, n:0, by:{}};
+    reps.forEach(r=>{ if(!r.date) return; const k = grpKey(r.date), g = G[k] || (G[k] = {total:0, meters:0, n:0, by:{}}), who = r.userName||r.userId||'?', t = Number(r.total)||0, m = Number(r.meters)||0;
+      [g, GT].forEach(o=>{ o.total += t; o.meters += m; o.n++; const b = o.by[who] || (o.by[who] = {total:0, meters:0}); b.total += t; b.meters += m; }); });
+    const cell = (o, who)=>{ const b = who ? o.by[who] : o; if(!b || (!b.total && !b.meters)) return '<td class="num"><span style="color:var(--ink-soft);">—</span></td>'; return `<td class="num"><b>${b.total}</b>${b.meters ? `<div style="font-size:11.5px; color:var(--ink-soft);">${fmtMeters(b.meters)} m${b.total ? ` · <span style="color:#8DB4FF;">${fmtMeters(b.total/b.meters)} hình/m</span>` : ''}</div>` : ''}</td>`; };
+    const gBtn = (k,v)=>`<button class="${poRepGroup===k?'btn-primary':'btn-ghost'} btn-small" onclick="poSet('repgroup','${k}')">${v}</button>`;
+    const gKeys = Object.keys(G).sort().reverse(), multi = pNames.length > 1;
+    const summary = `<div style="margin:6px 0 14px;">
+      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px;"><b>📊 Tổng ${fmtDate(poFrom)}${poTo!==poFrom ? ' – ' + fmtDate(poTo) : ''}:</b>
+        <span><b style="color:var(--success);">${GT.total}</b> hình</span><span>· <b>${fmtMeters(GT.meters)}</b> m</span>${GT.meters && GT.total ? `<span style="color:var(--ink-soft);">· ${fmtMeters(GT.total/GT.meters)} hình/m</span>` : ''}<span style="color:var(--ink-soft);">· ${GT.n} báo cáo</span>
+        <span style="margin-left:auto; display:flex; gap:6px; align-items:center;"><span class="lk-sub">Gộp theo:</span>${gBtn('day','Ngày')}${gBtn('week','Tuần')}${gBtn('month','Tháng')}</span></div>
+      ${gKeys.length ? `<div class="table-wrap"><table class="rtable"><thead><tr><th>${poRepGroup==='month'?'Tháng':poRepGroup==='week'?'Tuần':'Ngày'}</th>${multi ? pNames.map(n=>`<th class="num">${escHtml(n)}</th>`).join('') : ''}<th class="num">Tổng hình · mét · hình/m</th></tr></thead><tbody>` +
+        gKeys.map(k=>`<tr><td>${grpLabel(k)}</td>${multi ? pNames.map(n=>cell(G[k], n)).join('') : ''}${cell(G[k])}</tr>`).join('') +
+        `<tr class="total-row"><td>TỔNG CỘNG</td>${multi ? pNames.map(n=>cell(GT, n)).join('') : ''}${cell(GT)}</tr></tbody></table></div>` : ''}
+    </div>`;
+    content = summary + (missing.length ? `<div style="font-size:13px; color:#F0A63A; margin:4px 0 10px;">⚠️ Chưa có báo cáo in: ${missing.slice(0,12).map(escHtml).join(', ')}${missing.length>12?'…':''}</div>` : '') +
       `<div class="table-wrap"><table class="rtable po-rep-table"><thead><tr><th>Ngày</th><th>Thợ in</th><th>Trạng thái</th><th class="num">Tổng hình</th><th class="num">Số mét</th><th class="num po-hide-sm">Số mẫu</th><th class="po-hide-sm">Ghi chú</th></tr></thead><tbody>` +
       (sorted.length ? sorted.map(r=>{ const open = poOpenRep===r.id;
         return `<tr style="cursor:pointer;" onclick="poSet('openrep','${r.id}')"><td>${open?'▾':'▸'} ${fmtDate(r.date)}</td><td><b>${escHtml(r.userName||'')}</b></td><td>${r.submitted?'<span style="color:var(--success);">✓ Đã chốt</span>':'<span style="color:#F0A63A;">Chưa chốt</span>'}</td><td class="num"><b>${r.total||0}</b></td><td class="num">${r.meters ? `<b>${fmtMeters(r.meters)}</b> m` : '<span style="color:var(--ink-soft);">—</span>'}</td><td class="num po-hide-sm">${(r.items||[]).length}</td><td class="po-hide-sm" style="font-size:12.5px; color:var(--ink-soft);">${escHtml(r.note||'')}</td></tr>` +
@@ -18639,7 +18658,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-08a';
+const APP_BUILD = '2026-12-08b';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
