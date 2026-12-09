@@ -12032,6 +12032,7 @@ const TONE_EVENTS = [
   {key:'packReply', label:'Sale trả lời đơn thiếu', who:'Kho', roles: KHO_ROLES},
   {key:'packChange', label:'Sale sửa đơn sau khi in', who:'Kho', roles: KHO_ROLES},
   {key:'printNew', label:'Có đơn in mới', who:'Thợ in', roles: ['printer']},
+  {key:'earlyUse', label:'🕐 Có người dùng phiếu về sớm', who:'Quản lý nhận báo (chị Thảo)', roles: ['general_manager']},
   {key:'breakStart', label:'☕ Bắt đầu giải lao', who:'Mọi người (chấm công)', roles: null},
   {key:'breakEnd', label:'⏰ Hết giờ giải lao — vào làm', who:'Mọi người (chấm công)', roles: null},
 ];
@@ -12828,11 +12829,22 @@ function earlyAskSes(min, cb){ const c = luckyConf('att'), f = t=>String(Math.fl
   m.innerHTML = `<div class="modal"><h2>Dùng phiếu về sớm ${fm(min)} cho buổi nào?</h2><p>Phiếu chỉ áp cho buổi bạn chọn. Mỗi ngày 1 phiếu, không cộng dồn — bấm rồi không đổi được. Mỗi team 1 ngày: tối đa ${EARLY_TEAM_SES} người mỗi buổi, ${EARLY_TEAM_DAY} người cả ngày.</p><div class="actions" style="flex-wrap:wrap;"><button class="btn-ghost" data-s="">Huỷ</button><button class="btn-primary" data-s="ao">Ra trưa (từ ${a})</button><button class="btn-primary" data-s="po">Ra chiều (từ ${b})</button></div></div>`;
   m.querySelectorAll('button').forEach(bt=>{ bt.onclick = ()=>{ m.classList.remove('show'); if(bt.dataset.s) cb(bt.dataset.s); }; });
   m.classList.add('show'); }
+// 🔔 9/12: ai bấm DÙNG phiếu về sớm → máy quản lý (chị Thảo lớn) hiện hộp báo + kêu chuông (cả khi mở app muộn hơn: báo những lượt chưa xem trong ngày)
+const EARLY_NOTIFY_IDS = ['mtuxrbv9c99zo']; // thảo lớn
+let earlyNotifyRef = null, earlyNotifyDay = '';
+function earlyNotifyListen(){ try{ if(earlyNotifyRef){ earlyNotifyRef.off(); earlyNotifyRef = null; } const me = currentUser(); if(!me || !EARLY_NOTIFY_IDS.includes(me.id)) return;
+  const d = todayStr(), seenKey = 'earlySeen_' + d; earlyNotifyDay = d; let seen = 0; try{ seen = Number(localStorage.getItem(seenKey)) || 0; }catch(e){}
+  const pend = []; let tmr = null;
+  const flush = ()=>{ tmr = null; if(!pend.length) return; const L = pend.splice(0); const fm = m=>Number(m) >= 60 && Number(m) % 60===0 ? (m/60) + ' tiếng' : (m||30) + ' phút';
+    breakBellShow('🕐', L.length > 1 ? `${L.length} bạn dùng phiếu về sớm` : 'Có bạn dùng phiếu về sớm', L.map(v=>`${v.n || '?'} — về sớm ${fm(v.min)} buổi ${v.ses==='ao' ? 'trưa' : 'chiều'} (bấm lúc ${new Date(Number(v.at)||0).toTimeString().slice(0,5)})`).join(' · '));
+    try{ playEventTone('earlyUse'); }catch(e){} };
+  earlyNotifyRef = fbRoot.child('earlyLog/' + d); earlyNotifyRef.on('child_added', sn=>{ const v = sn.val(); if(!v || Number(v.at) <= seen) return; seen = Math.max(seen, Number(v.at)); try{ localStorage.setItem(seenKey, String(seen)); }catch(e){} pend.push(v); if(!tmr) tmr = setTimeout(flush, 1500); }); }catch(e){} }
+setInterval(()=>{ try{ if(earlyNotifyRef && earlyNotifyDay !== todayStr()) earlyNotifyListen(); }catch(e){} }, 600000); // qua ngày → nghe nhánh ngày mới
 function luckyPassUse(t, id){ const me = currentUser(); if(!me) return; const today = todayStr();
   fbRoot.child('earlyPasses/' + me.id).once('value').then(sn=>{ const P = sn.val() || {};
     if(Object.values(P).some(p=>p && p.use===today)){ showToast('Hôm nay bạn đã dùng 1 phiếu rồi — mỗi ngày 1 phiếu, không cộng dồn'); return; }
     const go = (min, up, setSes)=>earlyAskSes(min, ses=>{ const team = attTeamKey(me), nm = ses==='ao' ? 'trưa' : 'chiều'; // 👥 mỗi team 1 ngày: tối đa 2 người / buổi, 3 người cả ngày
-      const fin = ()=>{ setSes(up, ses); fbRoot.update(up).then(()=>{ showToast(`✅ Đã dùng phiếu về sớm buổi ${nm} hôm nay`); luckyMineOpen(); }).catch(()=>{ if(team) fbRoot.child(`earlyTeam/${today}/${team}/${ses}/${me.id}`).remove().catch(()=>{}); showToast('Chưa lưu được — kiểm tra mạng'); }); };
+      const fin = ()=>{ setSes(up, ses); up[`earlyLog/${today}/${me.id}`] = {n: me.name || '', ses, min, at: nowMs()}; /* 🔔 9/12: báo cho quản lý (EARLY_NOTIFY_IDS) */ fbRoot.update(up).then(()=>{ showToast(`✅ Đã dùng phiếu về sớm buổi ${nm} hôm nay`); luckyMineOpen(); }).catch(()=>{ if(team) fbRoot.child(`earlyTeam/${today}/${team}/${ses}/${me.id}`).remove().catch(()=>{}); showToast('Chưa lưu được — kiểm tra mạng'); }); };
       if(!team) return fin();
       let why = '';
       fbRoot.child(`earlyTeam/${today}/${team}`).transaction(cur=>{ cur = cur || {}; const a = Object.assign({}, cur.ao || {}), p = Object.assign({}, cur.po || {}); why = '';
@@ -18404,7 +18416,7 @@ function logout(){
   try{ firebase.auth().signOut().finally(()=>location.reload()); }catch(e){ location.reload(); }
   setupRoleScopedListeners(null); // ngừng tải dữ liệu riêng theo vai trò khi đăng xuất
   try{ goalResetListeners(); goalDailyResetListeners(); }catch(e){}
-  try{ inboxListen(null); soundStartWatch(null); packOosListen(null); }catch(e){}
+  try{ inboxListen(null); soundStartWatch(null); packOosListen(null); earlyNotifyListen(); }catch(e){}
   try{ loyalListen(null); loyalTplListen(null); msgTplListen(null); mgrLoyalSubs.forEach(r=>{ try{ r.off(); }catch(e){} }); mgrLoyalSubs = []; mgrLoyalKey = null; }catch(e){}
   resetChatDotCache();
   resetLeadNotifyState();
@@ -18699,7 +18711,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-09l';
+const APP_BUILD = '2026-12-09m';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19095,7 +19107,7 @@ function enterApp(){
   try{ shipLockMinListen(); }catch(e){ console.error(e); }
   try{ inboxListen(user); }catch(e){ console.error(e); } // 💬 hộp thư riêng
   setTimeout(()=>{ try{ datinaoTryOpen(); }catch(e){ console.error(e); } }, 1500); // 🧾 đơn chuyển từ app đặt in
-  try{ soundStartWatch(user); }catch(e){ console.error(e); } // 🔇 theo dõi máy tắt chuông
+  try{ soundStartWatch(user); }catch(e){ console.error(e); } // 🔇 theo dõi máy tắt chuông try{ earlyNotifyListen(); }catch(e){} // 🔔 báo quản lý khi có người dùng phiếu về sớm
   try{ packOosListen(user); }catch(e){ console.error(e); } // ⛔ hàng tạm hết // ⏱️ thời gian khoá chưa gửi vận đơn (30/60 phút) // ⭐ khách thân thiết + mẫu tin nhắn (công ty + của tôi)
   if(!RINGTONE_SKIP_ROLES.includes(user.role)){ try{ ringtoneListen(); }catch(e){ console.error(e); } } // 🔔 nhạc chuông data mới (dùng chung) — bộ phận kho/in không cần
   checkNewLeadNotifications();
