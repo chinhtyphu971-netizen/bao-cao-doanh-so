@@ -12032,6 +12032,7 @@ const TONE_EVENTS = [
   {key:'packReply', label:'Sale trả lời đơn thiếu', who:'Kho', roles: KHO_ROLES},
   {key:'packChange', label:'Sale sửa đơn sau khi in', who:'Kho', roles: KHO_ROLES},
   {key:'printNew', label:'Có đơn in mới', who:'Thợ in', roles: ['printer']},
+  {key:'attAlert', label:'⏰ Có người vào muộn / về sớm trên 30 phút', who:'Quản lý chung (tất cả) · quản lý team (người trong team)', roles: ['general_manager','team_manager','mkt_manager']},
   {key:'earlyUse', label:'🕐 Có người dùng phiếu về sớm', who:'Quản lý chung (tất cả) · quản lý team (người trong team)', roles: ['general_manager','team_manager','mkt_manager']},
   {key:'breakStart', label:'☕ Bắt đầu giải lao', who:'Mọi người (chấm công)', roles: null},
   {key:'breakEnd', label:'⏰ Hết giờ giải lao — vào làm', who:'Mọi người (chấm công)', roles: null},
@@ -12842,6 +12843,25 @@ function earlyNotifyListen(){ try{ if(earlyNotifyRef){ earlyNotifyRef.off(); ear
   earlyNotifyRef = fbRoot.child('earlyLog/' + d); const allTeams = me.role==='general_manager' || EARLY_NOTIFY_IDS.includes(me.id), myTeam = allTeams ? '' : attTeamKey(me);
   earlyNotifyRef.on('child_added', sn=>{ const v = sn.val(); if(!v || Number(v.at) <= seen) return; if(!allTeams){ const u = (state.users||[]).find(x=>x.id===sn.key); if(!u || !myTeam || attTeamKey(u) !== myTeam || u.id===me.id) return; } seen = Math.max(seen, Number(v.at)); try{ localStorage.setItem(seenKey, String(seen)); }catch(e){} pend.push(v); if(!tmr) tmr = setTimeout(flush, 1500); }); }catch(e){} }
 setInterval(()=>{ try{ if(earlyNotifyRef && earlyNotifyDay !== todayStr()) earlyNotifyListen(); }catch(e){} }, 600000); // qua ngày → nghe nhánh ngày mới
+// ⏰ 9/12: ai VÀO MUỘN hoặc VỀ SỚM quá 30 phút (theo máy chấm công) → báo quản lý (quản lý chung: tất cả · quản lý team: người trong team mình)
+const ATT_ALERT_MIN = 30;
+let attAlertRef = null, attAlertDay = '', attAlertMap = null, attAlertPass = null;
+function attAlertListen(){ try{ if(attAlertRef){ attAlertRef.off(); attAlertRef = null; } const me = currentUser(); if(!me || !EARLY_NOTIFY_ROLES.includes(me.role)) return;
+  const d = todayStr(), seenKey = 'attAlertSeen_' + d; attAlertDay = d; let seen = {}; try{ seen = JSON.parse(localStorage.getItem(seenKey) || '{}') || {}; }catch(e){}
+  const allTeams = me.role==='general_manager', myTeam = allTeams ? '' : attTeamKey(me); let tmr = null, last = null;
+  const run = ()=>{ tmr = null; const day = last || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {am: attMin(c.inTime || '07:30') + g, pm: attMin(c.inNoon || '13:00') + g}, ol = attOutLim(c), co = attCoOffMap[d] || {}, hhmm = attMin(new Date(nowMs() + 7*3600000).toISOString().slice(11,16)), L = [];
+    Object.entries(day).forEach(([pk, v])=>{ const uid = (attAlertMap || {})[String(pk).replace(/^p/, '')], u = uid && uid!=='-' && (state.users||[]).find(x=>x.id===uid); if(!u || !ATT_ROLES.includes(u.role) || u.id===me.id) return;
+      if(!allTeams && (!myTeam || attTeamKey(u) !== myTeam)) return;
+      const x = attSplit(Object.keys(v || {}).map(t=>t.slice(1,3) + ':' + t.slice(3,5))), pass = (()=>{ const P = ((attAlertPass || attPasses || {})[u.id]) || {}; const k = Object.keys(P).find(k=>P[k] && P[k].use===d); return k ? Number(P[k].min)||0 : 0; })();
+      const chk = (k, txt, mins, off)=>{ if(off || mins <= ATT_ALERT_MIN) return; const key = u.id + '_' + k; if(seen[key]) return; seen[key] = 1; L.push(`${u.name} — ${txt} ${mins} phút`); };
+      if(x.am) chk('am', `vào sáng ${x.am}, muộn`, attMin(x.am) - lim.am, co.am);
+      if(x.pm) chk('pm', `vào chiều ${x.pm}, muộn`, attMin(x.pm) - lim.pm, co.pm);
+      if(x.amOut && x.am) chk('ao', `ra trưa ${x.amOut}, sớm`, ol.ao - attMin(x.amOut), co.am);
+      if(x.pmOut && x.pm) chk('po', `ra về ${x.pmOut}, sớm`, ol.po - attMin(x.pmOut) - pass, co.pm); });
+    if(!L.length) return; try{ localStorage.setItem(seenKey, JSON.stringify(seen)); }catch(e){}
+    breakBellShow('⏰', L.length > 1 ? `${L.length} lượt vào muộn / về sớm quá ${ATT_ALERT_MIN} phút` : `Vào muộn / về sớm quá ${ATT_ALERT_MIN} phút`, L.join(' · ')); try{ playEventTone('attAlert'); }catch(e){} };
+  Promise.all([fbRoot.child('attMap').once('value'), fbRoot.child('earlyPasses').once('value')]).then(([sn, ps])=>{ attAlertMap = sn.val() || {}; attAlertPass = ps.val() || {}; if(!attAlertListen.p){ attAlertListen.p = 1; fbRoot.child('earlyPasses').on('value', s3=>{ attAlertPass = s3.val() || {}; }); } attAlertRef = fbRoot.child('attPunch/' + d); attAlertRef.on('value', sn2=>{ last = sn2.val() || {}; if(!tmr) tmr = setTimeout(run, 3000); }); }); }catch(e){} }
+setInterval(()=>{ try{ if(attAlertRef && attAlertDay !== todayStr()) attAlertListen(); }catch(e){} }, 600000);
 function luckyPassUse(t, id){ const me = currentUser(); if(!me) return; const today = todayStr();
   fbRoot.child('earlyPasses/' + me.id).once('value').then(sn=>{ const P = sn.val() || {};
     if(Object.values(P).some(p=>p && p.use===today)){ showToast('Hôm nay bạn đã dùng 1 phiếu rồi — mỗi ngày 1 phiếu, không cộng dồn'); return; }
@@ -18713,7 +18733,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-09o';
+const APP_BUILD = '2026-12-09p';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19110,7 +19130,7 @@ function enterApp(){
   try{ inboxListen(user); }catch(e){ console.error(e); } // 💬 hộp thư riêng
   setTimeout(()=>{ try{ datinaoTryOpen(); }catch(e){ console.error(e); } }, 1500); // 🧾 đơn chuyển từ app đặt in
   try{ soundStartWatch(user); }catch(e){ console.error(e); } // 🔇 theo dõi máy tắt chuông
-  try{ earlyNotifyListen(); }catch(e){ console.error(e); } /* 🔔 báo quản lý khi có người dùng phiếu về sớm */
+  try{ earlyNotifyListen(); attAlertListen(); }catch(e){ console.error(e); } /* 🔔 báo quản lý khi có người dùng phiếu về sớm */
   try{ packOosListen(user); }catch(e){ console.error(e); } // ⛔ hàng tạm hết // ⏱️ thời gian khoá chưa gửi vận đơn (30/60 phút) // ⭐ khách thân thiết + mẫu tin nhắn (công ty + của tôi)
   if(!RINGTONE_SKIP_ROLES.includes(user.role)){ try{ ringtoneListen(); }catch(e){ console.error(e); } } // 🔔 nhạc chuông data mới (dùng chung) — bộ phận kho/in không cần
   checkNewLeadNotifications();
