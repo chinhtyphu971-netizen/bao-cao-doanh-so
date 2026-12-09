@@ -18670,7 +18670,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-09f';
+const APP_BUILD = '2026-12-09g';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -20662,7 +20662,7 @@ function breakBellSave(){ const me = currentUser(); if(!me || me.role!=='general
   const list = breakBellDraft.map(x=>[x[0], x[1] || '🔔', String(x[2] || '').trim() || 'Thông báo', String(x[3] || '').trim(), breakBellType(x)]).sort((a, b)=>a[0].localeCompare(b[0]));
   fbRoot.child('breakBells').set({on: breakBellDraftOn, list, maxSec: breakBellMaxSec(), at: nowMs(), by: me.name || ''}).then(()=>{ breakBellDraft = null; showToast('✅ Đã lưu chuông giờ giải lao — mọi máy tự cập nhật'); renderShipLockCard(); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng')); }
 function breakBellCardHtml(){ const list = breakBellList(), on = breakBellOn(), ed = breakBellDraft;
-  const head = `<h2 style="margin-top:16px;">☕ Chuông giờ giải lao</h2><p class="goal-hint">Đến giờ, app trên máy mọi người (Sale, MKT, quản lý) đang mở sẽ kêu chuông + hiện hộp thông báo. Mỗi mốc kêu 1 lần; mở app trễ quá 2 phút thì thôi. Máy phải bật chuông trên app mới nghe tiếng.</p>
+  const head = `<h2 style="margin-top:16px;">☕ Chuông giờ giải lao</h2><p class="goal-hint">Đến giờ, app trên máy Sale và MKT văn phòng đang mở sẽ kêu (không kêu ở Kho, đóng gói, in hình, quản lý) chuông + hiện hộp thông báo. Mỗi mốc kêu 1 lần; mở app trễ quá 2 phút thì thôi. Máy phải bật chuông trên app mới nghe tiếng.</p>
     <div style="display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; margin:6px 0;"><span>☕ Nhạc lúc <b>giải lao</b>: ${breakBellToneSel('breakStart')}</span><span>⏰ Nhạc lúc <b>vào làm</b>: ${breakBellToneSel('breakEnd')}</span><span>⏱️ Phát: <select onchange="breakBellSecSet(this.value)" style="width:auto;">${[[0, 'Hết bài'], [10, '10 giây'], [20, '20 giây'], [30, '30 giây'], [60, '1 phút']].map(([v, l])=>`<option value="${v}" ${breakBellMaxSec()===v ? 'selected' : ''}>${l}</option>`).join('')}</select> <button class="btn-ghost btn-small" onclick="breakBellStop()" title="Dừng nhạc đang phát">⏹</button></span></div>
     <div class="goal-hint">Muốn thêm bài mới: mở mục <b>🔔 Nhạc chuông</b> bên dưới → ⬆ Tải lên / 🎙️ Ghi âm ở dòng "☕ Bắt đầu giải lao" hoặc "⏰ Hết giờ giải lao".</div>`;
   if(!ed) return head + `<div style="margin:6px 0;">${on ? '<b style="color:#4BE08A;">🔔 Đang bật</b>' : '<b style="color:#F87171;">🔕 Đang tắt</b>'} · ${list.length ? list.map(x=>`${x[1]} <b>${escHtml(x[0])}</b> ${escHtml(x[2])}`).join(' · ') : 'chưa có mốc nào'}</div>
@@ -20697,8 +20697,9 @@ function breakBellFire(type, icon, title, msg){ const a = breakBellPre[type]; de
   if(a){ breakBellStop(); a.volume = 1; window.__breakAudio = a; try{ a.currentTime = 0; }catch(e){} const p = a.play(); if(p && p.catch) p.catch(()=>breakBellPlay(type)); const sec = breakBellMaxSec(); if(sec) setTimeout(()=>{ if(window.__breakAudio === a) breakBellStop(); }, sec * 1000); }
   else breakBellPlay(type);
   breakBellShow(icon, title, msg); try{ if(window.Notification && Notification.permission === 'granted' && document.hidden) new Notification(icon + ' ' + title, {body: msg}); }catch(e){} }
-function breakBellTick(){ try{ const me = currentUser(); if(!me || me.loginBlocked || !ATT_ROLES.includes(me.role) || !breakBellOn()) return;
-    const n = new Date(nowMs()), ms = ((n.getHours() * 60 + n.getMinutes()) * 60 + n.getSeconds()) * 1000 + n.getMilliseconds(), d = todayStr();
+const BREAK_BELL_ROLES = ['staff','team_manager','mkt','mkt_manager']; // 🔔 9/12: chuông giải lao CHỈ cho Sale + MKT văn phòng (không Kho / đóng gói / in / quản lý)
+function breakBellTick(){ try{ const me = currentUser(); if(!me || me.loginBlocked || !BREAK_BELL_ROLES.includes(me.role) || !breakBellOn()) return;
+    const ms = (nowMs() + 7*3600000) % 86400000, d = todayStr(); // giờ Việt Nam, không theo múi giờ của máy
     breakBellList().forEach(x=>{ const [t, icon, title, msg] = x, key = d + ' ' + t, dt = attMin(t) * 60000 - ms; if(breakBellDone[key] || dt > 70000 || dt < -120000) return; // mở app trễ quá 2 phút thì thôi không kêu
       breakBellDone[key] = 1; const type = breakBellType(x); breakBellPrep(type); setTimeout(()=>breakBellFire(type, icon, title, msg), Math.max(0, dt)); }); }catch(e){} }
 setInterval(breakBellTick, 10000);
