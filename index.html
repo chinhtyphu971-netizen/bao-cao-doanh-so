@@ -14787,16 +14787,18 @@ function prDesignCatalog(){
 const PRINT_CODE_SYMBOLS = ['⬤','▲','■','◆','★','✚']; // ⬤ (tròn lớn) và ▲ có cỡ gần bằng nhau — cân đối hơn ● nhỏ
 const PRINT_CODE_COLORS = ['#1c5fa8','#d35400','#2e7d32','#8e24aa','#c62828','#00838f'];
 // Mã kèm ký hiệu ngay cạnh: A55 → "A55 ●" (tròn phía sau), A57 → "▲ A57" (tam giác phía trước). Mã khác → giữ nguyên.
+const PRINT_MARK_AFTER = ['A55','A67']; // 9/12: ký hiệu đứng SAU mã (A55 ●, A67 ◆ = in mặt sau); mã khác ký hiệu đứng TRƯỚC (▲ A57, ■ A65 = in mặt trước)
+function printMarkAfter(c){ return PRINT_MARK_AFTER.includes(String(c||'').trim().toUpperCase()); }
 function printCodeIdx(code){ const c = String(code||'').trim().toUpperCase(); const list = printCodes().slice().sort((a,b)=>a.localeCompare(b,'vi',{numeric:true})); return list.indexOf(c); }
 function codeWithMark(code){
   const c = String(code||'').trim(); const i = printCodeIdx(c); if(i<0) return c;
   const sym = PRINT_CODE_SYMBOLS[i%PRINT_CODE_SYMBOLS.length];
-  return i===0 ? `${c} ${sym}` : `${sym} ${c}`;
+  return printMarkAfter(c) ? `${c} ${sym}` : `${sym} ${c}`;
 }
 function codeWithMarkHtml(code){
   const c = String(code||'').trim(); const i = printCodeIdx(c); if(i<0) return escHtml(c);
   const sym = `<span class="pcode-sym pcode-sym-${i}" style="color:${PRINT_CODE_COLORS[i%PRINT_CODE_COLORS.length]};">${PRINT_CODE_SYMBOLS[i%PRINT_CODE_SYMBOLS.length]}</span>`;
-  return i===0 ? `${escHtml(c)} ${sym}` : `${sym} ${escHtml(c)}`;
+  return printMarkAfter(c) ? `${escHtml(c)} ${sym}` : `${sym} ${escHtml(c)}`;
 }
 function printCodeBadge(code){
   const c = String(code||'').trim().toUpperCase();
@@ -14804,7 +14806,7 @@ function printCodeBadge(code){
   const i = list.indexOf(c); if(i<0) return '';
   const sym = PRINT_CODE_SYMBOLS[i%PRINT_CODE_SYMBOLS.length];
   // Vị trí ký hiệu khác nhau để nhìn liếc là phân biệt: A55 → "A55 ●" (tròn PHÍA SAU), A57 → "▲ A57" (tam giác PHÍA TRƯỚC)
-  const after = (i===0);
+  const after = printMarkAfter(c);
   return `<span class="pcode-badge" style="--pc:${PRINT_CODE_COLORS[i%PRINT_CODE_COLORS.length]};">${after ? escHtml(c)+' '+sym : sym+' '+escHtml(c)}</span>`;
 }
 // Các mã CÓ IN HÌNH = mã có danh sách "Mẫu in" trong Danh mục sản phẩm (hiện tại: A55)
@@ -18670,7 +18672,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-09g';
+const APP_BUILD = '2026-12-09h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
