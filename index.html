@@ -12032,7 +12032,7 @@ const TONE_EVENTS = [
   {key:'packReply', label:'Sale trả lời đơn thiếu', who:'Kho', roles: KHO_ROLES},
   {key:'packChange', label:'Sale sửa đơn sau khi in', who:'Kho', roles: KHO_ROLES},
   {key:'printNew', label:'Có đơn in mới', who:'Thợ in', roles: ['printer']},
-  {key:'attAlert', label:'⏰ Có người vào muộn / về sớm trên 30 phút', who:'Quản lý chung (tất cả) · quản lý team (người trong team)', roles: ['general_manager','team_manager','mkt_manager']},
+  {key:'attAlert', label:'⏰ Có người vào muộn / về sớm trên 30 phút', who:'Quản lý chung', roles: ['general_manager']},
   {key:'earlyUse', label:'🕐 Có người dùng phiếu về sớm', who:'Quản lý chung (tất cả) · quản lý team (người trong team)', roles: ['general_manager','team_manager','mkt_manager']},
   {key:'breakStart', label:'☕ Bắt đầu giải lao', who:'Mọi người (chấm công)', roles: null},
   {key:'breakEnd', label:'⏰ Hết giờ giải lao — vào làm', who:'Mọi người (chấm công)', roles: null},
@@ -12846,18 +12846,18 @@ setInterval(()=>{ try{ if(earlyNotifyRef && earlyNotifyDay !== todayStr()) early
 // ⏰ 9/12: ai VÀO MUỘN hoặc VỀ SỚM quá 30 phút (theo máy chấm công) → báo quản lý (quản lý chung: tất cả · quản lý team: người trong team mình)
 const ATT_ALERT_MIN = 30;
 let attAlertRef = null, attAlertDay = '', attAlertMap = null, attAlertPass = null;
-function attAlertListen(){ try{ if(attAlertRef){ attAlertRef.off(); attAlertRef = null; } const me = currentUser(); if(!me || !EARLY_NOTIFY_ROLES.includes(me.role)) return;
+function attAlertListen(){ try{ if(attAlertRef){ attAlertRef.off(); attAlertRef = null; } const me = currentUser(); if(!me || me.role!=='general_manager') return; // 9/12: CHỈ quản lý chung nhận báo vào muộn / về sớm
   const d = todayStr(), seenKey = 'attAlertSeen_' + d; attAlertDay = d; let seen = {}; try{ seen = JSON.parse(localStorage.getItem(seenKey) || '{}') || {}; }catch(e){}
   const allTeams = me.role==='general_manager', myTeam = allTeams ? '' : attTeamKey(me); let tmr = null, last = null;
   const run = ()=>{ tmr = null; const day = last || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {am: attMin(c.inTime || '07:30') + g, pm: attMin(c.inNoon || '13:00') + g}, ol = attOutLim(c), co = attCoOffMap[d] || {}, hhmm = attMin(new Date(nowMs() + 7*3600000).toISOString().slice(11,16)), L = [];
     Object.entries(day).forEach(([pk, v])=>{ const uid = (attAlertMap || {})[String(pk).replace(/^p/, '')], u = uid && uid!=='-' && (state.users||[]).find(x=>x.id===uid); if(!u || !ATT_ROLES.includes(u.role) || u.id===me.id) return;
       if(!allTeams && (!myTeam || attTeamKey(u) !== myTeam)) return;
       const x = attSplit(Object.keys(v || {}).map(t=>t.slice(1,3) + ':' + t.slice(3,5))), pass = (()=>{ const P = ((attAlertPass || attPasses || {})[u.id]) || {}; const k = Object.keys(P).find(k=>P[k] && P[k].use===d); return k ? Number(P[k].min)||0 : 0; })();
-      const chk = (k, txt, mins, off)=>{ if(off || mins <= ATT_ALERT_MIN) return; const key = u.id + '_' + k; if(seen[key]) return; seen[key] = 1; L.push(`${u.name} — ${txt} ${mins} phút`); };
+      const chk = (k, txt, mins, off, tail)=>{ if(off || mins <= ATT_ALERT_MIN) return; const key = u.id + '_' + k; if(seen[key]) return; seen[key] = 1; L.push(`${u.name} — ${txt} ${mins} phút${tail || ''}`); };
       if(x.am) chk('am', `vào sáng ${x.am}, muộn`, attMin(x.am) - lim.am, co.am);
       if(x.pm) chk('pm', `vào chiều ${x.pm}, muộn`, attMin(x.pm) - lim.pm, co.pm);
       if(x.amOut && x.am) chk('ao', `ra trưa ${x.amOut}, sớm`, ol.ao - attMin(x.amOut), co.am);
-      if(x.pmOut && x.pm) chk('po', `ra về ${x.pmOut}, sớm`, ol.po - attMin(x.pmOut) - pass, co.pm); });
+      if(x.pmOut && x.pm) chk('po', `ra về ${x.pmOut}, sớm` + '', ol.po - attMin(x.pmOut), co.pm, pass ? ` (có dùng phiếu về sớm ${pass >= 60 && pass % 60===0 ? pass/60 + ' tiếng' : pass + ' phút'})` : ''); }); // 9/12: dùng phiếu vẫn báo, ghi rõ phiếu
     if(!L.length) return; try{ localStorage.setItem(seenKey, JSON.stringify(seen)); }catch(e){}
     breakBellShow('⏰', L.length > 1 ? `${L.length} lượt vào muộn / về sớm quá ${ATT_ALERT_MIN} phút` : `Vào muộn / về sớm quá ${ATT_ALERT_MIN} phút`, L.join(' · ')); try{ playEventTone('attAlert'); }catch(e){} };
   Promise.all([fbRoot.child('attMap').once('value'), fbRoot.child('earlyPasses').once('value')]).then(([sn, ps])=>{ attAlertMap = sn.val() || {}; attAlertPass = ps.val() || {}; if(!attAlertListen.p){ attAlertListen.p = 1; fbRoot.child('earlyPasses').on('value', s3=>{ attAlertPass = s3.val() || {}; }); } attAlertRef = fbRoot.child('attPunch/' + d); attAlertRef.on('value', sn2=>{ last = sn2.val() || {}; if(!tmr) tmr = setTimeout(run, 3000); }); }); }catch(e){} }
