@@ -13709,7 +13709,8 @@ function penaltyMgrHtml(){ // Quản lý: team nào đang bị cắt
 }
 // ⏰ 4/12: 8:00 sáng mới bắt đầu chia data — các bạn đến đủ, chấm công (tự điểm danh) rồi mới chia đều, tránh người đến sớm được chia dồn
 const DIST_START_MIN = 8*60;
-function distBeforeStart(){ const d = new Date(nowMs()); return d.getHours()*60 + d.getMinutes() < DIST_START_MIN; }
+function vnMinNow(){ return Math.floor(((nowMs() + 7*3600000) % 86400000) / 60000); } // 🕖 9/12: phút trong ngày theo GIỜ VIỆT NAM — máy đặt múi giờ khác (vd +8) từng chia data từ 7:44
+function distBeforeStart(){ return vnMinNow() < DIST_START_MIN; }
 // 🔁 4/12: TỰ XOAY VÒNG team nhận data — mỗi ngày 2 team KHÔNG nhận (lần lượt theo thứ tự cố định), các team còn lại nhận
 // dataRotAuto = {order: [mã team…], next: vị trí 2 team nghỉ tiếp theo, lastDate: ngày đã xoay} · chỉ xoay 1 lần / ngày (transaction → 2 máy cùng mở không xoay 2 lần)
 // Quản lý vẫn tích lại tay được trong ngày (lưu đè) — lượt xoay không bị ảnh hưởng
@@ -13723,8 +13724,8 @@ function rotOffAt(o, next){ const n = o.length; if(n <= ROT_OFF_PER_DAY) return 
 //   (trước đây không ghi → hôm sau lặp lại đúng 2 team vừa nhận). next = ngay sau team nghỉ cuối cùng trong thứ tự (tính cả vòng quay lại đầu)
 // ⏰ 6/12: 7:35 app tự CHỌN team (các bạn kịp thấy team mình hôm nay nhận hay nghỉ) · 8:00 mới bắt đầu CHIA data (DIST_START_MIN)
 const ROT_PICK_MIN = 7*60 + 35;
-function rotBeforePick(){ const d = new Date(nowMs()); return d.getHours()*60 + d.getMinutes() < ROT_PICK_MIN; }
-setInterval(()=>{ const d = new Date(nowMs()), m = d.getHours()*60 + d.getMinutes(); if(m >= ROT_PICK_MIN && m < DIST_START_MIN + 60 && !state.dailyRotation) try{ autoRotationEnsure(); }catch(e){} }, 60000); // 7:35 → tự chọn team (chờ có người chấm công)
+function rotBeforePick(){ return vnMinNow() < ROT_PICK_MIN; }
+setInterval(()=>{ const m = vnMinNow(); if(m >= ROT_PICK_MIN && m < DIST_START_MIN + 60 && !state.dailyRotation) try{ autoRotationEnsure(); }catch(e){} }, 60000); // 7:35 → tự chọn team (chờ có người chấm công)
 function rotNextFromOff(o, off){ const n = o.length, idx = (off||[]).map(id=>o.indexOf(id)).filter(i=>i>=0); if(!n || !idx.length) return null; const tail = idx.find(i=>!idx.includes((i + 1) % n)); return ((tail===undefined ? Math.max(...idx) : tail) + 1) % n; }
 // 🩹 vòng xoay tự sửa: nếu ngày làm việc gần nhất (dailyRotation thật) mới hơn lần ghi lượt (dataRotAuto.lastDate) → lấy lượt theo các team thực tế nghỉ hôm đó
 function rotEffective(c){ c = c || {}; const o = rotOrder(c); if(rotPrevDay && rotPrevDay.d && rotPrevDay.d > (c.lastDate || '') && rotPrevDay.d < todayStr()){ const off = o.filter(id=>!(rotPrevDay.ids||[]).includes(id)), nx = rotNextFromOff(o, off); if(nx!==null) return Object.assign({}, c, {order: o, next: nx, lastDate: rotPrevDay.d, lastOff: off, healed: true}); } return c; }
@@ -13903,7 +13904,7 @@ function runDistributionManual(retried){
   });
 }
 let autoDistributeTimer = null;
-setInterval(()=>{ const d = new Date(nowMs()), m = d.getHours()*60 + d.getMinutes(); if(m >= DIST_START_MIN && m < DIST_START_MIN + 3) try{ autoRotationEnsure(); tryAutoDistribute(); }catch(e){} }, 60000); // 8:00–8:02: tự kích chia số data đã chờ từ sáng sớm
+setInterval(()=>{ const m = vnMinNow(); if(m >= DIST_START_MIN && m < DIST_START_MIN + 3) try{ autoRotationEnsure(); tryAutoDistribute(); }catch(e){} }, 60000); // 8:00–8:02: tự kích chia số data đã chờ từ sáng sớm
 function tryAutoDistribute(){
   if(!appServerOffsetReady) return; // ⏱ chưa có giờ chuẩn máy chủ → CHƯA chia (tránh ghi giờ nhận theo đồng hồ máy bị lệch)
   if(!appReady || !leadsDataReady) return;
@@ -18666,7 +18667,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-08c';
+const APP_BUILD = '2026-12-09a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
