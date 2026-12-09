@@ -69,6 +69,8 @@ module.exports = async (req, res) => {
     if (u && u.role === 'packer') return await packSpin(D, uid, u, res); // 📦 vòng quay kho
     // Vòng quay Sale (staff / team_manager) hoặc vòng quay MKT (mkt / mkt_manager) — theo vai trò, không tin vào máy gửi lên
     const pool = u && ['mkt', 'mkt_manager'].includes(u.role) ? 'mkt' : 'sale';
+    if (pool === 'sale' && u) { const cg = await crmCheck(D, uid, u.role, vnDay(Date.now())); // 🔒 9/12: khoá CRM chặn HẾT các vòng (cả vòng Sale / lượt tặng / lượt thêm) — lượt vẫn giữ
+      if (cg && cg.block) return res.status(403).json({error: `Hôm qua bạn dùng CRM ${cg.pct}% (cần ≥ ${cg.min}%) — hôm nay chưa quay được vòng nào. Lượt vẫn giữ nguyên; hôm nay nhắn khách bằng CRM ≥ ${cg.min}% để mai quay bù.`}); }
     if (!u || !['staff', 'team_manager', 'mkt', 'mkt_manager'].includes(u.role) || u.active === false || u.loginBlocked)
       return res.status(403).json({error: 'Tài khoản này không tham gia vòng quay. Nếu bạn là Sale / MKT: đăng xuất rồi đăng nhập lại.'});
     const cv = (await D.ref(pool === 'mkt' ? 'luckyCfgMkt' : 'luckyCfg').once('value')).val() || {};
