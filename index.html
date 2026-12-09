@@ -16441,12 +16441,15 @@ function renderSelfLeadsTable(){
   try{ luckyAttFab(); }catch(e){} // số lượt đổi theo Data tự tìm → cập nhật nút ⏰ ngay (không chờ dữ liệu vòng quay thay đổi)
   const table = document.getElementById('selfLeadsTable');
   if(!table) return;
+  const myNicks = crmNicksOf(user.id), nickCol = myNicks.length > 1;
+  // ✍️ 9/12: LUÔN có sẵn 1 dòng trống ở đầu bảng để gõ số (không cần bấm "+ Thêm dòng"); gõ số xong → thành dòng thật, dòng trống mới hiện lên
+  const hasBlank = mineAll.some(l=>!String(l.phone||'').trim()), viewToday = selfLeadsDay==='today' || selfLeadsDay==='all' || selfLeadsDay==='7d' || selfLeadsDay===todayStr();
+  const newRow = (!hasBlank && viewToday) ? `<tr style="background:rgba(75,224,138,.06);"><td data-label="STT">＋</td><td data-label="SĐT / Link FB"><input type="text" id="selfPhone_new" placeholder="Gõ SĐT / link FB mới…" style="width:160px; min-height:30px; padding:3px 6px; font-size:12.5px;" onchange="selfNewPhone(this.value)" onkeydown="if(event.key==='Enter'){ this.blur(); }"></td><td colspan="${nickCol ? 6 : 5}" class="lucky-muted" style="font-size:12px;">gõ số rồi Enter — dòng mới tự lưu, điền tiếp tên / nguồn / trạng thái ở dòng vừa tạo</td></tr>` : '';
   if(mine.length===0){
-    table.innerHTML = mineAll.length ? `<tr><td class="empty-note">Không có dòng nào trong ngày đang chọn — bấm <b>Tất cả</b> để xem hết ${mineAll.length} dòng.</td></tr>` : '<tr><td class="empty-note">Chưa có dòng nào — bấm "+ Thêm dòng" (phía trên) để bắt đầu ghi lại data bạn tự tìm được.</td></tr>';
+    table.innerHTML = (newRow ? `<tbody>${newRow}</tbody>` : '') + (mineAll.length ? `<tr><td class="empty-note">Không có dòng nào trong ngày đang chọn — bấm <b>Tất cả</b> để xem hết ${mineAll.length} dòng.</td></tr>` : (newRow ? '' : '<tr><td class="empty-note">Chưa có dòng nào.</td></tr>'));
     return;
   }
-  const myNicks = crmNicksOf(user.id), nickCol = myNicks.length > 1;
-  table.innerHTML = `<thead><tr><th>STT</th><th>SĐT / Link FB</th><th>Tên khách</th>${nickCol ? '<th>Nick chào</th>' : ''}<th>Nguồn</th><th>Trạng thái</th><th>Ghi chú</th><th></th></tr></thead><tbody>` +
+  table.innerHTML = `<thead><tr><th>STT</th><th>SĐT / Link FB</th><th>Tên khách</th>${nickCol ? '<th>Nick chào</th>' : ''}<th>Nguồn</th><th>Trạng thái</th><th>Ghi chú</th><th></th></tr></thead><tbody>` + newRow +
     mine.map((l,idx)=>`<tr>
       <td data-label="STT">${mine.length-idx}</td>
       <td data-label="SĐT / Link FB">
@@ -16538,9 +16541,16 @@ function selfBulkSave(){
   fbRoot.update(up).then(()=>showToast(`✅ Đã thêm ${r.ok.length} số vào Data tự tìm`)).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
   loyalCloseModal(); renderSelfLeadsTable();
 }
+function selfNewPhone(value){ const user = currentUser(), v = String(value||'').trim(); if(!user || !v) return; // ✍️ 9/12: gõ số vào dòng trống có sẵn → tạo dòng thật
+  const key = selfContactKey(v), dup = key ? state.selfLeads.find(l=>l.userId===user.id && selfContactKey(l.phone)===key) : null;
+  if(dup){ const i = document.getElementById('selfPhone_new'); if(i) i.value = ''; const d = selfLeadDayOf(dup); askConfirm('⚠️ Số này bạn đã nhập rồi', `${v} đã có trong Data tự tìm của bạn` + (d ? ` (nhập ngày ${d.split('-').reverse().join('/')}` + (dup.customerName ? `, khách ${dup.customerName}` : '') + ')' : '') + '. Không nhập lại được — bạn cập nhật trạng thái ở dòng cũ nhé.', ()=>{}); try{ document.getElementById('confirmOkBtn').textContent = 'Đã hiểu'; }catch(e){} return; }
+  const row = {id: 'self_' + uid(), userId: user.id, phone: v, source: '', status: '', note: '', createdAt: nowMs()}; { const nk = selfNickForNew(); if(nk) row.nick = nk; }
+  state.selfLeads.push(row); if(selfLeadsDay!=='all' && selfLeadsDay!=='7d') selfLeadsDay = 'today'; fbSetSelfLead(row); renderSelfLeadsTable();
+  setTimeout(()=>{ const i = document.getElementById('selfPhone_new'); if(i) i.focus(); }, 30); }
 function addSelfLeadRow(){
   const user = currentUser();
   if(!user) return;
+  { const nv = document.getElementById('selfPhone_new'); if(nv){ nv.focus(); nv.scrollIntoView({block:'center'}); return; } } // đã có dòng trống sẵn → chỉ đưa con trỏ tới
   { const blank = state.selfLeads.find(l=>l.userId===user.id && !String(l.phone||'').trim() && !String(l.customerName||'').trim()); // 9/12: đã có dòng trống → dùng lại, KHÔNG tạo thêm (tránh bấm liên tục ra hàng chục dòng trống)
     if(blank){ if(selfLeadsDay!=='all' && selfLeadsDay!=='7d') selfLeadsDay = 'today'; if(toLocalDateStr(new Date(Number(blank.createdAt)||0)) !== todayStr()){ blank.createdAt = nowMs(); fbSetSelfLead(blank); } renderSelfLeadsTable(); setTimeout(()=>{ const i = document.getElementById('selfPhone_' + blank.id); if(i){ i.focus(); i.scrollIntoView({block:'center'}); } }, 50); showToast('Bạn còn 1 dòng trống — điền số vào dòng đó trước nhé'); return; } }
   const row = {
@@ -16569,8 +16579,10 @@ function updateSelfLeadField(id, field, value){
       askConfirm('⚠️ Số này bạn đã nhập rồi', `${String(value).trim()} đã có trong Data tự tìm của bạn` + (d ? ` (nhập ngày ${d.split('-').reverse().join('/')}` + (dupRow.customerName ? `, khách ${dupRow.customerName}` : '') + ')' : '') + '. Không nhập lại được — bạn cập nhật trạng thái ở dòng cũ nhé.', ()=>{}); try{ document.getElementById('confirmOkBtn').textContent = 'Đã hiểu'; }catch(e){}
       return; }
   }
+  const wasBlank = field==='phone' && String(value||'').trim() && !String(row.phone||'').trim(); if(wasBlank) row.createdAt = nowMs(); // dòng trống cũ điền số hôm nay → tính là dòng hôm nay
   row[field] = value;
   fbSetSelfLead(row);
+  if(wasBlank){ renderSelfLeadsTable(); setTimeout(()=>{ const i = document.getElementById('selfPhone_new'); if(i) i.focus(); }, 30); }
 }
 function deleteSelfLeadRow(id){
   askConfirm('Xoá dòng này?', 'Xoá khỏi danh sách "Data tự tìm" của bạn?', ()=>{
@@ -18685,7 +18697,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-09j';
+const APP_BUILD = '2026-12-09k';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
