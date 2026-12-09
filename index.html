@@ -12850,7 +12850,7 @@ function attAlertListen(){ try{ if(attAlertRef){ attAlertRef.off(); attAlertRef 
   const d = todayStr(), seenKey = 'attAlertSeen_' + d; attAlertDay = d; let seen = {}; try{ seen = JSON.parse(localStorage.getItem(seenKey) || '{}') || {}; }catch(e){}
   const allTeams = me.role==='general_manager', myTeam = allTeams ? '' : attTeamKey(me); let tmr = null, last = null;
   const run = ()=>{ tmr = null; const day = last || {}, c = luckyConf('att'), g = Number(c.grace)||0, lim = {am: attMin(c.inTime || '07:30') + g, pm: attMin(c.inNoon || '13:00') + g}, ol = attOutLim(c), co = attCoOffMap[d] || {}, hhmm = attMin(new Date(nowMs() + 7*3600000).toISOString().slice(11,16)), L = [];
-    Object.entries(day).forEach(([pk, v])=>{ const uid = (attAlertMap || {})[String(pk).replace(/^p/, '')], u = uid && uid!=='-' && (state.users||[]).find(x=>x.id===uid); if(!u || !ATT_ROLES.includes(u.role) || u.id===me.id) return;
+    Object.entries(day).forEach(([pk, v])=>{ const uid = (attAlertMap || {})[String(pk).replace(/^p/, '')], u = uid && uid!=='-' && (state.users||[]).find(x=>x.id===uid); if(!u || !ATT_ROLES.includes(u.role) || u.role==='general_manager' || u.id===me.id) return; // quản lý chung chấm muộn / về sớm → không báo
       if(!allTeams && (!myTeam || attTeamKey(u) !== myTeam)) return;
       const x = attSplit(Object.keys(v || {}).map(t=>t.slice(1,3) + ':' + t.slice(3,5))), pass = (()=>{ const P = ((attAlertPass || attPasses || {})[u.id]) || {}; const k = Object.keys(P).find(k=>P[k] && P[k].use===d); return k ? Number(P[k].min)||0 : 0; })();
       const chk = (k, txt, mins, off, tail)=>{ if(off || mins <= ATT_ALERT_MIN) return; const key = u.id + '_' + k; if(seen[key]) return; seen[key] = 1; L.push(`${u.name} — ${txt} ${mins} phút${tail || ''}`); };
