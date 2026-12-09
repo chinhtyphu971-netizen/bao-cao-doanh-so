@@ -161,6 +161,7 @@ module.exports = async (req, res) => {
 // (tính từ 28/11/2026, để dành được; quay khi vòng chuyên cần được bật). Máy chủ tự đếm lại từ selfLeads mỗi lần quay → không sửa tay được.
 const SELF_ROLES = ['staff', 'team_manager', 'general_manager']; // ai được quay chuyên cần từ Data tự tìm (Quản lý chung: từ 28/11)
 const SELF_FROM = '2026-11-28', SELF_PER = 15, SELF_MAX_DAY = 9999, SELF_PER2_FROM = '2026-12-02', SELF_PER2 = 20; // từ 2/12: 20 số = 1 lượt
+const SELF_CUM_FROM = '2026-12-09';
 const selfPerOf = d => d >= SELF_PER2_FROM ? SELF_PER2 : SELF_PER; // KHÔNG giới hạn lượt / ngày (28/11); dán hàng loạt CŨNG được tính (28/11)
 const selfNorm = raw => { let d = String(raw || '').replace(/[^\d+]/g, ''); if (d.startsWith('+84')) d = '0' + d.slice(3); else if (d.startsWith('84') && d.length === 11) d = '0' + d.slice(2);
   d = d.replace(/\D/g, ''); if (d.length === 9 && /^[35789]/.test(d)) d = '0' + d; return /^0[35789]\d{8}$/.test(d) ? d : null; };
@@ -223,7 +224,9 @@ async function selfEarned(D, uid) {
   const isBulk = r => !!r.bulk || sec[Math.floor((Number(r.createdAt) || 0) / 1000)] >= 5;
   const seen = new Set(), perDay = {};
   rows.forEach(r => { const ph = selfKey(r && r.phone); if (!ph || seen.has(ph) || !SELF_OK_STATUS.includes(String(r.status || '').trim().toLowerCase())) return; seen.add(ph); const d = vnDay(Number(r.createdAt) || 0); if (d >= SELF_FROM) perDay[d] = (perDay[d] || 0) + 1; });
-  return Object.entries(perDay).reduce((a, [d, n]) => a + Math.min(SELF_MAX_DAY, Math.floor(n / selfPerOf(d))), 0);
+  // 9/12: từ SELF_CUM_FROM CỘNG DỒN (số lẻ ngày này cộng sang ngày sau), các ngày trước giữ cách tính theo ngày
+  let cum = 0; const old = Object.entries(perDay).reduce((a, [d, n]) => { if (d >= SELF_CUM_FROM) { cum += n; return a; } return a + Math.min(SELF_MAX_DAY, Math.floor(n / selfPerOf(d))); }, 0);
+  return old + Math.floor(cum / SELF_PER2);
 }
 async function attSpin(D, uid, u, pool, res) {
   let passRef = null; const passBack = async () => { if (passRef) { try { await passRef.transaction(v => (Number(v) || 0) + 1); } catch (e) {} passRef = null; } };
