@@ -10,7 +10,7 @@ const C = require('./core');
 // ⚠️ kho VPS lưu mảng dạng {0:..,1:..} → đọc qua toVal để ra mảng giống Firebase/app (8/12: thiếu bước này → xoay team sai thứ tự)
 const G = p => C.toVal(store.get(p));
 const st = {mode: 'off', runs: 0, lastRun: 0, lastAssigned: 0, lastErr: null, log: []};
-const DAILY_LEAD_CAP = 50, DIST_START_MIN = 8 * 60, ROT_PICK_MIN = 7 * 60 + 35, ROT_OFF_PER_DAY = 2, PENALTY_SKIPS = 3, PENALTY_FROM = '2026-11-26';
+const DAILY_LEAD_CAP = 50, DIST_START_MIN = 8 * 60, ROT_PICK_MIN = 7 * 60 + 35, ROT_OFF_PER_DAY = 2, PENALTY_SKIPS = 5, PENALTY_FROM = '2026-11-26';
 const VN = 7 * 3600e3;
 const vnNow = () => { const t = new Date(Date.now() + VN); return {d: t.toISOString().slice(0, 10), m: t.getUTCHours() * 60 + t.getUTCMinutes()}; };
 const dayShift = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') + k * 86400e3).toISOString().slice(0, 10);
