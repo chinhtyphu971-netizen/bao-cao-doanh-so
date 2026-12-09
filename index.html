@@ -12032,7 +12032,7 @@ const TONE_EVENTS = [
   {key:'packReply', label:'Sale trả lời đơn thiếu', who:'Kho', roles: KHO_ROLES},
   {key:'packChange', label:'Sale sửa đơn sau khi in', who:'Kho', roles: KHO_ROLES},
   {key:'printNew', label:'Có đơn in mới', who:'Thợ in', roles: ['printer']},
-  {key:'earlyUse', label:'🕐 Có người dùng phiếu về sớm', who:'Tất cả quản lý', roles: ['general_manager','data_manager','team_manager','mkt_manager']},
+  {key:'earlyUse', label:'🕐 Có người dùng phiếu về sớm', who:'Quản lý chung (tất cả) · quản lý team (người trong team)', roles: ['general_manager','team_manager','mkt_manager']},
   {key:'breakStart', label:'☕ Bắt đầu giải lao', who:'Mọi người (chấm công)', roles: null},
   {key:'breakEnd', label:'⏰ Hết giờ giải lao — vào làm', who:'Mọi người (chấm công)', roles: null},
 ];
@@ -12831,7 +12831,7 @@ function earlyAskSes(min, cb){ const c = luckyConf('att'), f = t=>String(Math.fl
   m.classList.add('show'); }
 // 🔔 9/12: ai bấm DÙNG phiếu về sớm → máy quản lý (chị Thảo lớn) hiện hộp báo + kêu chuông (cả khi mở app muộn hơn: báo những lượt chưa xem trong ngày)
 const EARLY_NOTIFY_IDS = ['mtuxrbv9c99zo']; // thảo lớn
-const EARLY_NOTIFY_ROLES = ['general_manager','data_manager','team_manager','mkt_manager']; // 9/12: TẤT CẢ quản lý đều nhận báo
+const EARLY_NOTIFY_ROLES = ['general_manager','team_manager','mkt_manager']; // 9/12: Quản lý chung thấy TẤT CẢ; quản lý team Sale / MKT chỉ thấy người trong team mình
 let earlyNotifyRef = null, earlyNotifyDay = '';
 function earlyNotifyListen(){ try{ if(earlyNotifyRef){ earlyNotifyRef.off(); earlyNotifyRef = null; } const me = currentUser(); if(!me || !(EARLY_NOTIFY_IDS.includes(me.id) || EARLY_NOTIFY_ROLES.includes(me.role))) return;
   const d = todayStr(), seenKey = 'earlySeen_' + d; earlyNotifyDay = d; let seen = 0; try{ seen = Number(localStorage.getItem(seenKey)) || 0; }catch(e){}
@@ -12839,7 +12839,8 @@ function earlyNotifyListen(){ try{ if(earlyNotifyRef){ earlyNotifyRef.off(); ear
   const flush = ()=>{ tmr = null; if(!pend.length) return; const L = pend.splice(0); const fm = m=>Number(m) >= 60 && Number(m) % 60===0 ? (m/60) + ' tiếng' : (m||30) + ' phút';
     breakBellShow('🕐', L.length > 1 ? `${L.length} bạn dùng phiếu về sớm` : 'Có bạn dùng phiếu về sớm', L.map(v=>`${v.n || '?'} — về sớm ${fm(v.min)} buổi ${v.ses==='ao' ? 'trưa' : 'chiều'} (bấm lúc ${new Date(Number(v.at)||0).toTimeString().slice(0,5)})`).join(' · '));
     try{ playEventTone('earlyUse'); }catch(e){} };
-  earlyNotifyRef = fbRoot.child('earlyLog/' + d); earlyNotifyRef.on('child_added', sn=>{ const v = sn.val(); if(!v || Number(v.at) <= seen) return; seen = Math.max(seen, Number(v.at)); try{ localStorage.setItem(seenKey, String(seen)); }catch(e){} pend.push(v); if(!tmr) tmr = setTimeout(flush, 1500); }); }catch(e){} }
+  earlyNotifyRef = fbRoot.child('earlyLog/' + d); const allTeams = me.role==='general_manager' || EARLY_NOTIFY_IDS.includes(me.id), myTeam = allTeams ? '' : attTeamKey(me);
+  earlyNotifyRef.on('child_added', sn=>{ const v = sn.val(); if(!v || Number(v.at) <= seen) return; if(!allTeams){ const u = (state.users||[]).find(x=>x.id===sn.key); if(!u || !myTeam || attTeamKey(u) !== myTeam || u.id===me.id) return; } seen = Math.max(seen, Number(v.at)); try{ localStorage.setItem(seenKey, String(seen)); }catch(e){} pend.push(v); if(!tmr) tmr = setTimeout(flush, 1500); }); }catch(e){} }
 setInterval(()=>{ try{ if(earlyNotifyRef && earlyNotifyDay !== todayStr()) earlyNotifyListen(); }catch(e){} }, 600000); // qua ngày → nghe nhánh ngày mới
 function luckyPassUse(t, id){ const me = currentUser(); if(!me) return; const today = todayStr();
   fbRoot.child('earlyPasses/' + me.id).once('value').then(sn=>{ const P = sn.val() || {};
