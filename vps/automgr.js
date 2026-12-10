@@ -117,7 +117,7 @@ function distribute(S, apply) {
   S.users.forEach(u => { if (Number(u.lastDataAt) > now0 + 60000) { u.lastDataAt = 0; up['users/' + u.id + '/lastDataAt'] = 0; } });
   // đếm đã nhận hôm nay + chỉ mục SĐT → ai từng nhận (priorAssigneesForPhone)
   const recv = {}, byPhone = {};
-  S.leads.forEach(l => { if (l.assignedTo && l.distributedDate === today && !l.luckyPrio && !l.handedFrom) recv[l.assignedTo] = (recv[l.assignedTo] || 0) + 1;
+  S.leads.forEach(l => { if (l.assignedTo && l.distributedDate === today && !l.luckyPrio && !l.handedFrom && !l.recareDirect) recv[l.assignedTo] = (recv[l.assignedTo] || 0) + 1;
     if (l.assignedTo) { const pn = normalizePhone(leadPhone(l)); if (pn) (byPhone[pn] = byPhone[pn] || new Set()).add(l.assignedTo); } });
   const countOf = id => recv[id] || 0, eligible = u => !!S.confirms[u.id];
   const buildLeadPool = ids => S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && ids.includes(u.branchId) && eligible(u) && countOf(u.id) < DAILY_LEAD_CAP).sort((a, b) => lastDataAtSafe(a) - lastDataAtSafe(b));
@@ -188,11 +188,13 @@ function tick() {
     const ro = rotationEnsure(S, m, apply); if (ro) log.rotation = ro;
     // chạy thử: tính trước lúc 7:59 (app chia ngay 8:00:0x nên nếu đợi 8:00 máy không còn data chờ để so)
     if (m >= DIST_START_MIN - (apply ? 0 : 1)) {
+      // 🔒 10/12: khoá chung với app + chờ thêm nếu vừa có máy khác chia (ghi của máy đó có thể chưa về hết) → không chia trùng
       const lock = Number(G('system/distributionLock')) || 0;
-      if (Math.abs(Date.now() - lock) >= 8000) {
+      const lastOther = S.leads.reduce((m, l) => (l.assignedAt && l.distBy !== 'vps' && Number(l.assignedAt) > m) ? Number(l.assignedAt) : m, 0);
+      if (Math.abs(Date.now() - lock) >= 8000 && Date.now() - lastOther >= 12000) {
         const unassigned = S.leads.some(l => !l.assignedTo);
         if (unassigned) { if (apply) store.set('system/distributionLock', Date.now(), 'automgr');
-          const r = distribute(S, apply); if (r.n || r.why) log.dist = {n: r.n, why: r.why, list: (r.out || []).slice(0, 60)}; st.lastAssigned = r.n; }
+          const r = distribute(S, apply); if (r.n || r.why) log.dist = {n: r.n, why: r.why, list: (r.out || []).slice(0, 400)}; st.lastAssigned = r.n; }
       }
     }
     st.runs++; st.lastRun = Date.now();
