@@ -16729,7 +16729,7 @@ function toggleLeadStatsDetail(){
 const RECALL_MIN_HOURS = 3;
 function canRecallRole(u){ return !!(u && ['general_manager','data_manager'].includes(u.role)); }
 function isLeadRecallable(l){
-  if(!l || !l.assignedTo || l.manualEntry || l.invoiceId) return false;
+  if(!l || !l.assignedTo || l.manualEntry || l.invoiceId || l.recareDirect) return false; /* ♻️ 10/12: data chăm sóc lại giao thẳng → không bị thu hồi */
   if(l.status) return false;                                   // đã chọn tình trạng → đang chăm sóc
   const nameByMkt = l.mktName && String(l.customerName||'').trim()===String(l.mktName).trim();
   if(l.customerName && !nameByMkt) return false;               // Sale đã điền tên
@@ -16739,7 +16739,7 @@ function isLeadRecallable(l){
 // Thu hồi TỰ ĐỘNG: data nhận từ HÔM QUA trở về trước → không xét mốc 3 giờ
 // (trước đây data nhận khuya hôm trước, VD 23h, lúc 1h sáng chưa đủ 3 giờ nên bị bỏ sót mà ngày đó đã khoá → sót luôn)
 function isLeadRecallableAuto(l){
-  if(!l || !l.assignedTo || l.manualEntry || l.invoiceId) return false;
+  if(!l || !l.assignedTo || l.manualEntry || l.invoiceId || l.recareDirect) return false; /* ♻️ 10/12: data chăm sóc lại giao thẳng → không bị thu hồi */
   if(l.status) return false;
   const nameByMkt = l.mktName && String(l.customerName||'').trim()===String(l.mktName).trim();
   if(l.customerName && !nameByMkt) return false;
@@ -18738,7 +18738,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-10c';
+const APP_BUILD = '2026-12-10d';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
