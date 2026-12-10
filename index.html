@@ -18751,7 +18751,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-10h';
+const APP_BUILD = '2026-12-10i';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -24540,21 +24540,20 @@ function renderMgrSettings(){
       cEl.innerHTML = usersToShow.length ? `— <b style="color:var(--ink);">${usersToShow.length} người</b> · ` + Object.entries(byRole).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${escHtml(k)} ${n}`).join(' · ') : ''; } }
   if(usersToShow.length===0){ table.innerHTML='<tr><td class="empty-note">Chưa có ai đăng ký.</td></tr>'; }
   else {
-    table.innerHTML = `<tr><th class="num" style="width:44px;">STT</th><th>Tên</th><th>Vai trò</th><th>Chi nhánh</th><th>Mã PIN</th><th>Ngày tạo</th>${scope?'':'<th></th>'}</tr>`+
+    table.style.fontSize = '13px'; // 10/12: gọn lại — Vai trò + Chi nhánh gộp dưới tên, nút thao tác chỉ còn biểu tượng → không phải kéo ngang
+    table.innerHTML = `<tr><th class="num" style="width:30px;">#</th><th>Tên · vai trò · team</th><th>PIN</th><th>Tạo</th>${scope?'':'<th></th>'}</tr>`+
       usersToShow.map((u,idx)=>`<tr class="${userResigned(u) ? 'row-resigned' : ''}">
         <td class="num" data-label="STT" style="color:var(--ink-soft);">${idx+1}</td>
-        <td data-label="Tên">${u.name}${userResigned(u) ? ` <span class="badge resigned-tag">Đã nghỉ việc${userResignDate(u) ? ' ' + goalDM(userResignDate(u)) : ''}</span>` : ''}${u.handedTo ? ` <span class="lk-sub" title="Bàn giao lúc ${new Date(Number(u.handedTo.at)||0).toLocaleString('vi-VN')}">→ đã bàn giao ${Number(u.handedTo.n)||0} data cho ${escHtml(u.handedTo.name||'')}</span>` : ''}${u.abitAccount ? ` <span class="abit-tag" title="Tài khoản Abit: ${escHtml(u.abitAccount)}">🔗 ${escHtml(u.abitAccount)}</span>` : ''}</td>
-        <td data-label="Vai trò">${roleLabel(u.role)}</td>
-        <td data-label="Chi nhánh">${u.role==='mkt'||u.role==='mkt_manager' ? mktBranchName(u.mktBranchId) : (u.branchId ? branchName(u.branchId) : 'Toàn hệ thống')}</td>
-        <td data-label="Mã PIN">
+        <td data-label="Tên">${u.name}${userResigned(u) ? ` <span class="badge resigned-tag">Đã nghỉ việc${userResignDate(u) ? ' ' + goalDM(userResignDate(u)) : ''}</span>` : ''}${u.handedTo ? ` <span class="lk-sub" title="Bàn giao lúc ${new Date(Number(u.handedTo.at)||0).toLocaleString('vi-VN')}">→ đã bàn giao ${Number(u.handedTo.n)||0} data cho ${escHtml(u.handedTo.name||'')}</span>` : ''}${u.abitAccount ? ` <span class="abit-tag" title="Tài khoản Abit: ${escHtml(u.abitAccount)}">🔗 ${escHtml(u.abitAccount)}</span>` : ''}<div style="font-size:11.5px; color:var(--ink-soft); line-height:1.3;">${roleLabel(u.role)} · ${u.role==='mkt'||u.role==='mkt_manager' ? mktBranchName(u.mktBranchId) : (u.branchId ? branchName(u.branchId) : 'Toàn hệ thống')}</div></td>
+        <td data-label="Mã PIN" style="white-space:nowrap;">
           ${scope
             ? `<span style="color:var(--ink-soft);" title="Chỉ Quản lý chung mới xem được mã PIN">••••</span>`
             : `<span class="pin-mask" onmouseenter="this.textContent=this.dataset.pin" onmouseleave="this.textContent='••••'" data-pin="${u.pin}">••••</span>
-               <span class="copy-icon" style="margin-left:8px;" onclick="copyPin('${u.pin}','${u.name.replace(/'/g,"\\'")}')">📋</span>`
+               <span class="copy-icon" style="margin-left:4px;" onclick="copyPin('${u.pin}','${u.name.replace(/'/g,"\\'")}')">📋</span>`
           }
         </td>
-        <td data-label="Đăng ký lúc" title="${u.createdAt ? new Date(u.createdAt).toLocaleString('vi-VN') : ''}">${u.createdAt ? new Date(u.createdAt).toLocaleDateString('vi-VN') : '—'}</td>
-        ${scope ? '' : `<td style="white-space:nowrap;"><span class="history-link" onclick="openEditUserModal('${u.id}')">Sửa</span> &nbsp; <button class="btn-ghost btn-small" title="${userResigned(u) ? 'Mở lại tài khoản — đăng nhập & làm việc lại bình thường' : 'Cho nghỉ việc — chặn đăng nhập, không chia data, vẫn giữ tên & số liệu trong thống kê'}" onclick="toggleResign('${u.id}')">${userResigned(u) ? '↺ Mở lại' : '🚪 Nghỉ'}</button>${handoverIsSale(u) ? ` <button class="btn-ghost btn-small" title="Chuyển data đang chăm sóc sang Sale khác (Sale nghỉ việc / đổi người)" onclick="openHandover('${u.id}')">🔁 Bàn giao</button>` : ''} <button class="btn-danger btn-small" onclick="deleteUser('${u.id}')">Xoá</button></td>`}
+        <td data-label="Đăng ký lúc" style="white-space:nowrap; font-size:12px;" title="${u.createdAt ? new Date(u.createdAt).toLocaleString('vi-VN') : ''}">${u.createdAt ? (d=>String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + String(d.getFullYear()).slice(2))(new Date(u.createdAt)) : '—'}</td>
+        ${scope ? '' : `<td style="white-space:nowrap;"><button class="btn-ghost btn-small" style="padding:3px 6px;" title="Sửa" onclick="openEditUserModal('${u.id}')">✏️</button> <button class="btn-ghost btn-small" style="padding:3px 6px;" title="${userResigned(u) ? 'Mở lại tài khoản — đăng nhập & làm việc lại bình thường' : 'Cho nghỉ việc — chặn đăng nhập, không chia data, vẫn giữ tên & số liệu trong thống kê'}" onclick="toggleResign('${u.id}')">${userResigned(u) ? '↺' : '🚪'}</button>${handoverIsSale(u) ? ` <button class="btn-ghost btn-small" style="padding:3px 6px;" title="Bàn giao: chuyển data, đơn chưa xong, nick CRM sang Sale khác" onclick="openHandover('${u.id}')">🔁</button>` : ''} <button class="btn-danger btn-small" style="padding:3px 6px;" title="Xoá tài khoản" onclick="deleteUser('${u.id}')">🗑</button></td>`}
       </tr>`).join('');
   }
 
