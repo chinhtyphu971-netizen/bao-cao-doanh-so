@@ -18751,7 +18751,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-10i';
+const APP_BUILD = '2026-12-10j';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -24553,7 +24553,7 @@ function renderMgrSettings(){
           }
         </td>
         <td data-label="Đăng ký lúc" style="white-space:nowrap; font-size:12px;" title="${u.createdAt ? new Date(u.createdAt).toLocaleString('vi-VN') : ''}">${u.createdAt ? (d=>String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + String(d.getFullYear()).slice(2))(new Date(u.createdAt)) : '—'}</td>
-        ${scope ? '' : `<td style="white-space:nowrap;"><button class="btn-ghost btn-small" style="padding:3px 6px;" title="Sửa" onclick="openEditUserModal('${u.id}')">✏️</button> <button class="btn-ghost btn-small" style="padding:3px 6px;" title="${userResigned(u) ? 'Mở lại tài khoản — đăng nhập & làm việc lại bình thường' : 'Cho nghỉ việc — chặn đăng nhập, không chia data, vẫn giữ tên & số liệu trong thống kê'}" onclick="toggleResign('${u.id}')">${userResigned(u) ? '↺' : '🚪'}</button>${handoverIsSale(u) ? ` <button class="btn-ghost btn-small" style="padding:3px 6px;" title="Bàn giao: chuyển data, đơn chưa xong, nick CRM sang Sale khác" onclick="openHandover('${u.id}')">🔁</button>` : ''} <button class="btn-danger btn-small" style="padding:3px 6px;" title="Xoá tài khoản" onclick="deleteUser('${u.id}')">🗑</button></td>`}
+        ${scope ? '' : `<td style="white-space:nowrap;"><button class="btn-ghost btn-small" style="padding:3px 6px;" title="Sửa" onclick="openEditUserModal('${u.id}')">✏️</button> <button class="btn-ghost btn-small" style="padding:3px 6px;" title="${userResigned(u) ? 'Mở lại tài khoản — đăng nhập & làm việc lại bình thường' : 'Cho nghỉ việc — chặn đăng nhập, không chia data, vẫn giữ tên & số liệu trong thống kê'}" onclick="toggleResign('${u.id}')">${userResigned(u) ? '↺' : '🚪'}</button>${handoverIsSale(u) ? ` <button class="btn-ghost btn-small" style="padding:3px 6px;" title="Bàn giao: chuyển data, đơn chưa xong, nick CRM sang Sale khác" onclick="openHandover('${u.id}')">🔁</button>` : ` <button class="btn-ghost btn-small" style="padding:3px 6px; visibility:hidden;" tabindex="-1" aria-hidden="true">🔁</button>`} <button class="btn-danger btn-small" style="padding:3px 6px;" title="Xoá tài khoản" onclick="deleteUser('${u.id}')">🗑</button></td>`}
       </tr>`).join('');
   }
 
