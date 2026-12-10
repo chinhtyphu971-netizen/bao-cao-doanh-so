@@ -16978,7 +16978,10 @@ function renderLeadStatsDetail(inRange){
   const btn = document.getElementById('leadStatsDetailToggle');
   if(btn) btn.textContent = `Ẩn chi tiết theo người (${ids.length} người) ▾`;
   const body = document.getElementById('leadStatsDetailBody');
-  if(ids.length===0){ body.innerHTML='<div class="empty-note">Chưa có ai nhận data trong khoảng này.</div>'; return; }
+  // ♻️ 10/12: data chăm sóc lại GIAO THẳNG — không tính vào số trên, nhưng vẫn bấm xem chi tiết được
+  const rcScope = scopeBranchId(), rcBy = {}; state.leads.forEach(l=>{ if(!l.recareDirect || !l.assignedTo || !l.assignedAt) return; const d = toLocalDateStr(new Date(l.assignedAt)); if((leadStatsDateFrom && d < leadStatsDateFrom) || (leadStatsDateTo && d > leadStatsDateTo)) return; if(rcScope){ const p = state.users.find(u=>u.id===l.assignedTo); if(!p || p.branchId!==rcScope) return; } const b = rcBy[l.assignedTo] || (rcBy[l.assignedTo] = {n:0, un:0}); b.n++; if(isLeadUnprocessed(l)) b.un++; });
+  const rcIds = Object.keys(rcBy), rcHtml = rcIds.length ? `<div style="margin-top:10px; padding-top:8px; border-top:1px dashed var(--line);"><div class="lk-sub" style="margin-bottom:4px;">♻️ Data chăm sóc lại giao thẳng (không tính vào số liệu trên)</div>` + rcIds.map(id=>{ const u = state.users.find(x=>x.id===id), b = rcBy[id]; return `<div class="detail-row" style="cursor:pointer;" onclick="openPersonLeadsModal('${id}')" onmouseenter="this.style.background='var(--bg)'" onmouseleave="this.style.background=''"><span class="k" style="color:var(--accent); text-decoration:underline;">♻️ ${escHtml(u ? u.name : '(đã xoá)')} ›</span><span class="v">${b.n} data · <span style="color:${b.un>0?'var(--danger)':'var(--success)'};">${b.un} chưa xử lý</span></span></div>`; }).join('') + '</div>' : '';
+  if(ids.length===0){ body.innerHTML='<div class="empty-note">Chưa có ai nhận data trong khoảng này.</div>' + rcHtml; return; }
   const scope = scopeBranchId();
   body.innerHTML = (canRc && rcTotal ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 0 10px; border-bottom:1px solid var(--line); margin-bottom:4px;">
       <span style="font-size:13px; color:var(--ink-soft);"><b style="color:var(--danger);">${rcTotal}</b> data chưa cập nhật tên & trạng thái quá ${RECALL_MIN_HOURS} giờ</span>
@@ -16992,7 +16995,7 @@ function renderLeadStatsDetail(inRange){
     const extra = (recalledCnt[id] ? ` · <span style="color:#F0A63A;">${recalledCnt[id]} bị thu hồi</span>` : '')
       + (canRc && rcOf[id] ? ` <button class="btn-ghost btn-small rc-btn" onclick="event.stopPropagation(); openRecallModal(['${id}'])" title="Thu hồi data đã chia quá ${RECALL_MIN_HOURS} giờ chưa cập nhật tên & trạng thái">↩ Thu hồi ${rcOf[id]}</button>` : '');
     return `<div class="detail-row" ${rowAttrs}>${nameHtml}<span class="v">${b.total} data · <span style="color:${b.unprocessed>0?'var(--danger)':'var(--success)'};">${b.unprocessed} chưa xử lý</span>${extra}</span></div>`;
-  }).join('');
+  }).join('') + rcHtml;
 }
 let viewingPersonId = null;
 function openPersonLeadsModal(userId){
@@ -18735,7 +18738,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-10b';
+const APP_BUILD = '2026-12-10c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
