@@ -18751,7 +18751,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-10g';
+const APP_BUILD = '2026-12-10h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -22949,6 +22949,7 @@ function handoverLeadsOf(uid){ return (state.leads||[]).filter(l=>l && l.assigne
 function handoverInvOf(uid){ const maps = invFlowMaps(), pend = [], dep = [];
   (state.invoices||[]).forEach(inv=>{ if(!inv || inv.saleId!==uid) return; const f = invSaleFlow(inv, maps); if(f==='packed') return; (f==='pending' ? pend : dep).push(inv); });
   return {pend, dep}; }
+function handoverNicksOf(uid){ const map = crmNickMap || {}; return Object.keys(map).filter(k=>map[k]===uid); } // 💬 nick CRM đang ghép cho người nghỉ
 function invRevUid(inv){ return (inv && (inv.revSaleId || inv.saleId)) || ''; } // người được tính doanh số của đơn
 function handoverSelfOf(uid){ return (state.selfLeads||[]).filter(l=>l && l.userId===uid && String(l.status||'').trim()!=='Đã chốt' && !l.invoiceId); }
 function openHandover(fromId){
@@ -22962,12 +22963,14 @@ function openHandover(fromId){
     <div class="detail-row"><span class="k">Data tự tìm (chưa chốt)</span><span class="v"><b>${nS}</b></span></div>
     <div class="detail-row"><span class="k" title="Chuyển hẳn sang người mới — người mới chăm khách tới lúc cọc, doanh số tính cho người mới">🧾 Đơn chờ cọc</span><span class="v"><b>${nIP}</b></span></div>
     <div class="detail-row"><span class="k" title="Người mới xử lý tiếp kho / vận đơn — doanh số vẫn tính cho ${escHtml(u.name)}">🧾 Đơn đã cọc chưa lên vận đơn</span><span class="v"><b>${nID}</b></span></div>
+    ${(()=>{ const nk = handoverNicksOf(fromId); if(!nk.length) return ''; const nm = crmNicksOf(fromId);
+      return `<label style="display:flex; gap:8px; align-items:flex-start; margin:8px 0 0; cursor:pointer;"><input type="checkbox" id="handoverNick" checked style="width:16px; height:16px; margin:2px 0 0;"> <span>💬 Chuyển <b>${nk.length} nick CRM</b> (${escHtml(nm.join(', '))}) sang người nhận — khách cũ nhắn vào nick đó sẽ tính cho người mới</span></label>`; })()}
     <p style="margin:4px 0 0; font-size:12.5px; color:var(--ink-soft);">Đơn chờ cọc: doanh số tính cho người mới. Đơn đã cọc: người mới xử lý tiếp, doanh số vẫn tính cho ${escHtml(u.name)}. Abit không đổi.</p>
     <label style="display:block; margin:12px 0 4px; font-weight:700;">Chuyển cho</label>
     <select id="handoverTo" style="width:100%;"><option value="">— Chọn Sale nhận —</option>${cands.map(x=>`<option value="${x.id}">${escHtml(x.name)} · ${escHtml(x.branchId ? branchName(x.branchId) : '')}</option>`).join('')}</select>
     ${userResigned(u) ? '' : `<label style="display:flex; gap:8px; align-items:center; margin:12px 0 0; cursor:pointer;"><input type="checkbox" id="handoverResign" checked style="width:16px; height:16px; margin:0;"> Cho ${escHtml(u.name)} nghỉ việc luôn (khoá đăng nhập)</label>`}
     <p style="margin:10px 0 0; font-size:12.5px; color:var(--ink-soft);">Quà vòng quay ${escHtml(u.name)} chưa nhận vẫn nằm ở mục "Quà chờ trao" — anh tự chọn trao hoặc bỏ qua.</p>
-    <div class="actions"><button class="btn-ghost" onclick="document.getElementById('handoverModal').classList.remove('show')">Huỷ</button><button class="btn-primary" ${nL + nS + nIP + nID ? '' : 'disabled style="opacity:.5"'} onclick="doHandover('${fromId}')">Bàn giao ${nL + nS} data${nIP + nID ? ' + ' + (nIP + nID) + ' đơn' : ''}</button></div></div>`;
+    <div class="actions"><button class="btn-ghost" onclick="document.getElementById('handoverModal').classList.remove('show')">Huỷ</button><button class="btn-primary" ${nL + nS + nIP + nID + handoverNicksOf(fromId).length ? '' : 'disabled style="opacity:.5"'} onclick="doHandover('${fromId}')">Bàn giao ${nL + nS} data${nIP + nID ? ' + ' + (nIP + nID) + ' đơn' : ''}</button></div></div>`;
   m.classList.add('show');
 }
 function doHandover(fromId){
@@ -22986,6 +22989,8 @@ function doHandover(fromId){
     if(dep){ upI[b+'revSaleId'] = inv.revSaleId || u.id; upI[b+'revSaleName'] = inv.revSaleName || inv.saleName || u.name; }
     const ps = (state.packStatus||[]).find(x=>x && x.id===inv.id), pp = (state.packPrints||[]).find(x=>x && x.id===inv.id);
     if(ps) upI[`packStatus/${inv.id}/saleId`] = to.id; if(pp) upI[`packPrints/${inv.id}/saleId`] = to.id; });
+  const nkEl = document.getElementById('handoverNick'), NK = nkEl && nkEl.checked ? handoverNicksOf(fromId) : [];
+  NK.forEach(k=>{ upI['crmNickMap/' + k] = to.id; });
   const jobs = []; if(L.length) jobs.push(fbLeads.update(upL)); if(S.length) jobs.push(fbSelfLeads.update(upS)); if(Object.keys(upI).length) jobs.push(fbRoot.update(upI));
   Promise.all(jobs).then(()=>{
     L.forEach(l=>{ l.assignedTo = to.id; l.assignedToName = to.name; l.handedFrom = u.id; l.handedAt = now; });
@@ -22993,11 +22998,12 @@ function doHandover(fromId){
     HI.dep.forEach(inv=>{ if(!inv.revSaleId){ inv.revSaleId = u.id; inv.revSaleName = inv.saleName || u.name; } });
     HI.pend.concat(HI.dep).forEach(inv=>{ inv.saleId = to.id; inv.saleName = to.name; inv.handedFrom = u.id; inv.handedFromName = u.name; inv.handedAt = now;
       const ps = (state.packStatus||[]).find(x=>x && x.id===inv.id), pp = (state.packPrints||[]).find(x=>x && x.id===inv.id); if(ps) ps.saleId = to.id; if(pp) pp.saleId = to.id; });
-    const uu = {handedTo: {id: to.id, name: to.name, at: now, n: L.length + S.length, inv: HI.pend.length + HI.dep.length, by: me.name || ''}};
+    NK.forEach(k=>{ crmNickMap[k] = to.id; });
+    const uu = {handedTo: {id: to.id, name: to.name, at: now, n: L.length + S.length, inv: HI.pend.length + HI.dep.length, nicks: NK.length, by: me.name || ''}};
     if(resign && !userResigned(u)){ Object.assign(uu, {loginBlocked: true, blockedAt: now, blockedBy: me.name}); u.loginBlocked = true; u.blockedAt = now; }
     u.handedTo = uu.handedTo; fbUpdateUser(u.id, uu);
     document.getElementById('handoverModal').classList.remove('show');
-    showToast(`✅ Đã bàn giao ${L.length + S.length} data${HI.pend.length + HI.dep.length ? ' + ' + (HI.pend.length + HI.dep.length) + ' đơn' : ''} từ ${u.name} sang ${to.name}${resign ? ' · đã cho nghỉ việc' : ''}`);
+    showToast(`✅ Đã bàn giao ${L.length + S.length} data${HI.pend.length + HI.dep.length ? ' + ' + (HI.pend.length + HI.dep.length) + ' đơn' : ''}${NK.length ? ' + ' + NK.length + ' nick CRM' : ''} từ ${u.name} sang ${to.name}${resign ? ' · đã cho nghỉ việc' : ''}`);
     onDataChanged(); renderMgrSettings();
   }).catch(e=>{ console.error(e); showToast('Bàn giao chưa xong — kiểm tra mạng rồi bấm lại (data đã chuyển sẽ không bị chuyển 2 lần)'); });
 }
