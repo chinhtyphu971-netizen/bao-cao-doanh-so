@@ -6588,7 +6588,7 @@ function invoiceDaysLeft(inv){
 }
 // Bản tóm tắt doanh số của 1 hoá đơn đã cọc (giữ lại vĩnh viễn khi hoá đơn tự xoá sau 60 ngày)
 function revenueArchiveRecord(inv){
-  if(!inv || !inv.saleId || !inv.depositLink) return null;
+  if(!inv || !invRevUid(inv) || !inv.depositLink) return null;
   const at = Number(inv.depositLink.markedAt); if(!at) return null;
   return {d: toLocalDateStr(new Date(at)), at, amt: Number(inv.totalAmount)||0, no: inv.invoiceNumber || null,
     cust: inv.customerName || null, saleName: inv.saleName || null, branchId: inv.branchId || null};
@@ -6616,7 +6616,7 @@ function purgeExpiredInvoices(list){
       // CÙNG 1 lần ghi → không bao giờ xoá hoá đơn mà mất doanh số. Chỉ xoá hoá đơn, ảnh, chi tiết hàng.
       const up = {[`invoices/${inv.id}`]: null};
       const rec = revenueArchiveRecord(inv);
-      if(rec) up[`revenueArchive/${rec.d.slice(0,7)}/${inv.saleId}/${inv.id}`] = rec;
+      if(rec) up[`revenueArchive/${rec.d.slice(0,7)}/${invRevUid(inv)}/${inv.id}`] = rec;
       if(inv.depositProof){ up[`depositProofs/${inv.id}`] = null; up[`depositThumbs/${inv.id}`] = null; }
       stgDeleteInvoicePhotos(inv.id); // 📦 xoá luôn file ảnh trên Storage
       // Ảnh đóng hàng + trạng thái đóng hàng của đơn cũng xoá theo (thống kê kho chỉ xem tối đa "Tháng này";
@@ -12619,7 +12619,7 @@ function luckyPerksRollover(today){
     });
   }).catch(e=>console.warn('luckyPerksRollover', e));
 }
-function luckyRevenueOf(uid, day){ let s = 0; (state.invoices||[]).forEach(inv=>{ if(!inv || inv.saleId!==uid || !inv.depositLink) return; const at = Number(inv.depositLink.markedAt); if(at && toLocalDateStr(new Date(at))===day) s += Number(inv.totalAmount)||0; }); return s; }
+function luckyRevenueOf(uid, day){ let s = 0; (state.invoices||[]).forEach(inv=>{ if(!inv || invRevUid(inv)!==uid || !inv.depositLink) return; const at = Number(inv.depositLink.markedAt); if(at && toLocalDateStr(new Date(at))===day) s += Number(inv.totalAmount)||0; }); return s; }
 // 🔁 NHIỀU LƯỢT / NGÀY: cứ mỗi 1 mốc (Sale 10tr đã cọc · MKT 500 số hợp lệ) = 1 lượt, không giới hạn số lượt.
 // Lượt 1 (đạt mốc đầu) vẫn giới hạn N người sớm nhất / ngày; ai đã có lượt 1 thì lên 2×, 3× mốc… được quay tiếp.
 // Bản ghi: luckySpin/{ngày}/{khoá} — lượt 1 = uid (cũ), lượt n = uid_t{n}, lượt quay thêm (giải +1 lượt) = uid_x
@@ -13589,7 +13589,7 @@ function luckyRevokeCheck(){
     if(luckyRevokeChecking[r._k]) return; luckyRevokeChecking[r._k] = true;
     const t0 = new Date(luckyDate + 'T00:00:00+07:00').getTime();
     fbInvoices.orderByChild('saleId').equalTo(r.uid).once('value').then(sn=>{ let rev = 0;
-      sn.forEach(c=>{ const v = c.val(); const at = Number(v && v.depositLink && v.depositLink.markedAt); if(at >= t0 && at < t0 + 86400000) rev += Number(v.totalAmount)||0; });
+      sn.forEach(c=>{ const v = c.val(); const at = Number(v && v.depositLink && v.depositLink.markedAt); if(at >= t0 && at < t0 + 86400000 && invRevUid(v)===r.uid) rev += Number(v.totalAmount)||0; });
       if(rev >= need) return; luckyRevokeDo(r, tm, rev); }).catch(()=>{}).finally(()=>{ setTimeout(()=>{ delete luckyRevokeChecking[r._k]; }, 5*60000); });
   });
 }
@@ -18738,7 +18738,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-10d';
+const APP_BUILD = '2026-12-10e';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -21194,10 +21194,10 @@ function goalDepositIndex(){
   const idx = {}, seen = new Set();
   const add = inv=>{
     if(!inv || !inv.id || seen.has(inv.id)) return; seen.add(inv.id);
-    if(!inv.depositLink || !inv.saleId) return;
+    if(!inv.depositLink || !invRevUid(inv)) return;
     const at = Number(inv.depositLink.markedAt); if(!at) return;
     const d = toLocalDateStr(new Date(at));
-    const m = idx[inv.saleId] || (idx[inv.saleId] = {});
+    const m = idx[invRevUid(inv)] || (idx[invRevUid(inv)] = {});
     m[d] = (m[d]||0) + (Number(inv.totalAmount)||0);
   };
   (state.invoices||[]).forEach(add);
@@ -22932,21 +22932,29 @@ function toggleResign(userId){
 // Data giữ nguyên Nguồn → Sale mới chốt đơn thì doanh số vẫn tự về đúng MKT. Đơn đã chốt / doanh số / báo cáo cũ GIỮ ở người cũ.
 function handoverIsSale(u){ return !!u && (u.role==='staff' || u.role==='team_manager'); }
 function handoverLeadsOf(uid){ return (state.leads||[]).filter(l=>l && l.assignedTo===uid && String(l.status||'').trim()!=='Đã chốt' && !l.invoiceId); }
+// 🧾 Đơn chưa xong của người nghỉ: chưa cọc → chuyển hẳn (doanh số cho người mới); đã cọc nhưng chưa lên vận đơn → người mới xử lý tiếp, DOANH SỐ GIỮ cho người cũ (revSaleId)
+function handoverInvOf(uid){ const maps = invFlowMaps(), pend = [], dep = [];
+  (state.invoices||[]).forEach(inv=>{ if(!inv || inv.saleId!==uid) return; const f = invSaleFlow(inv, maps); if(f==='packed') return; (f==='pending' ? pend : dep).push(inv); });
+  return {pend, dep}; }
+function invRevUid(inv){ return (inv && (inv.revSaleId || inv.saleId)) || ''; } // người được tính doanh số của đơn
 function handoverSelfOf(uid){ return (state.selfLeads||[]).filter(l=>l && l.userId===uid && String(l.status||'').trim()!=='Đã chốt' && !l.invoiceId); }
 function openHandover(fromId){
   const me = currentUser(), u = state.users.find(x=>x.id===fromId); if(!me || me.role!=='general_manager' || !handoverIsSale(u)) return;
   const cands = state.users.filter(x=>x.id!==fromId && handoverIsSale(x) && !userResigned(x)).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
-  const nL = handoverLeadsOf(fromId).length, nS = handoverSelfOf(fromId).length;
+  const nL = handoverLeadsOf(fromId).length, nS = handoverSelfOf(fromId).length, HI = handoverInvOf(fromId), nIP = HI.pend.length, nID = HI.dep.length;
   let m = document.getElementById('handoverModal'); if(!m){ m = document.createElement('div'); m.id = 'handoverModal'; m.className = 'modal-backdrop'; document.body.appendChild(m); }
   m.innerHTML = `<div class="modal" style="max-width:440px;"><h2>🔁 Bàn giao data của ${escHtml(u.name)}</h2>
     <p style="margin:6px 0 10px; color:var(--ink-soft); font-size:13.5px;">Data được <b>chuyển</b> sang người mới (không nhân đôi). Nguồn MKT giữ nguyên → người mới chốt đơn, doanh số vẫn về đúng MKT. Đơn đã chốt, doanh số, báo cáo cũ vẫn tính cho ${escHtml(u.name)}.</p>
     <div class="detail-row"><span class="k">Data đang chăm sóc (chưa chốt)</span><span class="v"><b>${nL}</b></span></div>
     <div class="detail-row"><span class="k">Data tự tìm (chưa chốt)</span><span class="v"><b>${nS}</b></span></div>
+    <div class="detail-row"><span class="k" title="Chuyển hẳn sang người mới — người mới chăm khách tới lúc cọc, doanh số tính cho người mới">🧾 Đơn chờ cọc</span><span class="v"><b>${nIP}</b></span></div>
+    <div class="detail-row"><span class="k" title="Người mới xử lý tiếp kho / vận đơn — doanh số vẫn tính cho ${escHtml(u.name)}">🧾 Đơn đã cọc chưa lên vận đơn</span><span class="v"><b>${nID}</b></span></div>
+    <p style="margin:4px 0 0; font-size:12.5px; color:var(--ink-soft);">Đơn chờ cọc: doanh số tính cho người mới. Đơn đã cọc: người mới xử lý tiếp, doanh số vẫn tính cho ${escHtml(u.name)}. Abit không đổi.</p>
     <label style="display:block; margin:12px 0 4px; font-weight:700;">Chuyển cho</label>
     <select id="handoverTo" style="width:100%;"><option value="">— Chọn Sale nhận —</option>${cands.map(x=>`<option value="${x.id}">${escHtml(x.name)} · ${escHtml(x.branchId ? branchName(x.branchId) : '')}</option>`).join('')}</select>
     ${userResigned(u) ? '' : `<label style="display:flex; gap:8px; align-items:center; margin:12px 0 0; cursor:pointer;"><input type="checkbox" id="handoverResign" checked style="width:16px; height:16px; margin:0;"> Cho ${escHtml(u.name)} nghỉ việc luôn (khoá đăng nhập)</label>`}
     <p style="margin:10px 0 0; font-size:12.5px; color:var(--ink-soft);">Quà vòng quay ${escHtml(u.name)} chưa nhận vẫn nằm ở mục "Quà chờ trao" — anh tự chọn trao hoặc bỏ qua.</p>
-    <div class="actions"><button class="btn-ghost" onclick="document.getElementById('handoverModal').classList.remove('show')">Huỷ</button><button class="btn-primary" ${nL + nS ? '' : 'disabled style="opacity:.5"'} onclick="doHandover('${fromId}')">Bàn giao ${nL + nS} data</button></div></div>`;
+    <div class="actions"><button class="btn-ghost" onclick="document.getElementById('handoverModal').classList.remove('show')">Huỷ</button><button class="btn-primary" ${nL + nS + nIP + nID ? '' : 'disabled style="opacity:.5"'} onclick="doHandover('${fromId}')">Bàn giao ${nL + nS} data${nIP + nID ? ' + ' + (nIP + nID) + ' đơn' : ''}</button></div></div>`;
   m.classList.add('show');
 }
 function doHandover(fromId){
@@ -22959,15 +22967,24 @@ function doHandover(fromId){
   L.forEach(l=>{ const log = (Array.isArray(l.handLog) ? l.handLog : []).concat([entry]).slice(-10);
     Object.assign(upL, {[l.id+'/assignedTo']: to.id, [l.id+'/assignedToName']: to.name, [l.id+'/handedFrom']: u.id, [l.id+'/handedAt']: now, [l.id+'/handLog']: log}); });
   S.forEach(l=>{ Object.assign(upS, {[l.id+'/userId']: to.id, [l.id+'/handedFrom']: u.id, [l.id+'/handedAt']: now}); if('userName' in l) upS[l.id+'/userName'] = to.name; });
-  const jobs = []; if(L.length) jobs.push(fbLeads.update(upL)); if(S.length) jobs.push(fbSelfLeads.update(upS));
+  const HI = handoverInvOf(fromId), upI = {};
+  HI.pend.concat(HI.dep).forEach(inv=>{ const b = `invoices/${inv.id}/`, dep = HI.dep.includes(inv);
+    Object.assign(upI, {[b+'saleId']: to.id, [b+'saleName']: to.name, [b+'handedFrom']: u.id, [b+'handedFromName']: u.name, [b+'handedAt']: now});
+    if(dep){ upI[b+'revSaleId'] = inv.revSaleId || u.id; upI[b+'revSaleName'] = inv.revSaleName || inv.saleName || u.name; }
+    const ps = (state.packStatus||[]).find(x=>x && x.id===inv.id), pp = (state.packPrints||[]).find(x=>x && x.id===inv.id);
+    if(ps) upI[`packStatus/${inv.id}/saleId`] = to.id; if(pp) upI[`packPrints/${inv.id}/saleId`] = to.id; });
+  const jobs = []; if(L.length) jobs.push(fbLeads.update(upL)); if(S.length) jobs.push(fbSelfLeads.update(upS)); if(Object.keys(upI).length) jobs.push(fbRoot.update(upI));
   Promise.all(jobs).then(()=>{
     L.forEach(l=>{ l.assignedTo = to.id; l.assignedToName = to.name; l.handedFrom = u.id; l.handedAt = now; });
     S.forEach(l=>{ l.userId = to.id; l.handedFrom = u.id; l.handedAt = now; if('userName' in l) l.userName = to.name; });
-    const uu = {handedTo: {id: to.id, name: to.name, at: now, n: L.length + S.length, by: me.name || ''}};
+    HI.dep.forEach(inv=>{ if(!inv.revSaleId){ inv.revSaleId = u.id; inv.revSaleName = inv.saleName || u.name; } });
+    HI.pend.concat(HI.dep).forEach(inv=>{ inv.saleId = to.id; inv.saleName = to.name; inv.handedFrom = u.id; inv.handedFromName = u.name; inv.handedAt = now;
+      const ps = (state.packStatus||[]).find(x=>x && x.id===inv.id), pp = (state.packPrints||[]).find(x=>x && x.id===inv.id); if(ps) ps.saleId = to.id; if(pp) pp.saleId = to.id; });
+    const uu = {handedTo: {id: to.id, name: to.name, at: now, n: L.length + S.length, inv: HI.pend.length + HI.dep.length, by: me.name || ''}};
     if(resign && !userResigned(u)){ Object.assign(uu, {loginBlocked: true, blockedAt: now, blockedBy: me.name}); u.loginBlocked = true; u.blockedAt = now; }
     u.handedTo = uu.handedTo; fbUpdateUser(u.id, uu);
     document.getElementById('handoverModal').classList.remove('show');
-    showToast(`✅ Đã bàn giao ${L.length + S.length} data từ ${u.name} sang ${to.name}${resign ? ' · đã cho nghỉ việc' : ''}`);
+    showToast(`✅ Đã bàn giao ${L.length + S.length} data${HI.pend.length + HI.dep.length ? ' + ' + (HI.pend.length + HI.dep.length) + ' đơn' : ''} từ ${u.name} sang ${to.name}${resign ? ' · đã cho nghỉ việc' : ''}`);
     onDataChanged(); renderMgrSettings();
   }).catch(e=>{ console.error(e); showToast('Bàn giao chưa xong — kiểm tra mạng rồi bấm lại (data đã chuyển sẽ không bị chuyển 2 lần)'); });
 }

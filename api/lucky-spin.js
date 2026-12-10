@@ -214,7 +214,7 @@ async function dayMetric(D, uid, u, pool, day) {
       }
     } else { // Sale: doanh số ĐÃ CỌC hôm nay (theo giờ đánh dấu cọc — giống phần Mục tiêu)
       const snap = await D.ref('invoices').orderByChild('depositLink/markedAt').startAt(dayStart).endAt(dayStart + 86400000 - 1).once('value');
-      snap.forEach(c => { const v = c.val(); if (v && v.saleId === uid && v.depositLink) revenue += Number(v.totalAmount) || 0; });
+      snap.forEach(c => { const v = c.val(); if (v && (v.revSaleId || v.saleId) === uid && v.depositLink) revenue += Number(v.totalAmount) || 0; });
     }
     return {revenue, revenue2};
 }

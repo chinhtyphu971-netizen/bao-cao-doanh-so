@@ -129,7 +129,8 @@ module.exports = async (req, res)=>{
     let doneParts = dedupParts((inv.abit && inv.abit.parts) || {});
     if(inv.abit && inv.abit.invoice_no && (!parts || parts.every(p=>doneParts[p.i] && doneParts[p.i].invoice_no))) return res.json({ok:true, invoice_no: inv.abit.invoice_no, existed:true}); // đã đẩy rồi → không tạo trùng
     // Tên đăng nhập Abit của Sale (Quản lý chung điền ở Cài đặt → Sửa). Chưa có → KHÔNG đẩy, tránh Abit chia đơn ngẫu nhiên
-    const username = inv.saleId ? String((await D.ref('users/' + inv.saleId + '/abitAccount').once('value')).val() || '').trim() : '';
+    const abitUid = inv.revSaleId || inv.saleId; /* đơn bàn giao: Abit vẫn theo người cũ */
+    const username = abitUid ? String((await D.ref('users/' + abitUid + '/abitAccount').once('value')).val() || '').trim() : '';
     if(!username) return res.status(400).json({ok:false, error:'Sale của đơn chưa có tên đăng nhập Abit — Quản lý chung vào Cài đặt → Sửa để điền'});
     // Khoá 60 giây chống đẩy 2 lần cùng lúc
     lockRef = D.ref('abitLocks/' + id);
