@@ -12957,15 +12957,19 @@ function luckyEarlyExp(d, prize){ if(!prize || !/về sớm/i.test(String(prize.
 // 🏷️ Lọc Quà chờ trao theo nhóm: Văn phòng (Sale, MKT, quản lý) / Kho (kho, đóng gói, in hình)
 let luckyPendGrp = 'all'; const LUCKY_KHO_ROLES = ['warehouse','packer','printer'];
 function luckyPendGrpOf(uid){ const u = (state.users||[]).find(x=>x.id===uid); return u && LUCKY_KHO_ROLES.includes(u.role) ? 'kho' : 'vp'; }
-function luckyPendSkip(d, r){ if(!r || !r.uid || !r.prize || r.revoked || r.given || (r.prize.kind || 'manual')!=='manual') return true; if(luckyPendGrp!=='all' && luckyPendGrpOf(r.uid)!==luckyPendGrp) return true; return !!luckyEarlyExp(d, r.prize); } // 🕐 giải "Về sớm" không cần Quản lý trao — bạn đó tự bấm "Dùng hôm nay" ở 🎁 Quà của tôi
+// 🔎 Chọn riêng 1 người / 1 loại quà (ô chọn cạnh nút nhóm) — '' = tất cả
+let luckyPendUid = '', luckyPendTk = '';
+function luckyPendTypeKey(r){ const nm = String(r.prize.name || r.prize.short || ''); let m;
+  if(!luckyIsGrand(r.prize) && (m = nm.match(/(\d+)\s*sao/i))) return {t: 'sao', qty: Number(m[1]), nm};
+  if(!luckyIsGrand(r.prize) && (m = nm.match(/(\d+)\s*k\b/i))) return {t: 'cash', qty: Number(m[1]) * 1000, nm};
+  return {t: 'q:' + nm, qty: 1, nm}; }
+function luckyPendSkip(d, r, noSel){ if(!r || !r.uid || !r.prize || r.revoked || r.given || (r.prize.kind || 'manual')!=='manual') return true; if(luckyPendGrp!=='all' && luckyPendGrpOf(r.uid)!==luckyPendGrp) return true;
+  if(!noSel && luckyPendUid && r.uid!==luckyPendUid) return true; if(!noSel && luckyPendTk && luckyPendTypeKey(r).t!==luckyPendTk) return true; return !!luckyEarlyExp(d, r.prize); } // 🕐 giải "Về sớm" không cần Quản lý trao — bạn đó tự bấm "Dùng hôm nay" ở 🎁 Quà của tôi
 // 🎁 Kiểu xem THEO LOẠI QUÀ: gộp mọi người trúng cùng 1 loại (⭐ sao, 💵 tiền mặt, 🍋 trà chanh…) → mua 1 lần, bấm "Đã trao" cả loại · bỏ tích người chưa nhận
 function luckyPendTypes(){ const days = Object.assign({}, luckyPendCache.data || {}, {[luckyDate]: luckyToday}), g = {};
   Object.entries(days).forEach(([d, day])=>Object.entries(day || {}).forEach(([k, r])=>{
     if(luckyPendSkip(d, r)) return;
-    const nm = String(r.prize.name || r.prize.short || ''); let m, t, qty = 1;
-    if(!luckyIsGrand(r.prize) && (m = nm.match(/(\d+)\s*sao/i))){ t = 'sao'; qty = Number(m[1]); }
-    else if(!luckyIsGrand(r.prize) && (m = nm.match(/(\d+)\s*k\b/i))){ t = 'cash'; qty = Number(m[1]) * 1000; }
-    else t = 'q:' + nm;
+    const {t, qty, nm} = luckyPendTypeKey(r);
     const T = g[t] || (g[t] = {t, name: t==='sao' ? 'Sao' : t==='cash' ? 'Tiền mặt' : nm, icon: t==='sao' ? '⭐' : t==='cash' ? '💵' : luckyIcon(r.prize), total: 0, ppl: {}});
     const P = T.ppl[r.uid] || (T.ppl[r.uid] = {uid: r.uid, name: r.name || '', qty: 0, items: []}); P.qty += qty; P.items.push(d + '/' + k); T.total += qty;
     const e = luckyEarlyExp(d, r.prize); if(e && (!P.exp || e < P.exp)) P.exp = e; }));
@@ -12996,8 +13000,14 @@ function luckyPendGroups(){ const days = Object.assign({}, luckyPendCache.data |
     else { const e = luckyEarlyExp(d, r.prize), key = e ? `${nm} (hạn ${fmtDate(e).slice(0,5)})` : nm; u.other[key] = (u.other[key] || 0) + 1; } }));
   return Object.values(g).sort((a, b)=>b.items.length - a.items.length || String(a.name).localeCompare(String(b.name))); }
 function luckyPendText(u){ return [u.stars ? `⭐ ${fmtMoney(u.stars)} sao (${fmtMoney(u.stars * 500)}đ)` : '', u.cash ? `💵 ${fmtMoney(u.cash)}đ tiền mặt` : '', ...Object.entries(u.other).map(([n, c])=>c > 1 ? `${n} ×${c}` : n)].filter(Boolean).join(' · '); }
-function luckyPendHtml(){ luckyPendLoad(); const L = luckyPendGroups(), byType = luckyPendMode==='type';
-  return `<div class="lk-pend"><div class="lk-pend-h"><h3>🎁 Quà chờ trao <span class="lk-pend-tabs"><button class="${byType ? 'on' : ''}" onclick="luckyPendMode='type'; renderLuckyMgrCard(true)">Theo loại quà</button><button class="${byType ? '' : 'on'}" onclick="luckyPendMode='person'; renderLuckyMgrCard(true)">Theo người</button></span><span class="lk-pend-tabs" style="margin-left:6px;">${[['all','Tất cả'],['vp','🏢 Văn phòng'],['kho','📦 Kho / in']].map(([k, v])=>`<button class="${luckyPendGrp===k ? 'on' : ''}" onclick="luckyPendGrp='${k}'; luckyPendOn={}; renderLuckyMgrCard(true)">${v}</button>`).join('')}</span></h3><span class="lucky-muted">${luckyPendCache.data ? `${L.length} người · ${L.reduce((a, u)=>a + u.items.length, 0)} giải (45 ngày gần nhất, mọi vòng${luckyPendGrp==='vp' ? ' · Văn phòng' : luckyPendGrp==='kho' ? ' · Kho / in' : ''})` : 'đang tải…'}</span></div>
+function luckyPendSelOpts(){ const days = Object.assign({}, luckyPendCache.data || {}, {[luckyDate]: luckyToday}), ppl = {}, ty = {};
+  Object.entries(days).forEach(([d, day])=>Object.entries(day || {}).forEach(([k, r])=>{ if(luckyPendSkip(d, r, true)) return; ppl[r.uid] = r.name || ppl[r.uid] || ''; const K = luckyPendTypeKey(r); ty[K.t] = K.t==='sao' ? '⭐ Sao' : K.t==='cash' ? '💵 Tiền mặt' : luckyIcon(r.prize) + ' ' + K.nm; }));
+  if(luckyPendUid && !(luckyPendUid in ppl)) luckyPendUid = ''; if(luckyPendTk && !(luckyPendTk in ty)) luckyPendTk = '';
+  const o = (v, l, cur)=>`<option value="${escHtml(v)}" ${v===cur ? 'selected' : ''}>${escHtml(l)}</option>`;
+  return `<select style="width:auto; max-width:170px; padding:3px 6px; font-size:12.5px;" onchange="luckyPendUid=this.value; luckyPendOn={}; renderLuckyMgrCard(true)" title="Chọn 1 người">${o('', '👤 Mọi người', luckyPendUid)}${Object.entries(ppl).sort((a, b)=>String(a[1]).localeCompare(String(b[1]), 'vi')).map(([u, n])=>o(u, n, luckyPendUid)).join('')}</select>`
+    + `<select style="width:auto; max-width:190px; padding:3px 6px; font-size:12.5px;" onchange="luckyPendTk=this.value; luckyPendOn={}; renderLuckyMgrCard(true)" title="Chọn 1 loại quà">${o('', '🎁 Mọi loại quà', luckyPendTk)}${Object.entries(ty).sort((a, b)=>(a[0]==='sao' ? 0 : a[0]==='cash' ? 1 : 2) - (b[0]==='sao' ? 0 : b[0]==='cash' ? 1 : 2) || String(a[1]).localeCompare(String(b[1]), 'vi')).map(([t, n])=>o(t, n, luckyPendTk)).join('')}</select>`; }
+function luckyPendHtml(){ luckyPendLoad(); const sel = luckyPendSelOpts(), L = luckyPendGroups(), byType = luckyPendMode==='type';
+  return `<div class="lk-pend"><div class="lk-pend-h"><h3>🎁 Quà chờ trao <span class="lk-pend-tabs"><button class="${byType ? 'on' : ''}" onclick="luckyPendMode='type'; renderLuckyMgrCard(true)">Theo loại quà</button><button class="${byType ? '' : 'on'}" onclick="luckyPendMode='person'; renderLuckyMgrCard(true)">Theo người</button></span><span class="lk-pend-tabs" style="margin-left:6px;">${[['all','Tất cả'],['vp','🏢 Văn phòng'],['kho','📦 Kho / in']].map(([k, v])=>`<button class="${luckyPendGrp===k ? 'on' : ''}" onclick="luckyPendGrp='${k}'; luckyPendOn={}; renderLuckyMgrCard(true)">${v}</button>`).join('')}</span><span style="display:inline-flex; gap:6px; margin-left:6px; vertical-align:middle;">${sel}</span></h3><span class="lucky-muted">${luckyPendCache.data ? `${L.length} người · ${L.reduce((a, u)=>a + u.items.length, 0)} giải (45 ngày gần nhất, mọi vòng${luckyPendGrp==='vp' ? ' · Văn phòng' : luckyPendGrp==='kho' ? ' · Kho / in' : ''})` : 'đang tải…'}</span></div>
     ${byType && L.length ? '<div class="lk-pend-list" style="display:block; max-height:420px;">' + luckyPendTypeHtml(luckyPendTypes()) + '</div>' : L.length ? '<div class="lk-pend-list">' + L.map(u=>`<div class="lk-pend-r"><b>${escHtml(u.name)}</b><span>${escHtml(luckyPendText(u))}</span><button class="lk-give sm" onclick="luckyGiveAll('${escHtml(u.uid)}')" title="Đánh dấu đã trao hết ${u.items.length} giải">Đã trao (${u.items.length})</button></div>`).join('') + '</div>' : (luckyPendCache.data ? '<div class="lucky-muted" style="padding:6px 0;">Không còn quà nào chờ trao.</div>' : '')}</div>`; }
 function luckyGiveAll(uid){ const me = currentUser(); if(!me || me.role!=='general_manager') return; const u = luckyPendGroups().find(x=>x.uid===uid); if(!u) return;
   askConfirm(`Đã trao hết quà cho ${u.name}?`, luckyPendText(u) + ` — ${u.items.length} giải sẽ được đánh dấu "Đã trao".`, ()=>{
@@ -18741,7 +18751,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-10f';
+const APP_BUILD = '2026-12-10g';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
