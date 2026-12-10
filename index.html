@@ -2404,7 +2404,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         <div class="card">
           <h2>Dán danh sách</h2>
           <p class="goal-hint">Bôi đen các cột trên Google Sheet (SĐT, Tên, Ghi chú…) → Copy → dán vào ô dưới. Mỗi dòng 1 khách, cột nào là SĐT app tự nhận ra. Số bị mất số 0 đầu (VD 912345678) app tự thêm lại. Data nhập ở đây <b>không cộng cho MKT</b> — kể cả số data lẫn đơn chốt, doanh thu.</p>
-          <div class="field" style="max-width:360px;"><label>Nguồn cho cả danh sách *</label><input id="recareSource" value="Chăm sóc lại" oninput="recareResetPreview()"></div>
+          <div style="display:flex; gap:12px; flex-wrap:wrap;"><div class="field" style="max-width:360px; flex:1 1 220px;"><label>Nguồn cho cả danh sách *</label><input id="recareSource" value="Chăm sóc lại" oninput="recareResetPreview()"></div>
+          <div class="field" style="max-width:360px; flex:1 1 220px;"><label>Giao cho</label><select id="recareAssign" onchange="recareResetPreview()"><option value="">🔁 Chia chung như data mới</option></select></div></div>
           <div class="field"><label>Danh sách</label><textarea id="recareText" rows="8" placeholder="0912345678	Chị Lan	mua tháng 3&#10;0987654321	Anh Minh&#10;909009009" oninput="recareResetPreview()"></textarea></div>
           <div class="login-error" id="recareErr"></div>
           <div id="recarePreview"></div>
@@ -12302,7 +12303,7 @@ function isEligibleForNewData(userId, date){ // (đã BỎ luật khoá khi tồ
   return isEligibleTodayByAttendance(userId, date);
 }
 function dailyReceivedCount(userId, date){ // 🎡 data thưởng vòng quay (luckyPrio) KHÔNG tính vào hạn mức 50/ngày
-  return state.leads.filter(l=>l.assignedTo===userId && l.distributedDate===date && !l.luckyPrio && !l.handedFrom).length; // data bàn giao không tính là data mới được chia
+  return state.leads.filter(l=>l.assignedTo===userId && l.distributedDate===date && !l.luckyPrio && !l.handedFrom && !l.recareDirect).length; // data bàn giao / giao thẳng chăm sóc lại không tính là data mới được chia
 }
 // Team nhận data do Quản lý chung / Quản lý Data TỰ TAY chọn (xem saveTodayRotationSelection),
 // không dùng thuật toán tự động "chờ lâu nhất" nữa. Phải chọn LẠI MỖI NGÀY — sang ngày mới,
@@ -18733,7 +18734,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-09p';
+const APP_BUILD = '2026-12-10a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19818,18 +19819,20 @@ function recareSubmit(){
   const {source, results} = recarePreviewResults;
   const valid = results.filter(x=>x.status==='valid');
   if(!valid.length) return;
-  askConfirm('Đưa data vào kho?', `${valid.length} số sẽ vào kho chung và được hệ thống chia cho Sale như data mới.`, ()=>{
+  const toId = (document.getElementById('recareAssign') || {}).value || '', to = toId ? state.users.find(x=>x.id===toId) : null; // 👤 10/12: giao thẳng cho 1 bạn Sale
+  askConfirm(to ? `Giao ${valid.length} số cho ${to.name}?` : 'Đưa data vào kho?', to ? `${valid.length} số sẽ giao thẳng cho ${to.name} (không qua kho chia chung, không tính vào hạn mức 50 data/ngày).` : `${valid.length} số sẽ vào kho chung và được hệ thống chia cho Sale như data mới.`, ()=>{
     const updates = {}, batch = 'b' + uid(), at = nowMs();
     valid.forEach(x=>{
       const lead = {id: 'recare_' + uid(), phone: x.phone, phoneNorm: normalizePhone(x.phone), source, importedAt: at,
         createdBy: u.id, createdByName: u.name, recare: true, recareBatch: batch};
       if(x.name){ lead.customerName = x.name; lead.mktName = x.name; }
+      if(to){ lead.assignedTo = to.id; lead.assignedToName = to.name || ''; lead.assignedAt = at; lead.distributedDate = todayStr(); lead.recareDirect = true; }
       const note = [x.oldNote, x.note].filter(Boolean).join(' · ');
       if(note) lead.note = note.slice(0, 500);
       updates[lead.id] = lead;
     });
     fbLeads.update(updates)
-      .then(()=>{ showToast(`Đã đưa ${valid.length} số vào kho — hệ thống sẽ chia cho Sale.`); try{ tryAutoDistribute(); }catch(e){} })
+      .then(()=>{ showToast(to ? `Đã giao ${valid.length} số cho ${to.name}.` : `Đã đưa ${valid.length} số vào kho — hệ thống sẽ chia cho Sale.`); if(!to){ try{ tryAutoDistribute(); }catch(e){} } })
       .catch(e=>{ console.error(e); showToast('Chưa lưu được — kiểm tra mạng rồi thử lại.'); });
     document.getElementById('recareText').value = '';
     recareResetPreview();
@@ -19837,6 +19840,9 @@ function recareSubmit(){
   });
 }
 function renderRecarePage(){
+  { const sel = document.getElementById('recareAssign'); if(sel){ const cur = sel.value; const all = (state.users||[]).filter(u=>u && (u.role==='staff' || u.role==='team_manager')).sort((a,b)=>(a.name||'').localeCompare(b.name||'','vi')), off = all.filter(u=>userInactive(u)), on = all.filter(u=>!userInactive(u)); // 10/12: người TẠM NGHỈ / ĐÃ NGHỈ lên đầu (giao data cũ cho tài khoản đó để nick của họ chăm sóc)
+    const opt = u=>`<option value="${u.id}" ${cur===u.id ? 'selected' : ''}>👤 ${escHtml(u.name || '')}${userInactive(u) ? ' · ' + escHtml(userInactiveLabel(u) || 'Đã nghỉ') : (u.branchId ? ' · ' + escHtml(branchName(u.branchId) || '') : '')}</option>`;
+    sel.innerHTML = '<option value="">🔁 Chia chung như data mới</option>' + (off.length ? `<optgroup label="⏸ Tạm nghỉ / đã nghỉ">${off.map(opt).join('')}</optgroup>` : '') + `<optgroup label="👥 Đang làm">${on.map(opt).join('')}</optgroup>`; } }
   const el = document.getElementById('recareRecent'); if(!el) return;
   const mine = state.leads.filter(l=>l.recare);
   const byBatch = {};
