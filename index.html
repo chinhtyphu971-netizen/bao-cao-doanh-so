@@ -9995,7 +9995,7 @@ function packStatusBadgeInner2(inv, pp, ps){
     const rdy = packReadyShort(ps); // Sale đã trả lời Gửi thiếu / Đổi mẫu → làm được ngay (ai cũng nhận bù được ở mục Đơn thiếu)
     return (rdy ? `<span class="pack-badge pack-ready" title="Sale đã trả lời — kho làm được ngay. Thiếu: ${escHtml(packShortText(ps.shortItems))}">✅ Làm ngay · ${ps.saleReply.choice==='partial' ? 'gửi thiếu' : 'đã đổi mẫu'}</span>`
       : `<span class="pack-badge pack-changed" title="${escHtml(packShortText(ps.shortItems))}">🟠 Chờ bù ${packMissTotal(ps)} sp</span>`) + `${rep0 ? ' ' + packWhoTag(rep0, 'Người báo thiếu') : ''}
-      <div class="pack-sub tbl-line">${rp}${clK ? ` · <b class="refill-claim-tag">📱 ${escHtml(clK.byName||'')} đang bù · ${packClaimMinutes(clK)} phút</b>${['warehouse','general_manager'].includes((currentUser()||{}).role) ? ` · <a href="#" class="pack-ph-link pack-release-link" onclick="event.preventDefault(); event.stopPropagation(); packClaimReleaseAsk('${inv.id}')">↩ Trả lại</a>` : ''}` : ''}${ph ? ' · ' + ph : ''}</div>`; }
+      <div class="pack-sub tbl-line">${rp}${ph ? ' · ' + ph : ''}</div>${clK ? `<div class="pack-sub" style="white-space:nowrap;"><b class="refill-claim-tag">📱 ${escHtml(clK.byName||'')} đang bù · ${packClaimMinutes(clK)} phút</b>${['warehouse','general_manager'].includes((currentUser()||{}).role) ? ` · <a href="#" class="pack-ph-link pack-release-link" onclick="event.preventDefault(); event.stopPropagation(); packClaimReleaseAsk('${inv.id}')">↩ Trả lại</a>` : ''}</div>` : ''}`; }
   const stt = packStatusOf(inv, pp);
   if(stt==='new') return '<span class="pack-badge pack-new">Chưa in</span>';
   if(stt==='changed') return `<span class="pack-badge pack-changed">⚠ Đã sửa sau khi in</span><div class="pack-sub">in lúc ${packTimeStr(pp.at)}${pp.n>1 ? ` · lần ${pp.n}` : ''}</div>`;
@@ -18747,7 +18747,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-11d';
+const APP_BUILD = '2026-12-11e';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
