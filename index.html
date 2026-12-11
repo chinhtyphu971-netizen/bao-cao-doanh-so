@@ -12033,7 +12033,7 @@ const TONE_EVENTS = [
   {key:'packReply', label:'Sale trả lời đơn thiếu', who:'Kho', roles: KHO_ROLES},
   {key:'packChange', label:'Sale sửa đơn sau khi in', who:'Kho', roles: KHO_ROLES},
   {key:'printNew', label:'Có đơn in mới', who:'Thợ in', roles: ['printer']},
-  {key:'attAlert', label:'⏰ Có người vào muộn / về sớm trên 30 phút', who:'Quản lý chung', roles: ['general_manager']},
+  {key:'attAlert', label:'⏰ Có người vào muộn / về sớm trên 20 phút', who:'Quản lý chung', roles: ['general_manager']},
   {key:'earlyUse', label:'🕐 Có người dùng phiếu về sớm', who:'Quản lý chung (tất cả) · quản lý team (người trong team)', roles: ['general_manager','team_manager','mkt_manager']},
   {key:'breakStart', label:'☕ Bắt đầu giải lao', who:'Mọi người (chấm công)', roles: null},
   {key:'breakEnd', label:'⏰ Hết giờ giải lao — vào làm', who:'Mọi người (chấm công)', roles: null},
@@ -12850,8 +12850,8 @@ function earlyNotifyListen(){ try{ if(earlyNotifyRef){ earlyNotifyRef.off(); ear
   earlyNotifyRef = fbRoot.child('earlyLog/' + d); const allTeams = me.role==='general_manager' || EARLY_NOTIFY_IDS.includes(me.id), myTeam = allTeams ? '' : attTeamKey(me);
   earlyNotifyRef.on('child_added', sn=>{ const v = sn.val(); if(!v || Number(v.at) <= seen) return; if(!allTeams){ const u = (state.users||[]).find(x=>x.id===sn.key); if(!u || !myTeam || attTeamKey(u) !== myTeam || u.id===me.id) return; } seen = Math.max(seen, Number(v.at)); try{ localStorage.setItem(seenKey, String(seen)); }catch(e){} pend.push(v); if(!tmr) tmr = setTimeout(flush, 1500); }); }catch(e){} }
 setInterval(()=>{ try{ if(earlyNotifyRef && earlyNotifyDay !== todayStr()) earlyNotifyListen(); }catch(e){} }, 600000); // qua ngày → nghe nhánh ngày mới
-// ⏰ 9/12: ai VÀO MUỘN hoặc VỀ SỚM quá 30 phút (theo máy chấm công) → báo quản lý (quản lý chung: tất cả · quản lý team: người trong team mình)
-const ATT_ALERT_MIN = 30;
+// ⏰ 9/12: ai VÀO MUỘN hoặc VỀ SỚM quá 20 phút (11/12, trước là 30) (theo máy chấm công) → báo quản lý (quản lý chung: tất cả · quản lý team: người trong team mình)
+const ATT_ALERT_MIN = 20; // 11/12: 30 → 20 phút
 let attAlertRef = null, attAlertDay = '', attAlertMap = null, attAlertPass = null;
 function attAlertListen(){ try{ if(attAlertRef){ attAlertRef.off(); attAlertRef = null; } const me = currentUser(); if(!me || me.role!=='general_manager') return; // 9/12: CHỈ quản lý chung nhận báo vào muộn / về sớm
   const d = todayStr(), seenKey = 'attAlertSeen_' + d; attAlertDay = d; let seen = {}; try{ seen = JSON.parse(localStorage.getItem(seenKey) || '{}') || {}; }catch(e){}
@@ -18747,7 +18747,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-11c';
+const APP_BUILD = '2026-12-11d';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
