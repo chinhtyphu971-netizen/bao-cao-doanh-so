@@ -17,7 +17,7 @@ function crmEval(daily, map, cfg, uid, today){
   if(!dates.length){ out.stale = true; return out; }
   out.stale = dates[dates.length - 1] < prevDay(today); // đêm qua CRM chưa gửi số
   const nicks = Object.keys(map || {}).filter(k => map[k] === uid);
-  // 📊 11/12: TRUNG BÌNH 3 ngày làm việc gần nhất (mỗi ngày ≥ minMsgs tin, tìm trong 10 ngày) — trung bình % của từng ngày (mỗi ngày nặng như nhau)
+  // 📊 11/12: TRUNG BÌNH 3 ngày làm việc gần nhất (mỗi ngày ≥ minMsgs tin, tìm trong 10 ngày) — cộng dồn tin CRM 3 ngày ÷ tổng tin 3 ngày
   let crm = 0, tot = 0, sumPct = 0; out.days = [];
   for(let i = dates.length - 1, lim = 0; i >= 0 && lim < 10 && out.days.length < AVG_DAYS; i--, lim++){
     const day = daily[dates[i]] || {}; let c1 = 0, t1 = 0;
@@ -25,7 +25,7 @@ function crmEval(daily, map, cfg, uid, today){
     if(t1 < minMsgs) continue;
     out.days.push(dates[i]); crm += c1; tot += t1; sumPct += c1 * 100 / t1;
   }
-  if(out.days.length){ out.pct = Math.round(sumPct / out.days.length); /* TB % từng ngày */ out.n = tot; out.crm = crm; out.date = out.days[0]; }
+  if(out.days.length){ out.pct = Math.round(crm * 100 / tot); /* cộng 3 ngày rồi chia */ out.n = tot; out.crm = crm; out.date = out.days[0]; }
   out.block = mode === 'block' && !out.stale && out.pct != null && out.pct < min;
   return out;
 }
