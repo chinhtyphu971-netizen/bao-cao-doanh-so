@@ -13084,6 +13084,20 @@ function attWeekKey(d){ const dt = new Date(d + 'T00:00:00'), wd = (dt.getDay() 
 function attTeamKey(u){ return u ? (u.branchId ? 'b:' + u.branchId : (u.mktBranchId ? 'm:' + u.mktBranchId : '')) : ''; }
 function attTeamName(k){ if(!k) return ''; const id = k.slice(2); return k[0]==='b' ? branchName(id) : mktBranchName(id); }
 function attDutySet(week, val){ const me = currentUser(); if(!me || me.role!=='general_manager') return; fbRoot.child('attDuty/' + week).set(val || null).then(()=>{ (attDuty = attDuty || {})[week] = val || null; showToast(val ? `🧹 Tuần từ ${fmtDate(week)}: ${attTeamName(val)} trực nhật` : 'Đã bỏ team trực nhật'); renderLuckyMgrCard(true); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng')); }
+// 🧹 12/12: từ CHIỀU THỨ 7 + CHỦ NHẬT mở app → team được chọn trực nhật TUẦN SAU nhận thông báo giữa màn hình (1 lần / tuần / máy)
+let attDutyNotifyTmr = null;
+function attDutyNotify(){
+  try{ const me = currentUser(); if(!me || !fbRoot || !ATT_ROLES.includes(me.role) || me.role==='general_manager') return;
+    const today = todayStr(), wd = new Date(today + 'T00:00:00').getDay(); if(!(wd===0 || (wd===6 && vnMinNow() >= 12 * 60))) return; // từ chiều thứ 7 (12:00) + Chủ nhật
+    const tm = new Date(today + 'T00:00:00'); tm.setDate(tm.getDate() + (wd===6 ? 2 : 1)); const wk = attWeekKey(toLocalDateStr(tm)), mine = attTeamKey(me); if(!mine) return;
+    const seenKey = 'dutySeen_' + wk + '_' + me.id; try{ if(localStorage.getItem(seenKey)) return; }catch(e){}
+    fbRoot.child('attDuty/' + wk).once('value').then(sn=>{ if(sn.val() !== mine) return;
+      const end = new Date(wk + 'T00:00:00'); end.setDate(end.getDate() + 6); const c = luckyConf('att') || {}, lim = attMin(c.inTime || '07:30') - ATT_DUTY_EARLY, hm = String(Math.floor(lim / 60)).padStart(2, '0') + ':' + String(lim % 60).padStart(2, '0');
+      try{ localStorage.setItem(seenKey, '1'); }catch(e){}
+      breakBellShow('🧹', `Tuần sau ${attTeamName(mine)} trực nhật`, `Từ ${fmtDate(wk).slice(0, 5)} đến ${fmtDate(toLocalDateStr(end)).slice(0, 5)}: các bạn chấm vào buổi sáng trước ${hm} để trực nhật — mỗi sáng đến sớm được +1 lượt quay chuyên cần.`);
+      try{ playEventTone('attAlert'); }catch(e){} }).catch(()=>{});
+  }catch(e){ console.error(e); }
+}
 function attNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/\b(sale|sales|mkt|ql|team)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim(); }
 function attMin(t){ const a = String(t).split(':'); return Number(a[0])*60 + Number(a[1]); }
 // 🕛 Tự chia buổi theo GIỜ CHẤM (không theo cách máy xếp cột): trước 12:30 = buổi sáng · 12:30–16:00 = vào chiều · sau 16:00 = ra về
@@ -18765,7 +18779,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-12d';
+const APP_BUILD = '2026-12-12e';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19163,7 +19177,8 @@ function enterApp(){
   try{ inboxListen(user); }catch(e){ console.error(e); } // 💬 hộp thư riêng
   setTimeout(()=>{ try{ datinaoTryOpen(); }catch(e){ console.error(e); } }, 1500); // 🧾 đơn chuyển từ app đặt in
   try{ soundStartWatch(user); }catch(e){ console.error(e); } // 🔇 theo dõi máy tắt chuông
-  try{ earlyNotifyListen(); attAlertListen(); }catch(e){ console.error(e); } /* 🔔 báo quản lý khi có người dùng phiếu về sớm */
+  try{ earlyNotifyListen(); attAlertListen(); }catch(e){ console.error(e); }
+  try{ attDutyNotify(); if(!attDutyNotifyTmr) attDutyNotifyTmr = setInterval(attDutyNotify, 30 * 60000); }catch(e){ console.error(e); } /* 🧹 chiều T7 + CN: báo team trực nhật tuần sau */ /* 🔔 báo quản lý khi có người dùng phiếu về sớm */
   try{ packOosListen(user); }catch(e){ console.error(e); } // ⛔ hàng tạm hết // ⏱️ thời gian khoá chưa gửi vận đơn (30/60 phút) // ⭐ khách thân thiết + mẫu tin nhắn (công ty + của tôi)
   if(!RINGTONE_SKIP_ROLES.includes(user.role)){ try{ ringtoneListen(); }catch(e){ console.error(e); } } // 🔔 nhạc chuông data mới (dùng chung) — bộ phận kho/in không cần
   checkNewLeadNotifications();
