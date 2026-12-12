@@ -58,51 +58,68 @@ module.exports = async (req, res)=>{
     const done = (await mapRef.once('value')).val();
     const now = Date.now();
 
-    if(ev === 'cancelled' || ev === 'updated'){
-      if(!done || !done.invoiceId) return res.json({ok: true, skipped: 'chưa có hoá đơn cho đơn này'});
-      const inv = (await D.ref('invoices/' + done.invoiceId).once('value')).val();
-      if(!inv) return res.json({ok: true, skipped: 'hoá đơn đã bị xoá', invoiceNumber: done.invoiceNumber});
-      if(ev === 'cancelled'){
-        await D.ref('invoices/' + done.invoiceId).update({shopCancelled: now, _u: admin.database.ServerValue.TIMESTAMP});
-        await mapRef.update({cancelledAt: now});
-        return res.json({ok: true, invoiceNumber: inv.invoiceNumber, note: inv.depositLink ? 'Hoá đơn đã cọc — Sale cần tự xử lý huỷ' : 'Đã báo huỷ cho Sale'});
-      }
-      if(inv.depositLink) { await D.ref('invoices/' + done.invoiceId).update({shopUpdatedAt: now, _u: admin.database.ServerValue.TIMESTAMP}); return res.json({ok: true, invoiceNumber: inv.invoiceNumber, note: 'Hoá đơn đã cọc — không tự sửa, Sale tự sửa'}); }
-      const products = (await D.ref('products').once('value')).val();
-      const {groups, unknown} = buildGroups(b.items, products);
-      if(!groups.length) return res.status(400).json({ok: false, error: 'Đơn không có món'});
-      const tq = groups.reduce((a, g)=>a + g.colorLines.reduce((s, l)=>s + l.qty, 0), 0), ta = groups.reduce((a, g)=>a + g.unitPrice * g.colorLines.reduce((s, l)=>s + l.qty, 0), 0);
-      const up = {productGroups: groups, totalQty: tq, totalAmount: ta, finalAmount: ta, customerName: String(b.customer_name || inv.customerName || ''), shipName: String(b.customer_name || ''), shipAddress: String(b.address || ''), shopNote: String(b.note || ''), shopShip: num(b.ship), shopUpdatedAt: now, updatedAt: now, _u: admin.database.ServerValue.TIMESTAMP};
-      const ph = cleanPhone(b.phone); if(ph){ up.customerPhone = ph; up.shipPhone = ph; }
-      await D.ref('invoices/' + done.invoiceId).update(up);
-      return res.json({ok: true, invoiceNumber: inv.invoiceNumber, unknownCodes: unknown});
+    const products = (await D.ref('products').once('value')).val();
+    const ph = cleanPhone(b.phone);
+    const content = ({groups})=>{ const tq = groups.reduce((a, g)=>a + g.colorLines.reduce((s, l)=>s + l.qty, 0), 0), ta = groups.reduce((a, g)=>a + g.unitPrice * g.colorLines.reduce((s, l)=>s + l.qty, 0), 0);
+      const o = {productGroups: groups, totalQty: tq, totalAmount: ta, finalAmount: ta, customerName: String(b.customer_name || 'Khách web'), shipName: String(b.customer_name || ''), shipAddress: String(b.address || ''),
+        shopNote: [b.note, b.sale_note].filter(Boolean).join(' · '), shopShip: num(b.ship), shopTotal: num(b.total), updatedAt: now, _u: admin.database.ServerValue.TIMESTAMP};
+      if(ph){ o.customerPhone = ph; o.shipPhone = ph; } return o; };
+    const itemsRec = (inv)=>{ const items = []; inv.productGroups.forEach(g=>g.colorLines.forEach(l=>items.push({code: String(g.productCode).toUpperCase(), name: g.productName, design: g.design || '', color: l.color, qty: l.qty}))); return items; };
+    // trạng thái hoá đơn đã có: đã đóng / đã sang Abit → khoá; đã cọc → Sale tự sửa
+    let inv = null, locked = '', deposited = false;
+    if(done && done.invoiceId){
+      inv = (await D.ref('invoices/' + done.invoiceId).once('value')).val();
+      if(inv){ const ps = (await D.ref('packStatus/' + done.invoiceId).once('value')).val() || {};
+        if(inv.abit && inv.abit.invoice_no) locked = 'Đơn đã sang Abit (' + inv.abit.invoice_no + '), không sửa/huỷ được từ web';
+        else if(ps.state === 'packed' || ps.state === 'partial') locked = 'Đơn đã đóng hàng, không sửa/huỷ được từ web';
+        deposited = !!inv.depositLink; }
+    }
+
+    if(ev === 'cancelled'){
+      if(!inv) return res.json({ok: true, note: 'App chưa có hoá đơn cho đơn này — không cần huỷ'});
+      if(locked) return res.status(409).json({ok: false, error: locked + ' — báo Sale/kho xử lý tay'});
+      await D.ref('invoices/' + done.invoiceId).update({shopCancelled: now, _u: admin.database.ServerValue.TIMESTAMP});
+      await mapRef.update({cancelledAt: now});
+      return res.json({ok: true, invoiceNumber: inv.invoiceNumber, note: deposited ? 'HĐ đã cọc — đã báo Sale xử lý huỷ' : 'Đã báo huỷ cho Sale'});
+    }
+
+    if(ev === 'updated'){
+      if(!inv) return res.status(404).json({ok: false, error: 'App chưa có hoá đơn cho đơn này — bấm Đẩy lại để tạo'});
+      if(locked) return res.status(409).json({ok: false, error: locked});
+      if(deposited) return res.status(409).json({ok: false, error: 'HĐ ' + inv.invoiceNumber + ' Sale đã xác nhận cọc — nhờ Sale sửa trong app'});
+      const c = buildGroups(b.items, products); if(!c.groups.length) return res.status(400).json({ok: false, error: 'Đơn không có món nào có mã sản phẩm (A54, Q19…)'});
+      const up = Object.assign(content(c), {shopUpdatedAt: now}); await D.ref('invoices/' + done.invoiceId).update(up);
+      await D.ref('invoiceItems/' + done.invoiceId).update({items: itemsRec(up), updatedAt: now});
+      return res.json({ok: true, invoiceNumber: inv.invoiceNumber, unknownCodes: c.unknown});
     }
 
     // confirmed
-    if(done && done.invoiceId) return res.json({ok: true, invoiceNumber: done.invoiceNumber, duplicate: true});
+    if(inv){ // đã có: gửi lại → trả số cũ; từng bị huỷ rồi chốt lại → khôi phục (bỏ dấu huỷ, cập nhật nội dung nếu còn sửa được)
+      if(inv.shopCancelled){
+        const up = {shopCancelled: null, shopRestoredAt: now, _u: admin.database.ServerValue.TIMESTAMP};
+        if(!locked && !deposited){ const c = buildGroups(b.items, products); if(c.groups.length) Object.assign(up, content(c)); }
+        await D.ref('invoices/' + done.invoiceId).update(up); await mapRef.update({cancelledAt: null});
+      }
+      return res.json({ok: true, invoiceNumber: inv.invoiceNumber, duplicate: true});
+    }
     const sale = b.sale || {}, map = cfg.saleMap || {};
-    const saleUid = map[norm(sale.slug)] || map[norm(sale.name)] || map[String(sale.id || '')] || cfg.defaultSale || '';
-    const u = saleUid ? (await D.ref('users/' + saleUid).once('value')).val() : null;
-    if(!u) return res.status(422).json({ok: false, error: `Chưa ghép người bán "${sale.name || sale.slug || ''}" với tài khoản trong app`});
-    const products = (await D.ref('products').once('value')).val();
-    const {groups, unknown} = buildGroups(b.items, products);
-    if(!groups.length) return res.status(400).json({ok: false, error: 'Đơn không có món'});
-    const iso = vnDay(now), invoiceNumber = await reserveNumber(D, iso);
-    const id = 'inv_shop_' + code.replace(/[^\w]/g, '').toLowerCase();
-    const totalQty = groups.reduce((a, g)=>a + g.colorLines.reduce((s, l)=>s + l.qty, 0), 0);
-    const totalAmount = groups.reduce((a, g)=>a + g.unitPrice * g.colorLines.reduce((s, l)=>s + l.qty, 0), 0);
-    const ph = cleanPhone(b.phone);
-    const inv = {id, invoiceNumber, invoiceDate: iso, customerName: String(b.customer_name || 'Khách web'), saleId: saleUid, saleName: u.name || '',
-      productGroups: groups, totalQty, totalAmount, deposit: 0, finalAmount: totalAmount, createdAt: now, updatedAt: now, ownOldCustomer: false,
-      leadSource: String(cfg.source || 'Web bán lẻ'), shipName: String(b.customer_name || ''), shipAddress: String(b.address || ''),
-      shopCode: code, shopNote: [b.note, b.sale_note].filter(Boolean).join(' · '), shopShip: num(b.ship), shopTotal: num(b.total), _u: admin.database.ServerValue.TIMESTAMP};
-    if(ph){ inv.customerPhone = ph; inv.shipPhone = ph; }
-    if(u.branchId) inv.teamId = u.branchId;
-    const items = []; groups.forEach(g=>g.colorLines.forEach(l=>items.push({code: String(g.productCode).toUpperCase(), name: g.productName, design: g.design || '', color: l.color, qty: l.qty})));
+    const saleUid = (b.sale ? (map[norm(sale.slug)] || map[norm(sale.name)] || map[String(sale.id || '')]) : '') || cfg.defaultSale || '';
+    if(!saleUid) return res.status(422).json({ok: false, error: b.sale ? `Chưa ghép người bán "${sale.name || sale.slug || ''}" với tài khoản app — báo quản lý` : 'Đơn chưa giao cho Sale nào — giao Sale rồi bấm Đẩy lại'});
+    const u = (await D.ref('users/' + saleUid).once('value')).val();
+    if(!u) return res.status(422).json({ok: false, error: 'Tài khoản Sale trong app không còn — báo quản lý'});
+    const c = buildGroups(b.items, products);
+    if(!c.groups.length) return res.status(400).json({ok: false, error: 'Đơn không có món nào có mã sản phẩm (A54, Q19…)'});
+    const unknown = c.unknown;
+    const iso = vnDay(now), invoiceNumber = (done && done.invoiceNumber) || await reserveNumber(D, iso); // HĐ bị xoá mà chốt lại → dựng lại đúng số cũ
+    const id = (done && done.invoiceId) || ('inv_shop_' + code.replace(/[^\w]/g, '').toLowerCase());
+    const base = {id, invoiceNumber, invoiceDate: (done && done.invoiceDate) || iso, saleId: saleUid, saleName: u.name || '', deposit: 0, createdAt: now, ownOldCustomer: false,
+      leadSource: String(cfg.source || 'Web bán lẻ'), shopCode: code};
+    const newInv = Object.assign(base, content(c));
+    if(u.branchId) newInv.teamId = u.branchId;
     await D.ref().update({
-      ['invoices/' + id]: inv,
-      ['invoiceItems/' + id]: {id, invoiceNumber, saleName: inv.saleName, invoiceDate: iso, createdAt: now, deposited: false, oldCustomer: false, depositAt: null, items, updatedAt: now},
-      ['shopOrders/' + code.replace(/[.#$\[\]/]/g, '_')]: {invoiceId: id, invoiceNumber, saleId: saleUid, at: now}
+      ['invoices/' + id]: newInv,
+      ['invoiceItems/' + id]: {id, invoiceNumber, saleName: newInv.saleName, invoiceDate: newInv.invoiceDate, createdAt: now, deposited: false, oldCustomer: false, depositAt: null, items: itemsRec(newInv), updatedAt: now},
+      ['shopOrders/' + code.replace(/[.#$\[\]/]/g, '_')]: {invoiceId: id, invoiceNumber, invoiceDate: newInv.invoiceDate, saleId: saleUid, at: now}
     });
     return res.json({ok: true, invoiceNumber, invoiceId: id, unknownCodes: unknown});
   }catch(e){
