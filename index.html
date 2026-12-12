@@ -2268,8 +2268,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         <div class="nav-item" data-page="mktMyLeadsList" onclick="goPage('mktMyLeadsList')"><span class="label">📋 Danh sách data</span></div>
         <div class="nav-item" data-page="mktRevenue" onclick="goPage('mktRevenue')"><span class="label">💵 Doanh thu Nguồn</span></div>
         <div class="nav-item" data-page="videoShoots" onclick="goPage('videoShoots')"><span class="label">📝 Note diễn viên</span></div>
+        <div class="nav-item nav-mkt-inv" data-page="invoices" onclick="goPage('invoices')" style="display:none;"><span class="label">🧾 Hoá đơn</span></div>
       </div>
       <div id="navMktManager" style="display:none;">
+        <div class="nav-item nav-mkt-inv" data-page="invoices" onclick="goPage('invoices')" style="display:none;"><span class="label">🧾 Hoá đơn</span></div>
         <div class="nav-item" data-page="mktReport" onclick="goPage('mktReport')"><span class="label">🧾 Nộp báo cáo</span></div>
         <div class="nav-item" data-page="mktManagerStats" onclick="goPage('mktManagerStats')"><span class="label">📊 Thống kê team MKT</span></div>
         <div class="nav-item" data-page="mktReportsAdmin" onclick="goPage('mktReportsAdmin')"><span class="label">🗂️ Báo cáo team MKT</span></div>
@@ -4024,6 +4026,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <label class="field" id="editUserNoReportRow" style="display:none; flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
       <input type="checkbox" id="editUserNoReport" style="width:auto; min-height:0;">
       <span>📋 <b>Không cần làm báo cáo</b> <span style="color:var(--ink-soft); font-size:12px;">(nick test / người không làm báo cáo — không hiện "chưa nộp", không bị khoá nhập data)</span></span>
+    </label>
+    <label class="field" id="editUserCanInvoiceRow" style="display:none; flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+      <input type="checkbox" id="editUserCanInvoice" style="width:auto; min-height:0;">
+      <span>🧾 <b>Được lên hoá đơn (như Sale)</b> <span style="color:var(--ink-soft); font-size:12px;">(MKT kiêm bán: có mục Hoá đơn, đơn đứng tên mình, kho báo thiếu / vận đơn về mình — các phần khác vẫn là MKT)</span></span>
     </label>
     <label class="field" id="editUserCanPackersRow" style="display:none; flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
       <input type="checkbox" id="editUserCanPackers" style="width:auto; min-height:0;">
@@ -8299,7 +8305,7 @@ function shipLineHtml(inv, ps){
   if(shipHoldActive(ps)) return `<div class="pack-sale-badge printed">⏸ Hoãn gửi tới ${escHtml(ps.shipHold.until.split('-').reverse().join('/'))} — ${escHtml(ps.shipHold.reason||'')} <a href="#" class="pack-ph-link" onclick="event.preventDefault(); event.stopPropagation(); shipHoldOpen('${inv.id}')">sửa</a> · <a href="#" class="pack-ph-link" onclick="event.preventDefault(); event.stopPropagation(); shipOpen('${inv.id}')">lên vận đơn</a></div>`;
   // Đơn đã có trên Abit → Sale chỉ cần bấm "Gửi vận đơn" trên Abit, mã tự về; nhập tay chỉ để dự phòng
   const kho = !shipSaleMode();
-  if(inv && inv.abit && inv.abit.invoice_no) return `<div class="pack-sale-badge printed">⏳ Chờ mã từ Abit — vào Abit mở đơn <b>${escHtml(inv.abit.invoice_no)}</b>, <b>kiểm tra hàng + địa chỉ</b> rồi bấm <b>"Gửi vận đơn"</b> — mã tự về${kho ? (PACK_SALE_ROLES.includes((currentUser()||{}).role) ? ` · <button class="btn-small btn-primary" style="margin-left:4px;" onclick="event.stopPropagation(); shipOpen('${inv.id}')">✍️ Nhập mã vận đơn</button>` : ` · <a href="#" class="pack-ph-link" onclick="event.preventDefault(); event.stopPropagation(); shipOpen('${inv.id}')">nhập tay (Kho/QL)</a>`) : ', không cần nhập'}</div>`;
+  if(inv && inv.abit && inv.abit.invoice_no) return `<div class="pack-sale-badge printed">⏳ Chờ mã từ Abit — vào Abit mở đơn <b>${escHtml(inv.abit.invoice_no)}</b>, <b>kiểm tra hàng + địa chỉ</b> rồi bấm <b>"Gửi vận đơn"</b> — mã tự về${kho ? (userCanInvoice(currentUser()) ? ` · <button class="btn-small btn-primary" style="margin-left:4px;" onclick="event.stopPropagation(); shipOpen('${inv.id}')">✍️ Nhập mã vận đơn</button>` : ` · <a href="#" class="pack-ph-link" onclick="event.preventDefault(); event.stopPropagation(); shipOpen('${inv.id}')">nhập tay (Kho/QL)</a>`) : ', không cần nhập'}</div>`;
   return `<div class="pack-sale-actions"><button class="btn-small btn-primary ship-btn" onclick="event.stopPropagation(); shipOpen('${inv.id}')">${kho ? '🚚 Lên vận đơn (nhập tay)' : '🏪 Lấy tại cửa hàng / gửi xe'}</button></div>`;
 }
 let shipInvId = null;
@@ -8309,7 +8315,7 @@ function shipFillCarriers(){ const dl = document.getElementById('shipCarrierList
 // 🚫 Sale KHÔNG tự gõ mã vận đơn nữa (hay gõ sai / dán nhầm): đơn có trên Abit → mã tự về; Sale chỉ chọn cách gửi KHÔNG cần mã.
 // Kho / Quản lý chung vẫn nhập tay đủ hãng + mã (trường hợp đặc biệt), có kiểm tra trùng mã & sai mẫu SPX.
 const SHIP_SALE_CARRIERS = ['Khách lấy tại cửa hàng','Gửi xe khách','Tự giao','Grab / Be giao','Ahamove'];
-function shipSaleMode(){ const r = (currentUser()||{}).role; return PACK_SALE_ROLES.includes(r) && !saleManualShip; } // QL bật "Cho Sale nhập tay" → Sale dùng như Kho (đủ hãng + mã, vẫn kiểm tra trùng)
+function shipSaleMode(){ const r = (currentUser()||{}).role; return userCanInvoice(currentUser()) && !saleManualShip; } // QL bật "Cho Sale nhập tay" → Sale dùng như Kho (đủ hãng + mã, vẫn kiểm tra trùng)
 function shipOpen(invId){
   shipFillCarriers();
   const inv = packInvById(invId); const ps = packStatusMap()[invId]; if(!inv || !ps) return;
@@ -8430,8 +8436,10 @@ function packDoneAck(){
 // Sale (Nhân viên / Quản lý team) tự nhặt & đóng ĐƠN CỦA CHÍNH MÌNH: quét QR phiếu, hoặc bấm "📦 Đóng" ở dòng hoá đơn.
 // Ghi người đóng = chính Sale đó (đánh dấu bySale), vẫn bắt buộc ảnh, vẫn tick từng dòng như kho.
 const PACK_SALE_ROLES = ['staff','team_manager'];
-function packCanUse(u){ return !!(u && (['general_manager','warehouse','packer'].includes(u.role) || PACK_SALE_ROLES.includes(u.role))); }
-function packIsSale(u){ return !!(u && PACK_SALE_ROLES.includes(u.role)); }
+// 🧾 12/12: MKT được tick "Được lên hoá đơn" → làm hoá đơn như Sale (đơn đứng tên mình, nhận báo thiếu / vận đơn từ kho), các phần khác vẫn là MKT
+function userCanInvoice(u){ return !!(u && (PACK_SALE_ROLES.includes(u.role) || ((u.role==='mkt' || u.role==='mkt_manager') && u.canInvoice))); }
+function packCanUse(u){ return !!(u && (['general_manager','warehouse','packer'].includes(u.role) || userCanInvoice(u))); }
+function packIsSale(u){ return userCanInvoice(u); }
 
 
 
@@ -8513,7 +8521,7 @@ function packUrgDecide(invId, ok){
 // Sale: báo khi QL duyệt / không duyệt yêu cầu của mình
 let packUrgMineSeen = null;
 function packUrgSaleNotices(){
-  const me = currentUser(); if(!me || !PACK_SALE_ROLES.includes(me.role)) return;
+  const me = currentUser(); if(!me || !userCanInvoice(me)) return;
   const mine = (state.packUrgent||[]).filter(u=>u && u.by===me.id && (u.approvedAt || u.rejectedAt));
   const key = 'urg_mine_seen_' + me.id;
   if(!packUrgMineSeen){ try{ packUrgMineSeen = JSON.parse(localStorage.getItem(key) || 'null'); }catch(e){} }
@@ -8630,7 +8638,7 @@ function packShortReporter(ps){ return ps.shortStaffId || ps.staffId || ''; }
 let packOos = {}, packOosSub = null;
 function packOosListen(user){
   if(packOosSub){ try{ packOosSub.off(); }catch(e){} packOosSub = null; } packOos = {};
-  if(!user || !fbRoot || !(['general_manager','warehouse','packer'].includes(user.role) || PACK_SALE_ROLES.includes(user.role))) return;
+  if(!user || !fbRoot || !(['general_manager','warehouse','packer'].includes(user.role) || userCanInvoice(user))) return;
   packOosSub = fbRoot.child('packOos');
   packOosSub.on('value', snap=>{ packOos = snap.val() || {}; try{ setTimeout(()=>{ packOosSaleNotify(); invOosWarnUpdate(); packOosPendingCheck(); if(currentPageId==='packInvoices') refillLiveRender(); }, 300); }catch(e){} if(['packInvoices','packDesk'].includes(currentPageId)) try{ currentPageId==='packDesk' ? renderPackDeskPage() : renderPackInvoicesPage(); }catch(e){} packOosRenderTile(); });
 }
@@ -8802,7 +8810,7 @@ function packOosDecide(key, isOos){
 // ----- ⏳ HÀNG TẠM HẾT — PHÍA SALE -----
 // Nhãn vàng "⏳ Chờ hàng về" trên hoá đơn của Sale (kèm ghi chú kho, VD "hàng về thứ 6") · báo khi có hàng lại · nhắc khi lên hoá đơn.
 function packOosSaleTagHtml(inv){
-  if(!oosSaleVisible() && PACK_SALE_ROLES.includes((currentUser()||{}).role)) return ''; // QL tắt hiển thị cho Sale
+  if(!oosSaleVisible() && userCanInvoice(currentUser())) return ''; // QL tắt hiển thị cho Sale
   const ps = packStatusMap()[inv.id]; if(ps && (ps.state==='packed' || ps.state==='partial')) return '';
   const h = packOosOfInv(inv); if(!h.length) return '';
   const noteOf = o=>o.note && !/^báo thiếu HĐ/i.test(o.note) ? String(o.note).replace(/^hàng\s+/i, '') : '';
@@ -8814,7 +8822,7 @@ function packOosSaleTagHtml(inv){
 }
 let packOosSalePrev = null;
 function packOosSaleNotify(){
-  const me = currentUser(); if(!me || !PACK_SALE_ROLES.includes(me.role)) return;
+  const me = currentUser(); if(!me || !userCanInvoice(me)) return;
   if(!oosSaleVisible()){ packOosSalePrev = null; return; } // QL tắt hiển thị cho Sale
   const smap = packStatusMap(), cur = {};
   (state.invoices||[]).forEach(inv=>{ if(!inv || inv.saleId!==me.id) return; const ps = smap[inv.id]; if(ps && (ps.state==='packed' || ps.state==='partial')) return;
@@ -8832,7 +8840,7 @@ function packOosSaleNotify(){
 function invOosWarnUpdate(){
   const wrap = document.getElementById('invoiceEditorWrap'); const d = currentInvoiceDraft; if(!wrap || !d) return;
   let el = document.getElementById('invOosWarn');
-  if(!oosSaleVisible() && PACK_SALE_ROLES.includes((currentUser()||{}).role)){ if(el) el.remove(); return; } // QL tắt hiển thị cho Sale
+  if(!oosSaleVisible() && userCanInvoice(currentUser())){ if(el) el.remove(); return; } // QL tắt hiển thị cho Sale
   const hit = {};
   (d.productGroups||[]).forEach(g=>(g.colorLines||[]).forEach(l=>{ if(!(Number(l.qty) > 0) || !g.productCode) return; const o = packOosMatch({code: g.productCode, color: l.color, size: l.size}); if(o) hit[o.id] = o; }));
   const list = Object.values(hit);
@@ -11020,7 +11028,7 @@ function packDeskReadyUi(){
 // Đăng nhập tài khoản Nhân viên đóng gói → chính là người đóng: quét xong tự ghi tên mình, mở app là tự điểm danh.
 // Kho trưởng / Quản lý chung mở Bàn đóng gói = máy chung: chạm chọn tên sau mỗi lần quét.
 let packAutoPresentDone = '';
-function packDeviceMe(){ const u = currentUser(); return (u && ((u.role==='packer' && !u.sharedDesk) || PACK_SALE_ROLES.includes(u.role))) ? u.id : 'shared'; } // tài khoản tick "Máy chung" → chọn tên sau mỗi lần quét
+function packDeviceMe(){ const u = currentUser(); return (u && ((u.role==='packer' && !u.sharedDesk) || userCanInvoice(u))) ? u.id : 'shared'; } // tài khoản tick "Máy chung" → chọn tên sau mỗi lần quét
 function packAutoPresent(){ return; // đã bỏ điểm danh (giữ hàm để không vỡ chỗ gọi)
   const me = packDeviceMe(); if(!me || me==='shared' || !fbPackPresence) return;
   const key = todayStr() + '|' + me; if(packAutoPresentDone===key) return;
@@ -18747,7 +18755,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-12a';
+const APP_BUILD = '2026-12-12b';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19038,7 +19046,7 @@ function setupRoleScopedListeners(user){
   // Kho / Đặt in tải ĐỦ hoá đơn (để in hoá đơn đóng hàng đúng mẫu Sale lên) — chỉ đọc, không tự xoá hoá đơn hết hạn
   // Nhân viên đóng gói chỉ cần hoá đơn ĐÃ CỌC (INVOICE_KEEP_DAYS ngày) → truy vấn theo depositLink/markedAt, bỏ đơn chờ cọc
   const packerCut = nowMs() - PACKER_INVOICE_DAYS*86400000; // TIẾT KIỆM DỮ LIỆU: bàn đóng gói chỉ cần đơn cọc gần đây
-  const invKey = !user ? 'none' : (r==='packer' ? 'deposited:' + todayStr() : ((r==='general_manager' || isWarehouse) ? 'all' : (isMkt ? 'none' : 'mine:'+user.id)));
+  const invKey = !user ? 'none' : (r==='packer' ? 'deposited:' + todayStr() : ((r==='general_manager' || isWarehouse) ? 'all' : ((isMkt && !userCanInvoice(user)) ? 'none' : 'mine:'+user.id)));
   attachScoped('invoices', invKey,
     invKey==='none' ? null : (invKey==='all' ? fbInvoices : (invKey.startsWith('deposited:') ? fbInvoices.orderByChild('depositLink/markedAt').startAt(packerCut) : fbInvoices.orderByChild('saleId').equalTo(user.id))),
     (arr)=>{
@@ -19058,7 +19066,7 @@ function setupRoleScopedListeners(user){
     onDataChanged();
   }, true);
   const kKey = (user && (r==='general_manager' || isWarehouse)) ? 'on' : 'none';
-  const pcKey = (user && (r==='general_manager' || isWarehouse || PACK_SALE_ROLES.includes(r))) ? 'on' : 'none';
+  const pcKey = (user && (r==='general_manager' || isWarehouse || userCanInvoice(user))) ? 'on' : 'none';
   attachScoped('packClaims', pcKey, pcKey==='on' ? fbPackClaims : null, (arr)=>{
     state.packClaims = arr; try{ setTimeout(packClaimSweepStale, 3000); }catch(e){}
     if(['packDesk','packInvoices'].includes(currentPageId) && !isUserActivelyEditing()) refreshCurrentPagePreservingScroll();
@@ -19084,7 +19092,7 @@ function setupRoleScopedListeners(user){
     const d = document.getElementById('packHistDetails'); if(currentPageId==='packInvoices' && d && d.open) renderPackPrintHistory();
     packCleanupOldBatches();
   }, true);
-  const piKey = (kKey==='on' || (user && PACK_SALE_ROLES.includes(r))) ? 'on' : 'none';
+  const piKey = (kKey==='on' || (user && userCanInvoice(user))) ? 'on' : 'none';
   attachScoped('productImagesIndex', piKey, piKey==='on' ? fbProductImagesIndex : null, (arr, raw)=>{
     state.pimgIndex = (raw && typeof raw==='object') ? raw : {};
     if(packPanel && document.getElementById('packPanelModal').classList.contains('show')) renderPackPanel();
@@ -19178,6 +19186,7 @@ function enterApp(){
   renderMyZaloLink(); // Nội quy: ẩn với Bàn đóng gói / Kho / Thợ in
   document.getElementById('navPrintOrder').style.display = (!isPrinter && (user.role==='general_manager' || isWarehouse || user.canOrderPrint)) ? 'block' : 'none';
   document.getElementById('navMkt').style.display = isMkt ? 'block' : 'none';
+  document.querySelectorAll('.nav-mkt-inv').forEach(el=>{ el.style.display = userCanInvoice(user) && (isMkt || isMktManager) ? '' : 'none'; }); // 🧾 MKT được lên hoá đơn
   document.getElementById('navMktManager').style.display = isMktManager ? 'block' : 'none';
   document.getElementById('navPersonal').style.display = (isDataManager || isMkt || isMktManager || isPrinter || isWarehouse || isPacker) ? 'none' : 'block';
   // Quản lý chung ít khi cần tự nộp báo cáo/xem data cá nhân — gộp gọn 3 mục này lại thành 1
@@ -19645,8 +19654,8 @@ function goPage(pageId){
   if(pageId==='printOrders' && u && !(u.role==='general_manager' || u.role==='warehouse' || u.canOrderPrint)){ pageId = u.role==='printer' ? 'printReport' : homePageForMe(); }
   if(pageId==='printOverview' && u && !['general_manager','warehouse'].includes(u.role)){ pageId = u.role==='printer' ? 'printReport' : 'mgrDashboard'; }
   if(pageId==='invoicesOverview' && u && u.role!=='general_manager' && !(u.role==='warehouse' && u.canViewDeposits)){ pageId = (u.role==='team_manager' || u.role==='data_manager') ? 'mgrLeads' : 'staffReport'; }
-  if(u && u.role==='mkt' && pageId!=='mktInput' && pageId!=='mktReport' && pageId!=='mktMyLeadsList' && pageId!=='mktRevenue' && pageId!=='videoShoots' && pageId!=='companyRules'){ pageId='mktMyLeadsList'; } // MKT: 5 trang này + Nội quy
-  if(u && u.role==='mkt_manager' && pageId!=='mktManagerStats' && pageId!=='mktReportsAdmin' && pageId!=='mktInput' && pageId!=='mktReport' && pageId!=='mktMyLeadsList' && pageId!=='mktRevenue' && pageId!=='videoShoots' && pageId!=='companyRules'){ pageId='mktMyLeadsList'; } // Quản lý team MKT: 6 trang này + Nội quy
+  if(u && u.role==='mkt' && !(pageId==='invoices' && userCanInvoice(u)) && pageId!=='mktInput' && pageId!=='mktReport' && pageId!=='mktMyLeadsList' && pageId!=='mktRevenue' && pageId!=='videoShoots' && pageId!=='companyRules'){ pageId='mktMyLeadsList'; } // MKT: 5 trang này + Nội quy
+  if(u && u.role==='mkt_manager' && !(pageId==='invoices' && userCanInvoice(u)) && pageId!=='mktManagerStats' && pageId!=='mktReportsAdmin' && pageId!=='mktInput' && pageId!=='mktReport' && pageId!=='mktMyLeadsList' && pageId!=='mktRevenue' && pageId!=='videoShoots' && pageId!=='companyRules'){ pageId='mktMyLeadsList'; } // Quản lý team MKT: 6 trang này + Nội quy
   if(expWant && expCanView(u)) pageId = 'expenses'; // 💰 Chi phí: ai được cấp quyền đều vào được, mọi vai trò
   else if(pageId==='expenses') pageId = homePageForMe();
   currentPageId = pageId;
@@ -24569,6 +24578,8 @@ function openEditUserModal(userId){
   document.getElementById('editUserAbit').value = u.abitAccount || '';
   document.getElementById('editUserNoReportRow').style.display = (me0 && me0.role==='general_manager' && ['staff','team_manager','mkt','mkt_manager'].includes(u.role)) ? 'flex' : 'none';
   document.getElementById('editUserNoReport').checked = !!u.noReport;
+  document.getElementById('editUserCanInvoiceRow').style.display = (me0 && me0.role==='general_manager' && ['mkt','mkt_manager'].includes(u.role)) ? 'flex' : 'none';
+  document.getElementById('editUserCanInvoice').checked = !!u.canInvoice;
   document.getElementById('editUserCanPackersRow').style.display = (me0 && me0.role==='general_manager' && u.role==='warehouse') ? 'flex' : 'none';
   document.getElementById('editUserCanPackers').checked = !!u.canManagePackers;
   document.getElementById('editUserCanDepositsRow').style.display = document.getElementById('editUserCanPackersRow').style.display;
@@ -24614,6 +24625,7 @@ function saveEditUser(){
     const newAbit = (document.getElementById('editUserAbit').value || '').trim();
     u.abitAccount = newAbit; patch.abitAccount = newAbit || null;
   }
+  if(document.getElementById('editUserCanInvoiceRow').style.display!=='none'){ u.canInvoice = !!document.getElementById('editUserCanInvoice').checked; patch.canInvoice = u.canInvoice || null; }
   if(document.getElementById('editUserNoReportRow').style.display!=='none'){
     u.noReport = !!document.getElementById('editUserNoReport').checked; patch.noReport = u.noReport || null;
   }
