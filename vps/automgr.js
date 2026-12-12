@@ -150,9 +150,9 @@ function distribute(S, apply) {
     if (!isPrio && penaltySkipLeft(S, person) > 0) {
       const pick = arr => arr.find(p => penaltySkipLeft(S, p) === 0 && !prior.has(p.id)) || arr.find(p => penaltySkipLeft(S, p) === 0);
       let alt = pick(pool), altSrc = pool;
-      if (!alt) { if (overflowPool === null) { overflowPool = buildLeadPool(otherIds); sortPool(overflowPool); } alt = pick(overflowPool); altSrc = overflowPool; }
+      // 12/12: không chuyển data phạt sang team không được chia — chỉ đổi trong 2 team được chọn
       if (!alt) { const myLeft = penaltySkipLeft(S, person); let best = null;
-        [[pool, pool], [overflowPool || [], overflowPool]].forEach(([arr, from]) => arr.forEach(p => { if (p === person) return; const l = penaltySkipLeft(S, p), pr = prior.has(p.id);
+        [[pool, pool]].forEach(([arr, from]) => arr.forEach(p => { if (p === person) return; const l = penaltySkipLeft(S, p), pr = prior.has(p.id);
           if (l < myLeft && (!best || l < best.l || (l === best.l && best.pr && !pr))) best = {p, l, pr, from}; }));
         if (best) { alt = best.p; altSrc = best.from; } }
       if (alt) { // penaltyRecordSkip(person) — đã cộng nợ → trừ nợ 1 + ghi dataSkips
