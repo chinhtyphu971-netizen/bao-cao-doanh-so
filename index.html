@@ -13837,7 +13837,7 @@ function rotSyncManual(){ const rot = state.dailyRotation, me = currentUser(); i
   .then(r=>{ if(r.committed) rotAutoCache = r.snapshot.val(); }).catch(e=>console.warn('rotSyncManual', e)).finally(()=>{ rotAutoBusy = false; }); }
 function autoRotationEnsure(){ if(state.dailyRotation && !state.dailyRotation.auto){ rotSyncManual(); return; }
   const me = currentUser(); if(!me || (me.role!=='general_manager' && me.role!=='data_manager') || rotAutoBusy || state.dailyRotation || rotBeforePick() || !rotTeams().length) return;
-  const today = todayStr(); if(!state.users.some(u=>isLeadEligibleRole(u) && !u.loginBlocked && (isCheckedInToday(u.id, today) || isManagerConfirmed(u.id, today)))) return; // 🏖️ ngày nghỉ (chưa bạn Sale nào điểm danh / chấm công) → KHÔNG xoay, giữ lượt cho ngày làm tiếp theo
+  const today = todayStr(); if(attOffSun(today)) return; /* 📅 13/12: Chủ nhật nghỉ chung → không xoay */ if(!state.users.some(u=>isLeadEligibleRole(u) && !u.loginBlocked && (isCheckedInToday(u.id, today) || isManagerConfirmed(u.id, today)))) return; // 🏖️ ngày nghỉ (chưa bạn Sale nào điểm danh / chấm công) → KHÔNG xoay, giữ lượt cho ngày làm tiếp theo
   rotAutoBusy = true; let rot = null;
   rotPrevLoad().then(()=>fbRoot.child('dataRotAuto').transaction(cur=>{ cur = rotEffective(cur || {}); if(cur.lastDate===today) return; const o = rotOrder(cur), next = (Number(cur.next)||0) % Math.max(1, o.length), off = rotOffAt(o, next);
     rot = {branchIds: o.filter(id=>!off.includes(id)), off, computedAt: nowMs(), setBy: '🔁 Tự xoay vòng', auto: true};
@@ -18792,7 +18792,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-13b';
+const APP_BUILD = '2026-12-13c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

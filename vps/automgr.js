@@ -53,6 +53,7 @@ function rotationEnsure(S, m, apply) {
     return {kind: 'manualSync', off};
   }
   if (rot || m < ROT_PICK_MIN || m >= DIST_START_MIN + 60 || !rotTeams(S).length) return null;
+  if (require('./attauto')._test.attOffSun(obj(store.get('goalSettings/sundays')), today)) return null; // 📅 13/12: Chủ nhật nghỉ chung → KHÔNG xoay (có người ghé điểm danh cũng không mất lượt team)
   if (!S.users.some(u => isLeadEligibleRole(u) && !u.loginBlocked && (S.checkins[u.id] || S.confirms[u.id]))) return null; // 🏖️ ngày nghỉ: chưa ai điểm danh → không xoay
   const cur = rotEffective(S, obj(G('dataRotAuto'))); if (cur.lastDate === today) return null;
   const o = rotOrder(S, cur), next = (Number(cur.next) || 0) % Math.max(1, o.length), off = rotOffAt(o, next);
