@@ -15,7 +15,7 @@ function note(msg) { const s = new Date(Date.now() + VN).toISOString().slice(11,
 // ---------- hằng số / hàm giống app ----------
 const ATT_VIP_STREAK = 6, ATT_FROM = '2026-12-01', ATT_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager', 'general_manager'];
 const ATT_DUTY_EARLY = 15, ATT_ZLINK_FROM = '2026-12-05';
-const ATT_NOON = 12 * 60 + 30, ATT_PM_END = 16 * 60, ATT_DUP_MIN = 60;
+const ATT_NOON = 12 * 60 + 30, ATT_PM_END = 16 * 60, ATT_DUP_MIN = 60, ATT_AO_FROM = 11 * 60, ATT_PO_FROM = 16 * 60 + 30; // 14/12: từ 11:00 / 16:30 luôn là RA
 const LUCKY_DEFAULT_ATT = {enabled: false, inTime: '08:00', outNoon: '11:30', inNoon: '13:30', outTime: '17:00', grace: 0, maxNeg: 3};
 const ATT_VKEY = {am: 'am', ao: 'amOut', pm: 'pm', po: 'pmOut'}, ATT_ORD = {am: 0, ao: 1, pm: 2, po: 3};
 function attMin(t) { const a = String(t).split(':'); return Number(a[0]) * 60 + Number(a[1]); }
@@ -23,8 +23,8 @@ function attSplit(list) { const P = Array.from(new Set(list.filter(Boolean))).so
   let amI = mn.findIndex(x => x < ATT_NOON); const pmI = mn.findIndex(x => x >= ATT_NOON && x < ATT_PM_END);
   if (amI >= 0 && mn.filter(x => x < ATT_NOON).length === 1 && mn[amI] >= 10 * 60) amI = -1;
   const am = amI >= 0 ? P[amI] : null, pm = pmI >= 0 ? P[pmI] : null;
-  const amOut = (() => { for (let i = mn.length - 1; i >= 0; i--) if (mn[i] < ATT_NOON && i !== amI && !(amI >= 0 && mn[i] - mn[amI] < ATT_DUP_MIN)) return P[i]; return null; })();
-  const pmOut = (() => { for (let i = mn.length - 1; i >= 0; i--) if (mn[i] >= ATT_NOON && i !== pmI && !(pmI >= 0 && mn[i] - mn[pmI] < ATT_DUP_MIN)) return P[i]; return null; })();
+  const amOut = (() => { for (let i = mn.length - 1; i >= 0; i--) if (mn[i] < ATT_NOON && i !== amI && !(amI >= 0 && mn[i] - mn[amI] < ATT_DUP_MIN && mn[i] < ATT_AO_FROM)) return P[i]; return null; })();
+  const pmOut = (() => { for (let i = mn.length - 1; i >= 0; i--) if (mn[i] >= ATT_NOON && i !== pmI && !(pmI >= 0 && mn[i] - mn[pmI] < ATT_DUP_MIN && mn[i] < ATT_PO_FROM)) return P[i]; return null; })();
   return {am, amOut, pm, pmOut}; }
 const dow = d => new Date(d + 'T00:00:00Z').getUTCDay();
 const dayShift = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') + k * 86400e3).toISOString().slice(0, 10);

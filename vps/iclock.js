@@ -45,15 +45,15 @@ function readRaw(req, max) {
 function kv(line) { const o = {}; line.split(/\t/).forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim().toLowerCase().replace(/^\S+\s+/, '')] = p.slice(i + 1).trim(); }); return o; }
 
 // ---- chia buổi (giống attSplit trong index.html): trước 12:30 = sáng · 12:30–16:00 = vào chiều · sau = ra về
-const NOON = 12 * 60 + 30, PM_END = 16 * 60, DUP_MIN = 60; // chấm thêm trong 60 phút sau giờ vào = bấm trùng → bỏ qua
+const NOON = 12 * 60 + 30, PM_END = 16 * 60, DUP_MIN = 60, AO_FROM = 11 * 60, PO_FROM = 16 * 60 + 30; // 14/12: từ 11:00 / 16:30 luôn là RA // chấm thêm trong 60 phút sau giờ vào = bấm trùng → bỏ qua
 const mn = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 function split(list) {
   const P = Array.from(new Set(list)).sort((x, y) => mn(x) - mn(y)), M = P.map(mn);
   let amI = M.findIndex(x => x < NOON); const pmI = M.findIndex(x => x >= NOON && x < PM_END);
   if (amI >= 0 && M.filter(x => x < NOON).length === 1 && M[amI] >= 600) amI = -1; // cả sáng chỉ 1 lần, lúc 10:00–12:29 → đó là ra trưa
   let amOut = null, pmOut = null;
-  for (let i = M.length - 1; i >= 0; i--) if (M[i] < NOON && i !== amI && !(amI >= 0 && M[i] - M[amI] < DUP_MIN)) { amOut = P[i]; break; }
-  for (let i = M.length - 1; i >= 0; i--) if (M[i] >= NOON && i !== pmI && !(pmI >= 0 && M[i] - M[pmI] < DUP_MIN)) { pmOut = P[i]; break; }
+  for (let i = M.length - 1; i >= 0; i--) if (M[i] < NOON && i !== amI && !(amI >= 0 && M[i] - M[amI] < DUP_MIN && M[i] < AO_FROM)) { amOut = P[i]; break; }
+  for (let i = M.length - 1; i >= 0; i--) if (M[i] >= NOON && i !== pmI && !(pmI >= 0 && M[i] - M[pmI] < DUP_MIN && M[i] < PO_FROM)) { pmOut = P[i]; break; }
   return {a: amI >= 0 ? P[amI] : null, b: amOut, c: pmI >= 0 ? P[pmI] : null, d: pmOut};
 }
 
