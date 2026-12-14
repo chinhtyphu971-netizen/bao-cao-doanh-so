@@ -126,7 +126,7 @@ function distribute(S, apply) {
   const rotIds = rotation ? (rotation.branchIds || []) : [];
   let pool = rotation ? buildLeadPool(rotIds).concat(buildAdminPool()) : [];
   const otherIds = rotation ? S.branches.map(b => b.id).filter(id => !rotIds.includes(id)) : [];
-  let overflowPool = null;
+  let overflowPool = null, cleanPool = null; // cleanPool: người đi làm của team KHÔNG bị phạt (không được chia hôm nay)
   const sortPool = arr => arr.sort((a, b) => lastDataAtSafe(a) - lastDataAtSafe(b));
   sortPool(pool);
   let spillMerged = false;
@@ -151,7 +151,10 @@ function distribute(S, apply) {
     if (!isPrio && penaltySkipLeft(S, person) > 0) {
       const pick = arr => arr.find(p => penaltySkipLeft(S, p) === 0 && !prior.has(p.id)) || arr.find(p => penaltySkipLeft(S, p) === 0);
       let alt = pick(pool), altSrc = pool;
-      // 12/12: không chuyển data phạt sang team không được chia — chỉ đổi trong 2 team được chọn
+      // 14/12: CẢ 2 team được chia đều đang bị phạt (không còn ai sạch nợ) → đẩy lượt sang team KHÔNG bị phạt (team đó không ai nợ, người đã đi làm)
+      if (!alt) { if (cleanPool === null) { const okIds = otherIds.filter(bid => { const M = penaltyMembers(S, bid); return M.length && M.every(m => penaltySkipLeft(S, m) === 0); }); cleanPool = buildLeadPool(okIds); sortPool(cleanPool); }
+        const c = pick(cleanPool); if (c) { alt = c; altSrc = cleanPool; } }
+      // 12/12: không chuyển sang team không được chia (trừ trường hợp 14/12 ở trên: team đó KHÔNG bị phạt)
       if (!alt) { const myLeft = penaltySkipLeft(S, person); let best = null;
         [[pool, pool]].forEach(([arr, from]) => arr.forEach(p => { if (p === person) return; const l = penaltySkipLeft(S, p), pr = prior.has(p.id);
           if (l < myLeft && (!best || l < best.l || (l === best.l && best.pr && !pr))) best = {p, l, pr, from}; }));
