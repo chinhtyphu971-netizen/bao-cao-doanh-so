@@ -18809,7 +18809,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-14f';
+const APP_BUILD = '2026-12-14g';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -20825,7 +20825,18 @@ function breakBellChime(){ try{ const ctx = window.__tingCtx || (window.__tingCt
       g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.35, at + 0.02); g.gain.exponentialRampToValueAtTime(0.001, at + 0.8); o.connect(g); g.connect(ctx.destination); o.start(at); o.stop(at + 0.85); }); }catch(e){} }
 const breakBellType = x=>x[4]==='breakEnd' || x[4]==='breakStart' ? x[4] : (x[1]==='⏰' ? 'breakEnd' : 'breakStart'); // mỗi mốc dùng chuông "giải lao" hay "vào làm" (chọn bài ở 🔔 Nhạc chuông)
 const breakBellMaxSec = ()=>breakBellCfg && breakBellCfg.maxSec != null ? Number(breakBellCfg.maxSec) || 0 : 0; // 0 = phát hết bài (mặc định) · riêng chuông giải lao, không ảnh hưởng chuông khác
-function breakBellStop(){ try{ if(window.__breakAudio){ window.__breakAudio.pause(); window.__breakAudio = null; } }catch(e){} }
+function breakBellStop(){ try{ if(window.__breakAudio){ window.__breakAudio.pause(); window.__breakAudio = null; } }catch(e){} try{ if(breakBellSrc){ breakBellSrc.stop(); breakBellSrc = null; } }catch(e){ breakBellSrc = null; } }
+// 🎵 14/12: các máy kêu LỆCH nhau vì tab chạy nền bị trình duyệt hãm hẹn giờ (tới ~1 phút) → hẹn giờ phát bằng ĐỒNG HỒ ÂM THANH (Web Audio, không bị hãm):
+//   giải mã bài nhạc trước ~1 phút, đặt sẵn giờ phát chính xác theo giờ máy chủ. Máy chưa bật được âm thanh (chưa chạm vào app) → cách cũ.
+let breakBellSrc = null; const breakBellSched = {};
+function breakBellCtx(){ return window.__tingCtx || (window.__tingCtx = new (window.AudioContext || window.webkitAudioContext)()); }
+function breakBellDecode(type){ try{ const cur = toneCurrent(type); if(!cur) return Promise.resolve(null);
+    const get = toneData[cur.libId] ? Promise.resolve(toneData[cur.libId]) : (typeof ringtoneGetData==='function' ? ringtoneGetData(cur.libId) : Promise.resolve(null));
+    return get.then(d=>d ? fetch(d).then(r=>r.arrayBuffer()).then(ab=>new Promise((res, rej)=>breakBellCtx().decodeAudioData(ab, res, rej))) : null); }catch(e){ return Promise.resolve(null); } }
+function breakBellSchedule(key, type, fireAt){ try{ const ctx = breakBellCtx(); if(ctx.state==='suspended' && ctx.resume) ctx.resume();
+    breakBellDecode(type).then(buf=>{ if(!buf || ctx.state!=='running' || breakBellSched[key]) return; const left = (fireAt - Date.now()) / 1000; if(left < -2) return;
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); const at = ctx.currentTime + Math.max(0, left); src.start(at);
+      const sec = breakBellMaxSec(); if(sec) src.stop(at + sec); breakBellSched[key] = src; }).catch(()=>{}); }catch(e){} }
 function breakBellAudio(d){ breakBellStop(); const a = new Audio(d); a.volume = 1; window.__breakAudio = a; const p = a.play(); if(p && p.catch) p.catch(()=>breakBellChime());
   const sec = breakBellMaxSec(); if(sec) setTimeout(()=>{ if(window.__breakAudio === a) breakBellStop(); }, sec * 1000); }
 function breakBellPlay(type){ try{ const cur = toneCurrent(type), d = cur && toneData[cur.libId]; if(d) return breakBellAudio(d);
@@ -20842,15 +20853,17 @@ function breakBellShow(icon, title, msg){ let el = document.getElementById('brea
 let breakBellPre = {};
 function breakBellPrep(type){ try{ const cur = toneCurrent(type); if(!cur) return; const use = d=>{ if(!d) return; const a = new Audio(d); a.preload = 'auto'; try{ a.load(); }catch(e){} breakBellPre[type] = a; };
     if(toneData[cur.libId]) use(toneData[cur.libId]); else if(typeof ringtoneGetData==='function') ringtoneGetData(cur.libId).then(use).catch(()=>{}); }catch(e){} }
-function breakBellFire(type, icon, title, msg){ const a = breakBellPre[type]; delete breakBellPre[type];
-  if(a){ breakBellStop(); a.volume = 1; window.__breakAudio = a; try{ a.currentTime = 0; }catch(e){} const p = a.play(); if(p && p.catch) p.catch(()=>breakBellPlay(type)); const sec = breakBellMaxSec(); if(sec) setTimeout(()=>{ if(window.__breakAudio === a) breakBellStop(); }, sec * 1000); }
+function breakBellFire(type, icon, title, msg, key){ const a = breakBellPre[type]; delete breakBellPre[type];
+  if(key && breakBellSched[key]){ try{ if(window.__breakAudio){ window.__breakAudio.pause(); window.__breakAudio = null; } }catch(e){} breakBellSrc = breakBellSched[key]; } // 🎵 đã hẹn phát bằng đồng hồ âm thanh → chỉ hiện thông báo
+  else if(key) breakBellSched[key] = 'x'; // chưa hẹn kịp → phát cách cũ, chặn hẹn trễ kêu chồng
+  if(breakBellSched[key] && breakBellSched[key]!=='x'){} else if(a){ breakBellStop(); a.volume = 1; window.__breakAudio = a; try{ a.currentTime = 0; }catch(e){} const p = a.play(); if(p && p.catch) p.catch(()=>breakBellPlay(type)); const sec = breakBellMaxSec(); if(sec) setTimeout(()=>{ if(window.__breakAudio === a) breakBellStop(); }, sec * 1000); }
   else breakBellPlay(type);
   breakBellShow(icon, title, msg); try{ if(window.Notification && Notification.permission === 'granted' && document.hidden) new Notification(icon + ' ' + title, {body: msg}); }catch(e){} }
 const BREAK_BELL_ROLES = ATT_ROLES; // 🔔 chuông giải lao: Sale, MKT, Quản lý chung — KHÔNG Kho / đóng gói / in hình
 function breakBellTick(){ try{ const me = currentUser(); if(!me || me.loginBlocked || !BREAK_BELL_ROLES.includes(me.role) || !breakBellOn()) return;
     const ms = (nowMs() + 7*3600000) % 86400000, d = todayStr(); // giờ Việt Nam, không theo múi giờ của máy
     breakBellList().forEach(x=>{ const [t, icon, title, msg] = x, key = d + ' ' + t, dt = attMin(t) * 60000 - ms; if(breakBellDone[key] || dt > 70000 || dt < -120000) return; // mở app trễ quá 2 phút thì thôi không kêu
-      breakBellDone[key] = 1; const type = breakBellType(x); breakBellPrep(type); setTimeout(()=>breakBellFire(type, icon, title, msg), Math.max(0, dt)); }); }catch(e){} }
+      breakBellDone[key] = 1; const type = breakBellType(x); breakBellPrep(type); breakBellSchedule(key, type, Date.now() + Math.max(0, dt)); setTimeout(()=>breakBellFire(type, icon, title, msg, key), Math.max(0, dt)); }); }catch(e){} }
 setInterval(breakBellTick, 10000);
 function soundStartWatch(user){
   soundOk = null; soundReported = null; renderSoundBanner();
