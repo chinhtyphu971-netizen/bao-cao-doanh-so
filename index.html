@@ -1086,6 +1086,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   .pack-act-cell .btn-small{ padding:5px 9px; margin:1px 0; }
   .inv-view-cell{ white-space:nowrap; }
   .inv-view-btn{ padding:5px 10px; }
+  /* 🧾 14/12: Danh sách hoá đơn gọn — thấy hết các cột, mỗi hoá đơn đúng 1 dòng */
+  @media (min-width: 761px){
+    .inv-ov{ font-size:12.5px; }
+    .inv-ov th, .inv-ov td{ padding:5px 6px; white-space:nowrap; }
+    .inv-ov .inv-view-btn{ padding:2px 7px; font-size:12px; }
+    .inv-ov .dep-thumb{ width:26px; height:26px; }
+    .inv-ov .ov-cut{ display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+    .inv-ov .ov-ph{ display:inline; margin-left:6px; font-size:11.5px; }
+    .inv-ov .ov-ph > div{ display:inline; margin:0; }
+    .inv-ov .inv-src-tag{ display:inline-block; max-width:115px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+    .inv-ov .ov-soft{ color:var(--ink-soft); font-size:11.5px; }
+  }
   @media (max-width:720px){
     /* Điện thoại: 3 nút ICON nhỏ trên 1 hàng */
     #packTable td.pack-act-cell{ white-space:nowrap !important; min-width:0 !important; padding:4px 2px !important; }
@@ -3368,7 +3380,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         <div class="card">
           <h2 style="margin-top:0;">Danh sách hoá đơn <span style="font-size:13px; font-weight:400; color:var(--ink-soft);">— bấm vào 1 dòng để xem hoá đơn</span></h2>
           <button class="btn-ghost btn-small" style="margin-bottom:10px;" onclick="exportInvoicesOverview()">⬇️ Xuất Excel</button>
-          <div class="table-wrap"><table id="invOverviewTable" class="rtable"></table></div>
+          <div class="table-wrap"><table id="invOverviewTable" class="rtable inv-ov"></table></div>
           <div id="invOverviewPager"></div>
         </div>
       </div>
@@ -7193,21 +7205,20 @@ function renderInvoicesOverviewPage(){
   }
   const invPageRows = pageSlice('invOverview', invoices, 50); // 50 hoá đơn / trang
   if(invPagerEl) invPagerEl.innerHTML = pagerHtml('invOverview', invoices.length, 50, 'renderInvoicesOverviewPage');
-  invTable.innerHTML = `<thead><tr><th style="width:1%;"></th><th>Số HĐ</th><th>Ngày</th><th>Khách hàng</th><th>Tài khoản</th><th>Nhân viên ghi</th><th>Team</th><th>Nguồn</th><th class="num">SL</th><th class="num">Cọc</th><th class="num">Tổng thanh toán</th></tr></thead><tbody>` +
+  invTable.innerHTML = `<thead><tr><th style="width:1%;"></th><th>Số HĐ</th><th>Ngày</th><th>Khách hàng</th><th title="Tài khoản · người ghi (nếu khác)">Tài khoản</th><th>Team</th><th>Nguồn</th><th class="num">SL</th><th class="num">Cọc</th><th class="num">Tổng thanh toán</th></tr></thead><tbody>` +
     invPageRows.map(inv=>`<tr class="inv-overview-row" onclick="viewInvoiceReadonly('${inv.id}')" title="Bấm để xem hoá đơn">
       <td class="inv-view-cell">${inv.depositProof && inv.depositProof.n
         ? `<img class="dep-thumb" data-dthumb="${inv.id}" alt="" title="${inv.depositProof.kind==='chat' ? 'Ảnh đoạn chat' : 'Ảnh chuyển khoản'} — bấm để xem" onclick="event.stopPropagation(); depProofView('${inv.id}')">`
         : `<button class="btn-primary btn-small inv-view-btn" onclick="event.stopPropagation(); viewInvoiceReadonly('${inv.id}')">👁 Xem</button>`}</td>
       <td style="font-weight:700;">${inv.invoiceNumber}</td>
-      <td>${fmtDate(inv.invoiceDate)}</td>
-      <td>${inv.customerName}${invoicePhoneCellHtml(inv.customerPhone)}</td>
-      <td style="font-weight:600;">${inv.saleId ? userName(inv.saleId) : '—'}</td>
-      <td>${inv.saleName ? inv.saleName : '<span style="color:var(--ink-soft);">—</span>'}</td>
-      <td>${inv.teamName||'—'}</td>
+      <td title="${fmtDate(inv.invoiceDate)}">${fmtDate(inv.invoiceDate).slice(0,5)}</td>
+      <td><span class="ov-cut" title="${escHtml(inv.customerName||'')}">${inv.customerName}</span><span class="ov-ph">${invoicePhoneCellHtml(inv.customerPhone)}</span></td>
+      <td>${(()=>{ const acc = inv.saleId ? userName(inv.saleId) : '—', by = inv.saleName || ''; return `<b>${escHtml(acc)}</b>${by && by!==acc ? ` <span class="ov-soft" title="Nhân viên ghi">· ghi: ${escHtml(by)}</span>` : ''}`; })()}</td>
+      <td title="${escHtml(inv.teamName||'')}">${escHtml(String(inv.teamName||'—').replace(/^Team\s+/i,''))}</td>
       <td>${invoiceSourceCellHtml(inv)}</td>
       <td class="num">${inv.totalQty}</td>
       <td class="num">${Number(inv.deposit) ? fmtMoney(inv.deposit)+' đ' : '<span style="color:var(--ink-soft);">—</span>'}</td>
-      <td class="num" style="font-weight:600; color:var(--success);">${fmtMoney(inv.finalAmount)} đ${inv.depositLink ? `<div style="font-size:11px; font-weight:600;">${isOldCustomerInvoice(inv) ? '✅ Đã chốt (khách cũ)' : '✅ Đã cọc'}</div>` : '<div style="font-size:11px; font-weight:600; color:#F0A63A;">⏳ Chưa cọc</div>'}</td>
+      <td class="num" style="font-weight:600; color:var(--success);">${fmtMoney(inv.finalAmount)} đ${inv.depositLink ? ` <span style="font-size:11px;" title="${isOldCustomerInvoice(inv) ? 'Đã chốt (khách cũ)' : 'Đã cọc'}">✅ ${isOldCustomerInvoice(inv) ? 'Chốt' : 'Cọc'}</span>` : ' <span style="font-size:11px; color:#F0A63A;" title="Chưa cọc">⏳ Chưa</span>'}</td>
     </tr>`).join('') + `</tbody>`;
   depThumbHydrate(invTable); // ảnh cọc nhỏ xíu (tải 1 lần mỗi máy)
 }
@@ -18793,7 +18804,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-14b';
+const APP_BUILD = '2026-12-14c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
