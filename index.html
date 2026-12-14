@@ -13058,7 +13058,7 @@ function attCoOffListen(){ try{ fbRoot.child('attCoOff').on('value', s=>{ attCoO
   try{ fbRoot.child('goalSettings/sundays').on('value', s=>{ attSunCfg = s.val() || {}; }); }catch(e){} } // 📅 13/12: lịch Chủ nhật nghỉ chung
 // 📅 13/12: CHỦ NHẬT NGHỈ CHUNG (lịch ở Mục tiêu) = cả công ty nghỉ cả ngày → KHÔNG tính công, không cộng lượt; ai vẫn chấm công hôm đó → −2 lượt (1 lần/ngày, như chấm muộn / quên chấm)
 let attSunCfg = {};
-function attOffSun(d){ try{ if(!d || goalDateObj(d).getDay()!==0) return false; const sv = goalSundayCfg; try{ goalSundayCfg = Object.assign({}, attSunCfg, sv); return goalOffSundays(d.slice(0,7)).includes(d); } finally{ goalSundayCfg = sv; } }catch(e){ return false; } }
+function attOffSun(d){ try{ if(!d || goalDateObj(d).getDay()!==0) return false; if(!Object.keys(attSunCfg || {}).length && !Object.keys(goalSundayCfg || {}).length) return false; /* chưa tải lịch → không đoán */ const sv = goalSundayCfg; try{ goalSundayCfg = Object.assign({}, attSunCfg, sv); return goalOffSundays(d.slice(0,7)).includes(d); } finally{ goalSundayCfg = sv; } }catch(e){ return false; } }
 function attCoOf(d){ return attCoOffMap[d] || (attOffSun(d) ? {am: true, pm: true, why: 'Chủ nhật nghỉ chung', sun: true} : {}); }
 // đánh dấu + SỬA LẠI những buổi đã tính điểm: trả lại lượt bị trừ, buổi đó = 'off', tính lại chuỗi 6 buổi từ lịch sử
 async function attCoOffMark(d, ses, why){ const me = currentUser(); if(!me || me.role!=='general_manager') return;
@@ -13848,7 +13848,7 @@ let rotPrevDay = null; // 📅 ngày làm việc gần nhất trước hôm nay:
 let rotPrevP = null;
 function rotPrevLoad(){ const today0 = todayStr(); if(rotPrevDay && rotPrevDay.for===today0 && rotPrevP) return rotPrevP;
   rotPrevDay = {for: today0, d: '', ids: []};
-  rotPrevP = (async()=>{ for(let k = 1; k <= 10; k++){ const d = toLocalDateStr(new Date(new Date(today0 + 'T00:00:00').getTime() - k*86400000)); // lùi từng ngày, bỏ qua ngày nghỉ (không có lượt chia)
+  rotPrevP = (async()=>{ if(!Object.keys(attSunCfg || {}).length){ try{ attSunCfg = (await fbRoot.child('goalSettings/sundays').once('value')).val() || {}; }catch(e){} } for(let k = 1; k <= 10; k++){ const d = toLocalDateStr(new Date(new Date(today0 + 'T00:00:00').getTime() - k*86400000)); // lùi từng ngày, bỏ qua ngày nghỉ (không có lượt chia)
       if(attOffSun(d)) continue; // 📅 14/12: Chủ nhật nghỉ chung không phải ngày làm việc (13/12 lỡ xoay) → bỏ qua
       const v = (await fbDailyRotation.child(d).once('value')).val(); if(v && Array.isArray(v.branchIds) && v.branchIds.length){ rotPrevDay = {for: today0, d, ids: v.branchIds}; try{ renderMgrLeads(); }catch(e){} return; } } })().catch(()=>{});
   return rotPrevP; }
