@@ -1092,11 +1092,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     .inv-ov th, .inv-ov td{ padding:5px 6px; white-space:nowrap; }
     .inv-ov .inv-view-btn{ padding:2px 7px; font-size:12px; }
     .inv-ov .dep-thumb{ width:26px; height:26px; }
-    .inv-ov .ov-cut{ display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+    .inv-ov .ov-cut{ display:inline-block; max-width:130px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
     .inv-ov .ov-ph{ display:inline; margin-left:6px; font-size:11.5px; }
     .inv-ov .ov-ph > div{ display:inline; margin:0; }
-    .inv-ov .inv-src-tag{ display:inline-block; max-width:115px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+    .inv-ov .inv-src-tag{ display:inline-block; max-width:100px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
     .inv-ov .ov-soft{ color:var(--ink-soft); font-size:11.5px; }
+    .inv-ov .ov-st{ font-size:12px; font-weight:600; }
+    .inv-ov .ov-st.ok{ color:var(--success); } .inv-ov .ov-st.wait{ color:#F0A63A; }
   }
   @media (max-width:720px){
     /* Điện thoại: 3 nút ICON nhỏ trên 1 hàng */
@@ -7205,7 +7207,7 @@ function renderInvoicesOverviewPage(){
   }
   const invPageRows = pageSlice('invOverview', invoices, 50); // 50 hoá đơn / trang
   if(invPagerEl) invPagerEl.innerHTML = pagerHtml('invOverview', invoices.length, 50, 'renderInvoicesOverviewPage');
-  invTable.innerHTML = `<thead><tr><th style="width:1%;"></th><th>Số HĐ</th><th>Ngày</th><th>Khách hàng</th><th title="Tài khoản · người ghi (nếu khác)">Tài khoản</th><th>Team</th><th>Nguồn</th><th class="num">SL</th><th class="num">Cọc</th><th class="num">Tổng thanh toán</th></tr></thead><tbody>` +
+  invTable.innerHTML = `<thead><tr><th style="width:1%;"></th><th>Số HĐ</th><th>Ngày</th><th>Khách hàng</th><th title="Tài khoản · người ghi (nếu khác)">Tài khoản</th><th>Team</th><th>Nguồn</th><th class="num">SL</th><th class="num">Cọc</th><th class="num">Tổng thanh toán</th><th>Trạng thái</th></tr></thead><tbody>` +
     invPageRows.map(inv=>`<tr class="inv-overview-row" onclick="viewInvoiceReadonly('${inv.id}')" title="Bấm để xem hoá đơn">
       <td class="inv-view-cell">${inv.depositProof && inv.depositProof.n
         ? `<img class="dep-thumb" data-dthumb="${inv.id}" alt="" title="${inv.depositProof.kind==='chat' ? 'Ảnh đoạn chat' : 'Ảnh chuyển khoản'} — bấm để xem" onclick="event.stopPropagation(); depProofView('${inv.id}')">`
@@ -7218,7 +7220,8 @@ function renderInvoicesOverviewPage(){
       <td>${invoiceSourceCellHtml(inv)}</td>
       <td class="num">${inv.totalQty}</td>
       <td class="num">${Number(inv.deposit) ? fmtMoney(inv.deposit)+' đ' : '<span style="color:var(--ink-soft);">—</span>'}</td>
-      <td class="num" style="font-weight:600; color:var(--success);">${fmtMoney(inv.finalAmount)} đ${inv.depositLink ? ` <span style="font-size:11px;" title="${isOldCustomerInvoice(inv) ? 'Đã chốt (khách cũ)' : 'Đã cọc'}">✅ ${isOldCustomerInvoice(inv) ? 'Chốt' : 'Cọc'}</span>` : ' <span style="font-size:11px; color:#F0A63A;" title="Chưa cọc">⏳ Chưa</span>'}</td>
+      <td class="num" style="font-weight:600; color:var(--success);">${fmtMoney(inv.finalAmount)} đ</td>
+      <td>${inv.depositLink ? `<span class="ov-st ok">${isOldCustomerInvoice(inv) ? '✅ Đã chốt (khách cũ)' : '✅ Đã cọc'}</span>` : '<span class="ov-st wait">⏳ Chưa cọc</span>'}</td>
     </tr>`).join('') + `</tbody>`;
   depThumbHydrate(invTable); // ảnh cọc nhỏ xíu (tải 1 lần mỗi máy)
 }
@@ -18804,7 +18807,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-14c';
+const APP_BUILD = '2026-12-14d';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
