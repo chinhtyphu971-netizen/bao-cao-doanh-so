@@ -13849,6 +13849,7 @@ let rotPrevP = null;
 function rotPrevLoad(){ const today0 = todayStr(); if(rotPrevDay && rotPrevDay.for===today0 && rotPrevP) return rotPrevP;
   rotPrevDay = {for: today0, d: '', ids: []};
   rotPrevP = (async()=>{ for(let k = 1; k <= 10; k++){ const d = toLocalDateStr(new Date(new Date(today0 + 'T00:00:00').getTime() - k*86400000)); // lùi từng ngày, bỏ qua ngày nghỉ (không có lượt chia)
+      if(attOffSun(d)) continue; // 📅 14/12: Chủ nhật nghỉ chung không phải ngày làm việc (13/12 lỡ xoay) → bỏ qua
       const v = (await fbDailyRotation.child(d).once('value')).val(); if(v && Array.isArray(v.branchIds) && v.branchIds.length){ rotPrevDay = {for: today0, d, ids: v.branchIds}; try{ renderMgrLeads(); }catch(e){} return; } } })().catch(()=>{});
   return rotPrevP; }
 function rotAutoLine(){ rotPrevLoad();
@@ -18792,7 +18793,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-13c';
+const APP_BUILD = '2026-12-14a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
