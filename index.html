@@ -12829,11 +12829,14 @@ function luckyWheelSvg(prizes){
 function luckySeeAll(){ const me = currentUser(); return !!(me && me.role==='general_manager'); }
 function luckyMineOnly(rows){ const me = currentUser() || {}; return luckySeeAll() ? rows : rows.filter(r=>r.uid===me.id); }
 function luckyBoardT(label, n){ return luckySeeAll() ? `${label} HÔM NAY (${n})` : `LƯỢT CỦA BẠN HÔM NAY (${n})`; }
+// 🎁 14/12: quà phải TRAO TAY (sao, đồ ăn…) → hiện ngay cạnh tên quà: ⏳ chờ trao / ✅ đã trao
+function luckyGiveTag(r){ try{ if(!r || r.revoked || !r.prize || (r.prize.kind || 'manual')!=='manual') return ''; if(luckyEarlyExp(luckyDate, r.prize)) return '';
+  return r.given ? '<span style="color:#4BE08A; font-size:11.5px; font-weight:600; margin-left:6px; white-space:nowrap;">✅ đã trao</span>' : '<span style="color:#FFB020; font-size:11.5px; font-weight:600; margin-left:6px; white-space:nowrap;">⏳ chờ trao</span>'; }catch(e){ return ''; } }
 function luckyBoardHtml(pool){
   pool = pool || 'sale';
   const rows = luckyMineOnly(luckyRecs().filter(r=>(r.pool||'sale')===pool)).sort((a,b)=>(a.at||0)-(b.at||0));
   if(!rows.length) return '<div class="lucky-muted" style="padding:6px 0;">Bạn chưa quay lượt nào hôm nay.</div>';
-  return rows.map(r=>`<div class="lucky-row ${r.revoked ? 'revoked' : ''}"><span class="lucky-rank">${escHtml(String(luckyRankLabel(r)))}</span><b>${escHtml(r.name||'')}</b><span class="lucky-muted">${packTimeShort(r.at)}</span><span class="lucky-prize">${r.revoked ? 'đã thu hồi' : escHtml((r.prize && (r.prize.short || r.prize.name)) || '')}</span></div>`).join('');
+  return rows.map(r=>`<div class="lucky-row ${r.revoked ? 'revoked' : ''}"><span class="lucky-rank">${escHtml(String(luckyRankLabel(r)))}</span><b>${escHtml(r.name||'')}</b><span class="lucky-muted">${packTimeShort(r.at)}</span><span class="lucky-prize">${r.revoked ? 'đã thu hồi' : escHtml((r.prize && (r.prize.short || r.prize.name)) || '')}</span>${luckyGiveTag(r)}</div>`).join('');
 }
 function luckyOpen(){ luckyIntro = ''; const s0 = luckyMyState(); if(!s0 || !(s0.canSpin || s0.mine)) return; luckyModalPool = null; luckyResult = null; luckyModalRender(); document.getElementById('luckyModal').classList.add('show'); }
 function luckyModalRender(){ luckyModalRender0(); luckyBoardWrap(); try{ const box = document.getElementById('luckyModalBody'); if(box && luckyIntro && !luckyResult && !luckySpinning) box.insertAdjacentHTML('afterbegin', `<div class="lucky-intro">${escHtml(luckyIntro)}</div>`); }catch(e){} }
@@ -18812,7 +18815,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-14h';
+const APP_BUILD = '2026-12-14i';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
