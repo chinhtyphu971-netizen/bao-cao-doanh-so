@@ -228,6 +228,21 @@
     }
   }
 
+  // ================= 🏷️ 15/12: CHẶN APP BẢN CŨ =================
+  // Gửi số bản app khi đăng nhập ws. Máy chủ thấy bản < system/minBuild → từ chối GHI và báo {t:'old'} → app tự tải lại bản mới (tối đa 2 lần / 10 phút, quá thì hiện bảng bắt bấm tải lại)
+  function appBuild() { try { return (typeof window !== 'undefined' && window.__APP_BUILD) || ''; } catch (e) { return ''; } }
+  function oldBuild(min) {
+    if (typeof document === 'undefined') return;
+    let n = 0, at = 0; try { const o = JSON.parse(sessionStorage.getItem('oldBuildReload') || '{}'); n = Number(o.n) || 0; at = Number(o.at) || 0; } catch (e) {}
+    if (Date.now() - at > 600000) n = 0;
+    if (n < 2) { try { sessionStorage.setItem('oldBuildReload', JSON.stringify({n: n + 1, at: Date.now()})); } catch (e) {} const u = new URL(location.href); u.searchParams.set('v', String(Date.now())); location.replace(u.toString()); return; }
+    if (document.getElementById('oldBuildBox')) return;
+    const el = document.createElement('div'); el.id = 'oldBuildBox';
+    el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(6,10,20,.88);display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
+    el.innerHTML = '<div style="background:#16213a;color:#fff;max-width:380px;margin:16px;padding:22px;border-radius:14px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)"><div style="font-size:40px">🔄</div><h2 style="margin:8px 0">App đã có bản mới</h2><div style="font-size:15px;opacity:.9;margin-bottom:14px">Máy bạn đang dùng bản cũ (' + (appBuild() || 'không rõ') + ') nên tạm thời không lưu được dữ liệu. Bấm nút dưới để tải bản mới' + (min ? ' (' + min + ')' : '') + '.</div><button style="background:#3b82f6;color:#fff;border:0;border-radius:10px;padding:10px 22px;font-size:16px;cursor:pointer" onclick="try{sessionStorage.removeItem(\'oldBuildReload\')}catch(e){};var u=new URL(location.href);u.searchParams.set(\'v\',Date.now());location.replace(u.toString())">Tải bản mới</button></div>';
+    document.body.appendChild(el);
+  }
+
   // ================= Đường truyền WebSocket (trình duyệt) =================
   function wsTransport(url, opts) {
     opts = opts || {};
@@ -240,7 +255,7 @@
     function connect() {
       closedByUser = false; if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
       ws = new WebSocket(url); open = false; authed = false;
-      ws.onopen = () => { open = true; backoff = 500; if (token) sendRaw({t: 'auth', token}); };
+      ws.onopen = () => { open = true; backoff = 500; if (token) sendRaw({t: 'auth', token, b: appBuild()}); };
       ws.onmessage = ev => {
         const data = typeof ev.data === 'string' ? ev.data : ''; if (t.onBytes) t.onBytes(data.length);
         let m; try { m = JSON.parse(data); } catch (e) { return; }
@@ -253,6 +268,7 @@
         }
         if (m.t === 'r') { const P = pending.get(m.id); if (!P) return; pending.delete(m.id); if (m.ok) P.ok(m); else { const e = new Error(m.err || 'error'); e.code = m.err; P.bad(e); } return; }
         if (m.t === 'pong') return;
+        if (m.t === 'old') { oldBuild(m.min); return; }
         if (t.onMessage) t.onMessage(m);
       };
       ws.onclose = () => { const was = authed; open = false; authed = false; if (was && t.onState) t.onState(false); if (!closedByUser) { setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 15000); } };
@@ -260,7 +276,7 @@
     }
     t.connect = connect;
     t.disconnect = () => { closedByUser = true; try { ws && ws.close(); } catch (e) {} };
-    t.setToken = tok => { token = tok; authed = false; if (ws && open) sendRaw({t: 'auth', token}); else connect(); };
+    t.setToken = tok => { token = tok; authed = false; if (ws && open) sendRaw({t: 'auth', token, b: appBuild()}); else connect(); };
     t.listen = (q, p, o) => { listens.set(q, {p, o}); sendRaw({t: 'l', q, p, o}); };
     t.unlisten = q => { listens.delete(q); sendRaw({t: 'u', q}); };
     t.get = (p, o) => request({t: 'g', p, o}).then(r => r.v === undefined ? null : r.v);

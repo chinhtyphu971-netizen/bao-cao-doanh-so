@@ -50,6 +50,8 @@ const automgr = require('./automgr'); // 🤖 máy quản lý ảo: xoay team 7:
 automgr.init(store);
 const attauto = require('./attauto'); // ⏰ 13/12: tự tính chuyên cần mỗi 10 phút (attAuto/mode: off|shadow|on)
 attauto.init(store);
+const shortremind = require('./shortremind'); // ⏰ 15/12: nhắc Sale trả lời đơn kho báo thiếu (shortRemindCfg)
+shortremind.init(store);
 const START = Date.now();
 
 // ---------- vé đăng nhập (HMAC) ----------
@@ -187,6 +189,7 @@ async function handleAdmin(req, res, sub, url) {
   if (sub === 'iclock-status') return send(res, 200, iclock.status());
   if (sub === 'automgr-status') return send(res, 200, automgr.status());
   if (sub === 'attauto-status') return send(res, 200, attauto.status());
+  if (sub === 'shortremind-status') return send(res, 200, shortremind.status());
   if (sub === 'token' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, {token: signToken(b.uid, b.role || 'general_manager', b.days || 30)}); }
   return send(res, 404, {error: 'Không có lệnh này'});
 }
@@ -223,8 +226,10 @@ wss.on('connection', (ws, req) => {
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     try {
       if (m.t === 'ping') return out({t: 'pong', now: Date.now()});
-      if (m.t === 'auth') { const a = verifyToken(m.token); if (a) { sess.uid = a.uid; sess.role = a.r; } return out({t: 'auth', ok: !!a, uid: a ? a.uid : null, id: m.id}); }
+      if (m.t === 'auth') { const a = verifyToken(m.token); if (a) { sess.uid = a.uid; sess.role = a.r; } sess.build = typeof m.b === 'string' ? m.b.slice(0, 20) : ''; return out({t: 'auth', ok: !!a, uid: a ? a.uid : null, id: m.id}); }
       if (!sess.uid) return out({t: 'r', id: m.id, ok: false, err: 'permission_denied'}); // như Rules: auth != null
+      // 🏷️ 15/12: CHẶN APP BẢN CŨ GHI DỮ LIỆU — bản < system/minBuild (hoặc không gửi số bản = app quá cũ) → từ chối ghi, báo app tự tải lại · đọc vẫn cho
+      if ((m.t === 'w' || m.t === 'x') && C.buildLt(sess.build, store.get('system/minBuild'))) { if (!sess.oldWarned || Date.now() - sess.oldWarned > 60000) { sess.oldWarned = Date.now(); console.log('[ws] chặn bản cũ ghi', sess.uid, sess.build || '(không rõ)'); try { store.set(`system/oldBuildHits/${sess.uid}`, {b: sess.build || '', at: Date.now(), p: m.t === 'x' ? m.p : ((m.w || [])[0] || [])[0] || ''}, 'sys'); } catch (e) {} } out({t: 'old', min: store.get('system/minBuild')}); return out({t: 'r', id: m.id, ok: false, err: 'old_build'}); }
       if (m.t === 'l') { if (sess.L.has(m.q)) store.removeListener(sess.L.get(m.q)); const L = {path: m.p, q: m.o || null, qid: m.q, send: out}; sess.L.set(m.q, L); store.addListener(L); return; }
       if (m.t === 'u') { const L = sess.L.get(m.q); if (L) { store.removeListener(L); sess.L.delete(m.q); } return; }
       if (m.t === 'g') { const v = store.get(m.p); const r = C.hasQuery(m.o) ? C.runQuery(v, m.o) : null; return out({t: 'r', id: m.id, ok: true, v: r ? (r.length ? Object.fromEntries(r) : null) : v}); }

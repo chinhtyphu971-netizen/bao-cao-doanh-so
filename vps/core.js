@@ -140,6 +140,15 @@
   }
   function validKey(k) { return typeof k === 'string' && k.length > 0 && k.length <= 768 && !/[.#$\[\]\/\x00-\x1F\x7F]/.test(k); }
 
-  return { MIN_KEY, MAX_KEY, splitPath, joinPath, normPath, isAncestorOrSelf, normalize, clone, getAt, setAt, toVal, resolveSV, hasSV,
+  // 🏷️ 15/12: so số bản app dạng 'YYYY-MM-DD' + chữ (a, b, … z, aa…) · a < min → true · không có min → false · a rỗng / sai dạng (app quá cũ) → true
+  function buildLt(a, min) {
+    if (!min || typeof min !== 'string') return false;
+    const P = x => { const m = /^(\d{4}-\d{2}-\d{2})([a-z]*)$/.exec(String(x || '').trim()); return m ? [m[1], m[2]] : null; };
+    const A = P(a), B = P(min); if (!B) return false; if (!A) return true;
+    if (A[0] !== B[0]) return A[0] < B[0];
+    if (A[1].length !== B[1].length) return A[1].length < B[1].length;
+    return A[1] < B[1];
+  }
+  return { MIN_KEY, MAX_KEY, splitPath, buildLt, joinPath, normPath, isAncestorOrSelf, normalize, clone, getAt, setAt, toVal, resolveSV, hasSV,
     cmpKey, cmpVal, sortKeyOf, inRange, hasQuery, runQuery, sortEntries, queryId, deepEq, hashOf, pushId, validKey, childAt };
 });

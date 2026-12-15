@@ -209,4 +209,4 @@ function tick() {
 }
 function init(s) { store = s; setInterval(tick, 15000).unref(); setTimeout(tick, 20000).unref(); }
 const status = () => Object.assign({}, st, {log: st.log.slice(-20)});
-module.exports = {init, status, tick, _test: {distribute, rotationEnsure, penaltyCompute, snap: d => snap(d)}};
+module.exports = {init, status, tick, _test: {distribute, rotationEnsure, penaltyCompute, snap: d => snap(d), _setStore: x => { store = x; }}};

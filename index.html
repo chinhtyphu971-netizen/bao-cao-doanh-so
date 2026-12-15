@@ -13,6 +13,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
+// 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
+window.__APP_BUILD = '2026-12-15l';
+</script>
+<script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
 (function(){try{
   var q=new URLSearchParams(location.search), v=q.get('vps');
@@ -12665,6 +12669,7 @@ function luckySubscribe(today){
     add(me.role==='mkt' || me.role==='mkt_manager' ? fbRoot.child('mktPasses/' + me.id) : fbRoot.child('mktPasses'), v=>{ mktPasses = (me.role==='mkt' || me.role==='mkt_manager') ? {[me.id]: Number(v)||0} : (v || {}); rr(); });
   }
   add(fbRoot.child('luckySpin/' + today), v=>{ luckyToday = v || {}; });
+  ['shortRemind', 'shortRemindLead'].forEach(root=>{ const ref = fbRoot.child(root + '/' + me.id); luckyRefs.push(ref); ref.on('value', sn=>{ try{ shortRemindShow(root, sn.val()); }catch(e){} }); }); // ⏰ 15/12: nhắc trả lời đơn kho báo thiếu
   if(luckyPoolOf(me)) add(fbRoot.child('luckyBonus/' + me.id), v=>{ luckyBonusMe = v || {}; }); else luckyBonusMe = {};
   if(me.role==='general_manager' || me.role==='data_manager'){
     add(fbRoot.child('luckyPerks/' + today), v=>{ luckyPerksToday = v || {}; });
@@ -17096,6 +17101,26 @@ function checkStreakNotice(){ try{
   breakBellShow('🔥', `Chúc mừng ${u.name}!`, `Bạn đã đi làm đủ công ${n.days || 10} ngày liên tiếp (không muộn, không về sớm, không quên chấm, không nghỉ) nên được tặng ${n.add || 1} lượt quay đặc biệt. Giữ vững phong độ nhé! 💪`);
   try{ playEventTone('luckyWin'); }catch(e){}
 }catch(e){} }
+// ⏰ 15/12: NHẮC TRẢ LỜI ĐƠN KHO BÁO THIẾU — máy chủ ghi shortRemind/{Sale} (quá 15 phút) · shortRemindLead/{trưởng team} (quá 30 phút)
+// Mỗi lần nhắc chỉ hiện 1 lần (nhớ theo giờ nhắc · làm mới trang không hiện lại) · đơn đã trả lời thì bỏ khỏi bảng
+function shortRemindAge(min){ min = Number(min)||0; return min >= 1440 ? Math.floor(min / 1440) + ' ngày' : min >= 60 ? Math.floor(min / 60) + ' giờ' + (min % 60 ? ' ' + (min % 60) + ' phút' : '') : min + ' phút'; }
+function shortRemindShow(root, v){
+  const me = currentUser(); if(!me || !v || !v.at || !Array.isArray(v.list)) return;
+  const key = root + 'Seen_' + me.id; let seen = 0; try{ seen = Number(localStorage.getItem(key)) || 0; }catch(e){} if(Number(v.at) <= seen) return;
+  const lead = root==='shortRemindLead', smap = packStatusMap(), late = (nowMs() - Number(v.at)) / 60000;
+  const L = v.list.filter(x=>{ const p = smap[x.id]; return !p || (p.state==='short' && !packHasReply(p)); }); if(!L.length) return;
+  try{ localStorage.setItem(key, String(v.at)); }catch(e){}
+  if(late > 60) return; // nhắc đã quá cũ (máy tắt lâu) → không bật bảng, lần nhắc sau sẽ hiện
+  let el = document.getElementById('shortRemindBox'); if(el) el.remove();
+  el = document.createElement('div'); el.id = 'shortRemindBox'; el.className = 'modal-backdrop show'; el.style.zIndex = 9998;
+  const rows = L.map(x=>{ const m = Math.max(Number(x.min)||0, Math.round((nowMs() - Number((smap[x.id] || {}).shortAt || 0)) / 60000) || 0);
+    return `<div style="display:flex; gap:8px; align-items:center; justify-content:space-between; padding:6px 0; border-top:1px dashed var(--line);"><span>${lead ? `<b>${escHtml(x.sale || '')}</b> · ` : ''}HĐ <b>${escHtml(x.no || x.id)}</b> <span class="pack-sub">· kho báo thiếu <b style="color:${m >= 60 ? '#F87171' : '#FFB020'};">${shortRemindAge(m)}</b> trước</span></span>${lead ? '' : `<button class="btn-primary btn-small" onclick="document.getElementById('shortRemindBox').remove(); packOpenReply('${escHtml(x.id)}')">↩ Trả lời kho</button>`}</div>`; }).join('');
+  el.innerHTML = `<div class="modal" style="max-width:520px; max-height:88vh; overflow-y:auto;"><h2 style="margin:0 0 6px;">⏰ ${lead ? `Team có ${L.length} đơn Sale chưa trả lời kho` : `Bạn có ${L.length} đơn kho báo thiếu chưa trả lời`}</h2>
+    <div class="pack-sub" style="margin-bottom:6px;">${lead ? 'Các đơn dưới đây kho đã báo thiếu hàng quá 30 phút mà Sale chưa trả lời — nhắc bạn ấy hỏi khách và bấm "Trả lời kho".' : 'Hỏi khách rồi bấm <b>↩ Trả lời kho</b> (chờ hàng, đổi mẫu, hay gửi trước phần đang có). Quá 30 phút trưởng team sẽ được báo.'}</div>${rows}
+    <div class="actions" style="margin-top:10px;"><button class="btn-ghost" onclick="document.getElementById('shortRemindBox').remove()">Để sau</button></div></div>`;
+  el.addEventListener('click', e=>{ if(e.target===el) el.remove(); });
+  document.body.appendChild(el); try{ playEventTone('packShort'); }catch(e){}
+}
 // Sale bị thu hồi → báo khi mở app
 function checkRecallNotice(){
   const u = currentUser(); if(!u || !u.recallNotice || !u.recallNotice.at) return;
@@ -18873,7 +18898,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-15j';
+const APP_BUILD = '2026-12-15l';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
