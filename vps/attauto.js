@@ -118,6 +118,31 @@ function attApply(S, todo, apply) {
   return out;
 }
 
+// ---------- 🔥 15/12: TỰ TRAO lượt "chuỗi 10 ngày làm liên tiếp đủ công" (trước: Quản lý bấm nút) ----------
+// Ngày làm chung = ngày (từ STREAK_FROM tới HÔM QUA) có ≥ nửa số người đi làm tháng đó có bản ghi (ngày công ty nghỉ không làm đứt chuỗi).
+// Ngày đủ công = có attDays và không buổi nào muộn / quên chấm / về sớm / nghỉ. Cứ đủ 10 ngày → +1 lượt (Sale/MKT: luckyBonus, Quản lý chung: attBal.vip).
+// Đã trao ghi ở attStreak/{uid}.n (dùng chung với nút cũ → không trao trùng) · báo người nhận: users/{uid}/streakNotice.
+const STREAK_DAYS = 10, STREAK_SPINS = 1, STREAK_FROM = '2026-12-01';
+function streakAward(S, today, apply) {
+  const AD = obj(store.get('attDays')), days = Object.keys(AD).filter(d => d >= STREAK_FROM && d < today).sort();
+  const byMon = {}; days.forEach(d => { const m = d.slice(0, 7); Object.keys(obj(AD[d])).forEach(uid => { (byMon[m] = byMon[m] || new Set()).add(uid); }); });
+  const gDays = days.filter(d => Object.keys(obj(AD[d])).length >= ((byMon[d.slice(0, 7)] || new Set()).size) / 2);
+  const bad = new Set(['late', 'miss', 'early', 'absent']), done = obj(store.get('attStreak')), out = [], now = Date.now();
+  S.users.filter(u => ATT_ROLES.includes(u.role) && !u.loginBlocked).forEach(u => {
+    let run = 0, n = 0; gDays.forEach(d => { const r = obj(AD[d])[u.id]; const ok = !!r && !['am', 'ao', 'pm', 'po'].some(k => bad.has(r[k + 'S']));
+      if (ok) { run++; if (run >= STREAK_DAYS) { n++; run = 0; } } else run = 0; });
+    const got = Number(obj(done[u.id]).n) || 0; if (n <= got) return;
+    const add = (n - got) * STREAK_SPINS, gm = u.role === 'general_manager', up = {};
+    if (gm) up[`attBal/${u.id}/vip`] = (Number(store.get(`attBal/${u.id}/vip`)) || 0) + add;
+    else up[`luckyBonus/${u.id}/left`] = (Number(store.get(`luckyBonus/${u.id}/left`)) || 0) + add;
+    up[`attStreak/${u.id}`] = {n, at: now, by: '🤖 VPS', to: gm ? 'attvip' : 'saleBonus', why: `Tổng ${n} chuỗi ${STREAK_DAYS} ngày liên tiếp đủ công (từ ${STREAK_FROM.slice(8)}/${STREAK_FROM.slice(5, 7)}/${STREAK_FROM.slice(0, 4)}) — tự trao`};
+    up[`users/${u.id}/streakNotice`] = {at: now, add, n, days: STREAK_DAYS};
+    if (apply) store.update('/', up, 'attauto-streak');
+    out.push({u: u.name || u.id, n, add});
+  });
+  return out;
+}
+
 // ---------- vòng chạy ----------
 let lastKey = '';
 function tick(force) {
@@ -126,6 +151,7 @@ function tick(force) {
     const {d: today, h} = vnNow(), apply = mode === 'on';
     const S = load(); if (!S.devOnlyFrom || today < S.devOnlyFrom || !S.conf.enabled) return null;
     if (apply) { const lk = obj(store.get('attAutoLock')); if (!force && lk.at && Date.now() - Number(lk.at) < 180000 && lk.by !== '🤖 VPS') return null; store.set('attAutoLock', {at: Date.now(), by: '🤖 VPS'}, 'attauto'); }
+    try { const sk = streakAward(S, today, apply); if (sk.length) { note(`${apply ? 'TRAO' : 'THỬ TRAO'} chuỗi: ${JSON.stringify(sk)}`); store.set(`attAutoLog/${today}/s${Date.now()}`, {mode, streak: sk}, 'attauto'); } } catch (e) { st.lastErr = 'streak: ' + String(e).slice(0, 200); }
     const todo = attCalc(S, today, h).filter(r => !r.done);
     const out = todo.length ? attApply(S, todo, apply) : [];
     st.runs++; st.lastRun = Date.now(); if (apply) st.lastApplied += out.length;
@@ -137,4 +163,4 @@ function tick(force) {
 }
 function init(s) { store = s; setInterval(tick, 10 * 60000).unref(); setTimeout(tick, 60000).unref(); }
 const status = () => Object.assign({}, st, {log: st.log.slice(-20)});
-module.exports = {init, status, tick, _test: {attCalc, attApply, load, attSplit, attOffSun, attWeekKey}};
+module.exports = {init, status, tick, _test: {attCalc, attApply, load, attSplit, attOffSun, attWeekKey, streakAward, _setStore: x => { store = x; }}};
