@@ -7403,7 +7403,11 @@ function cleanupPackPrints(){
     if(Object.keys(updU).length){ fbPackUrgent.update(updU).catch(()=>{}); state.packUrgent = (state.packUrgent||[]).filter(u=>!(u.id in updU)); } }
   // Dọn "nhận đơn" cũ: đơn đã xong / không còn / giữ quá 1 ngày
   const updC = {}; const smapC = packStatusMap();
-  (state.packClaims||[]).forEach(c=>{ if(c && c.id && (!ids.has(c.id) || (smapC[c.id] && (smapC[c.id].state==='packed' || smapC[c.id].state==='partial')))) updC[c.id] = null; }); // chỉ dọn khi đơn đã xong / không còn
+  (state.packClaims||[]).forEach(c=>{ if(!c || !c.id) return;
+    if(smapC[c.id] && (smapC[c.id].state==='packed' || smapC[c.id].state==='partial')){ updC[c.id] = null; return; }
+    if(!c.at && nowMs() - Number(c.releasedAt || c.touchAt || 0) > 86400000){ updC[c.id] = null; return; } // phiếu rỗng / dấu "đã trả" cũ
+    if(!ids.has(c.id) && fbInvoices) fbInvoices.child(c.id).once('value').then(sn=>{ if(sn.val()) return; // 15/12: chỉ xoá khi MÁY CHỦ xác nhận hoá đơn không còn (trước: máy chưa tải đủ hoá đơn → xoá nhầm phiếu đang nhặt)
+      fbPackClaims.child(c.id).transaction(cur=>(cur && Number(cur.at||0)===Number(c.at||0)) ? null : undefined).then(()=>packClaimLog(c.id, 'cleanup-gone', {prevBy: c.byName || ''})).catch(()=>{}); }).catch(()=>{}); });
   if(Object.keys(updC).length && fbPackClaims) fbPackClaims.update(updC).catch(()=>{});
 }
 function packItemsSummaryHtml(inv){
@@ -8623,7 +8627,7 @@ async function packClaimSpecific(invId){
   const now = nowMs(); const rec = {id: invId, invoiceNumber: inv.invoiceNumber||'', saleId: inv.saleId||'', by: me.id, byName: me.name||'', at: now, touchAt: now};
   try{
     const res = await fbPackClaims.child(invId).transaction(c=>{ if(c && packClaimActive(c) && packClaimStillOpen(c) && c.by!==me.id) return; return rec; });
-    if(res && res.committed){ state.packClaims = (state.packClaims||[]).filter(c=>c.id!==invId).concat([rec]); packBeep(true); packPanelOpen(invId); return; }
+    if(res && res.committed){ state.packClaims = (state.packClaims||[]).filter(c=>c.id!==invId).concat([rec]); packHoldSet(rec); packBeep(true); packPanelOpen(invId); return; }
   }catch(e){}
   showToast('Đơn vừa có người khác nhận.');
 }
@@ -9040,7 +9044,7 @@ async function packClaimNext(){
     }catch(e){ res = null; }
     if(res && res.committed){
       const rec = {id: inv.id, invoiceNumber: inv.invoiceNumber||'', saleId: inv.saleId||'', by: me.id, byName: me.name||'', at: now, touchAt: now};
-      state.packClaims = (state.packClaims||[]).filter(c=>c.id!==inv.id).concat([rec]);
+      state.packClaims = (state.packClaims||[]).filter(c=>c.id!==inv.id).concat([rec]); packHoldSet(rec);
       packBeep(true); showToast(`📥 Đã nhận đơn ${inv.invoiceNumber}`);
       packPanelOpen(inv.id);
       return;
@@ -9048,8 +9052,29 @@ async function packClaimNext(){
   }
   packBeep(false); showToast('Đơn vừa có người khác nhận — bấm Nhận đơn lại.');
 }
+// 🔒 15/12: CHỐNG NHẬN TRÙNG — kho báo "đang nhặt mà người khác bấm Nhận đơn lại ra đúng đơn đó":
+//   phiếu giữ đơn bị XOÁ giữa chừng (máy Quản lý/Kho trưởng mở app → dọn "đơn không còn" khi danh sách hoá đơn chưa tải đủ) → đơn quay lại hàng chờ.
+//   Sửa: (1) dọn chỉ xoá phiếu khi máy chủ xác nhận hoá đơn đã bị xoá thật; (2) máy người đang giữ đơn thấy phiếu mất bất thường → TỰ GIỮ LẠI ngay;
+//   (3) Kho trưởng "Trả lại hàng chờ" ghi dấu {releasedBy} (không xoá trắng) để máy người giữ biết là trả thật; (4) ghi nhật ký packClaimLog/{ngày}.
+let packMyHold = null; // {id, rec}: đơn MÌNH đang giữ (để giữ lại nếu phiếu bị xoá nhầm)
+function packClaimLog(invId, what, extra){ try{ const me = currentUser() || {}; const inv = packInvById(invId) || {}; fbRoot.child('packClaimLog/' + todayStr()).push(Object.assign({at: nowMs(), inv: inv.invoiceNumber || invId, what, by: me.name || '', role: me.role || '', v: APP_BUILD}, extra || {})); }catch(e){} }
+function packHoldSet(rec){ packMyHold = rec ? {id: rec.id, rec: Object.assign({}, rec)} : null; }
+function packHoldCheck(){ try{
+  const me = currentUser(); if(!me || !fbPackClaims) return; const m = packClaimMap();
+  if(!packMyHold){ const c = (state.packClaims||[]).find(c=>c && c.by===me.id && packClaimActive(c) && packClaimStillOpen(c)); if(c) packHoldSet(c); return; }
+  const id = packMyHold.id, c = m[id];
+  if(packInvDone(id)){ packMyHold = null; return; }
+  if(c && c.releasedBy){ packMyHold = null; showToast(`↩ ${c.releasedBy} đã trả đơn ${c.invoiceNumber || ''} về hàng chờ`); return; }
+  if(c && packClaimActive(c)){ if(c.by!==me.id) packMyHold = null; return; }
+  // phiếu MẤT mà không ai trả / không xong đơn → giữ lại ngay (chỉ khi chưa ai khác nhận)
+  const rec = Object.assign({}, packMyHold.rec, {touchAt: nowMs()});
+  fbPackClaims.child(id).transaction(cur=>(cur && packClaimActive(cur) && cur.by!==me.id) ? undefined : rec).then(res=>{
+    if(res && res.committed){ packClaimLog(id, 'restore', {lostAt: nowMs()}); state.packClaims = (state.packClaims||[]).filter(x=>x.id!==id).concat([rec]); }
+    else { packMyHold = null; const o = packClaimMap()[id]; if(o && o.by!==me.id) showToast(`⚠ Đơn ${rec.invoiceNumber} đã sang ${o.byName} — báo Kho trưởng`); } }).catch(()=>{});
+}catch(e){ console.error(e); } }
 function packClaimRelease(invId, silent){
   if(!fbPackClaims || !invId) return;
+  if(packMyHold && packMyHold.id===invId) packMyHold = null;
   state.packClaims = (state.packClaims||[]).filter(c=>c.id!==invId);
   fbPackClaims.child(invId).remove().catch(()=>{});
   if(!silent) showToast('↩ Đã trả đơn về hàng chờ');
@@ -9058,7 +9083,11 @@ function packClaimRelease(invId, silent){
 function packClaimReleaseAsk(invId){
   const c = packClaimMap()[invId]; const inv = packInvById(invId) || {};
   askConfirm('Trả đơn về hàng chờ?', `Đơn ${inv.invoiceNumber||''} đang do ${c ? c.byName : 'người khác'} giữ. Trả về hàng chờ để người khác bấm "Nhận đơn" nhận tiếp (phần đã tick vẫn được giữ).`, ()=>{
-    packClaimRelease(invId);
+    const me = currentUser() || {}; const old = packClaimMap()[invId] || {};
+    if(packMyHold && packMyHold.id===invId) packMyHold = null;
+    state.packClaims = (state.packClaims||[]).filter(c=>c.id!==invId);
+    fbPackClaims.child(invId).set({id: invId, invoiceNumber: old.invoiceNumber || '', releasedBy: me.name || '', releasedAt: nowMs(), prevBy: old.byName || ''}).catch(()=>{}); // dấu "đã trả" (không có at → hàng chờ nhận được)
+    packClaimLog(invId, 'release', {prevBy: old.byName || ''}); showToast('↩ Đã trả đơn về hàng chờ');
     if(packPanel && packPanel.invId===invId) renderPackPanel();
     if(currentPageId==='packInvoices') renderPackInvoicesPage();
   });
@@ -9073,7 +9102,7 @@ function packClaimTouch(invId){
   const c = packClaimMap()[invId]; const me = currentUser();
   if(!c || !me || c.by!==me.id || nowMs() - packClaimTouchAt < 5*60000) return;
   packClaimTouchAt = nowMs(); c.touchAt = nowMs();
-  fbPackClaims.child(invId).update({touchAt: c.touchAt}).catch(()=>{});
+  const t = c.touchAt; fbPackClaims.child(invId).transaction(cur=>(cur && cur.by===me.id && cur.at) ? Object.assign({}, cur, {touchAt: t}) : undefined).catch(()=>{}); // 15/12: không tạo phiếu rỗng khi phiếu đã mất
 }
 // Xong đơn (đóng / báo thiếu / gửi thiếu) → bỏ giữ đơn
 function packMyClaimIs(invId){ const c = packClaimMap()[invId]; const me = currentUser(); return c && me && c.by===me.id && packClaimActive(c) ? c : null; }
@@ -18817,7 +18846,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-14k';
+const APP_BUILD = '2026-12-15a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19130,7 +19159,7 @@ function setupRoleScopedListeners(user){
   const kKey = (user && (r==='general_manager' || isWarehouse)) ? 'on' : 'none';
   const pcKey = (user && (r==='general_manager' || isWarehouse || userCanInvoice(user))) ? 'on' : 'none';
   attachScoped('packClaims', pcKey, pcKey==='on' ? fbPackClaims : null, (arr)=>{
-    state.packClaims = arr; try{ setTimeout(packClaimSweepStale, 3000); }catch(e){}
+    state.packClaims = arr; try{ setTimeout(packClaimSweepStale, 3000); setTimeout(packHoldCheck, 1500); }catch(e){}
     if(['packDesk','packInvoices'].includes(currentPageId) && !isUserActivelyEditing()) refreshCurrentPagePreservingScroll();
   }, true);
   attachScoped('packUrgent', pcKey, pcKey==='on' ? fbPackUrgent : null, (arr)=>{
