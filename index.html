@@ -12889,7 +12889,7 @@ function luckyMineOpen(uid){ const me = currentUser(); if(!me) return; uid = (me
   m.innerHTML = shell('<div class="lk-sub" style="padding:20px; text-align:center;">Đang tải…</div>'); m.classList.add('show');
   Promise.all([fbRoot.child('luckyMine/' + uid).orderByKey().limitToLast(60).once('value'), fbRoot.child('earlyPasses/' + uid).once('value')]).then(async ([ix, ep])=>{
     const ptr = []; Object.entries(ix.val() || {}).forEach(([d, ks])=>Object.keys(ks || {}).forEach(k=>ptr.push([d, k]))); ptr.sort((a, b)=>a[0]===b[0] ? (a[1] < b[1] ? 1 : -1) : (a[0] < b[0] ? 1 : -1));
-    const recs = (await Promise.all(ptr.slice(0, 200).map(([d, k])=>fbRoot.child(`luckySpin/${d}/${k}`).once('value').then(s=>s.val() ? Object.assign({_d: d, _k: k}, s.val()) : null)))).filter(Boolean);
+    const recs = (await Promise.all(ptr.slice(0, 200).map(([d, k])=>fbRoot.child(`luckySpin/${d}/${k}`).once('value').then(s=>s.val() ? Object.assign({_d: d, _k: k}, s.val()) : null)))).filter(Boolean).sort((a, b)=>(Number(b.at) || 0) - (Number(a.at) || 0)); // 15/12: lượt MỚI quay lên đầu (theo giờ quay)
     const passes = ep.val() || {}, usedToday = Object.values(passes).some(p=>p && p.use===todayStr());
     const POOL = {mkt: 'VIP MKT', att: 'Chuyên cần', attvip: 'Chuyên cần VIP', pack: 'Kho'}, today = todayStr(), now = nowMs();
     const dShort = ts=>{ const x = new Date(Number(ts)); return `${String(x.getDate()).padStart(2,'0')}/${String(x.getMonth()+1).padStart(2,'0')}`; }, hmS = ts=>{ const x = new Date(Number(ts)); return `${String(x.getHours()).padStart(2,'0')}:${String(x.getMinutes()).padStart(2,'0')}`; }; // 🕐 15/12: hiện GIỜ quay + GIỜ trao
@@ -18873,7 +18873,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-15i';
+const APP_BUILD = '2026-12-15j';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
