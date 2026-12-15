@@ -293,8 +293,8 @@
     t.listen = (q, p, o) => { if (L.has(q)) store.removeListener(L.get(q)); const l = {path: p, q: o || null, qid: q, send: m => setImmediate(() => t.onMessage && t.onMessage(m))}; L.set(q, l); store.addListener(l); };
     t.unlisten = q => { const l = L.get(q); if (l) { store.removeListener(l); L.delete(q); } };
     t.get = (p, o) => { const v = store.get(p); if (o && C.hasQuery(o)) { const r = C.runQuery(v, o); return Promise.resolve(r.length ? C.clone(Object.fromEntries(r)) : null); } return Promise.resolve(C.clone(v)); };
-    t.write = w => { store.write(w); return Promise.resolve(); };
-    t.cas = (p, h, v) => store.casAsync(p, h, v).then(r => ({committed: r.ok, v: C.clone(r.ok ? r.val : r.cur)}));
+    t.write = w => { store.write(w, 'srv'); return Promise.resolve(); };
+    t.cas = (p, h, v) => store.casAsync(p, h, v, 'srv').then(r => ({committed: r.ok, v: C.clone(r.ok ? r.val : r.cur)}));
     setImmediate(() => t.onState && t.onState(true, 0));
     return t;
   }

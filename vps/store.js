@@ -90,20 +90,22 @@ class Store {
       if (C.hasSV(val)) val = C.resolveSV(val, now, sub => C.getAt(this.root, parts.concat(sub)));
       return [C.joinPath(parts), val];
     });
+    const auditCtx = this.audit && origin !== 'audit' ? this.audit.before(this, resolved) : null; // 📒 nhật ký cộng/trừ lượt quay
     this.applyRaw(resolved); this.seq++;
     const line = JSON.stringify({s: this.seq, t: now, w: resolved}) + '\n';
     fs.writeSync(this.wal, line); this.walBytes += line.length;
     if (this.walBytes > 64 * 1024 * 1024 && !this._snapBusy) this.snapshotAsync().catch(e => console.error('snapshot', e));
     this.notify(resolved.map(x => x[0]));
     if (this.onWrite) { try { this.onWrite(resolved, origin); } catch (e) { console.error('onWrite', e); } }
+    if (auditCtx) { try { this.audit.after(this, auditCtx, origin); } catch (e) { console.error('audit', e); } }
     return resolved;
   }
   set(p, v, origin) { return this.write([[p, v]], origin); }
   update(p, obj, origin) { const base = C.splitPath(p); const w = Object.keys(obj || {}).map(k => [C.joinPath(base.concat(C.splitPath(k))), obj[k]]); return w.length ? this.write(w, origin) : []; }
   // transaction kiểu so khớp: chỉ ghi khi giá trị hiện tại có hash = expect
   // khi đang đồng bộ với Firebase: casImpl chạy giao dịch trên Firebase
-  casAsync(p, expectHash, v) { return this.casImpl ? this.casImpl(p, expectHash, v) : Promise.resolve(this.cas(p, expectHash, v)); }
-  cas(p, expectHash, v) { const cur = this.get(p); if (C.hashOf(cur) !== expectHash) return {ok: false, cur}; const r = this.write([[p, v]]); return {ok: true, val: r[0][1]}; }
+  casAsync(p, expectHash, v, origin) { return this.casImpl ? this.casImpl(p, expectHash, v) : Promise.resolve(this.cas(p, expectHash, v, origin)); }
+  cas(p, expectHash, v, origin) { const cur = this.get(p); if (C.hashOf(cur) !== expectHash) return {ok: false, cur}; const r = this.write([[p, v]], origin); return {ok: true, val: r[0][1]}; }
 
   // ===== Lắng nghe =====
   // trạng thái mỗi listener: với truy vấn/obj → map key → chuỗi JSON (để biết con nào đổi); giá trị đơn → JSON

@@ -40,6 +40,7 @@ fi
 } catch (e) { console.error('update-script', e.message); }
 
 const store = new Store(path.join(DATA_DIR, 'db'));
+store.audit = require('./spinaudit'); // 📒 15/12: nhật ký mọi lần cộng/trừ lượt quay (spinLog/{ngày})
 const apihost = require('./apihost');
 const fbsync = require('./fbsync');
 const crm = require('./crm');
@@ -233,10 +234,10 @@ wss.on('connection', (ws, req) => {
       if (m.t === 'l') { if (sess.L.has(m.q)) store.removeListener(sess.L.get(m.q)); const L = {path: m.p, q: m.o || null, qid: m.q, send: out}; sess.L.set(m.q, L); store.addListener(L); return; }
       if (m.t === 'u') { const L = sess.L.get(m.q); if (L) { store.removeListener(L); sess.L.delete(m.q); } return; }
       if (m.t === 'g') { const v = store.get(m.p); const r = C.hasQuery(m.o) ? C.runQuery(v, m.o) : null; return out({t: 'r', id: m.id, ok: true, v: r ? (r.length ? Object.fromEntries(r) : null) : v}); }
-      if (m.t === 'w') { const w = (m.w || []).filter(x => Array.isArray(x) && typeof x[0] === 'string'); for (const [p] of w) if (C.splitPath(p).some(s => !C.validKey(s))) return out({t: 'r', id: m.id, ok: false, err: 'invalid_key'}); store.write(w); return out({t: 'r', id: m.id, ok: true}); }
+      if (m.t === 'w') { const w = (m.w || []).filter(x => Array.isArray(x) && typeof x[0] === 'string'); for (const [p] of w) if (C.splitPath(p).some(s => !C.validKey(s))) return out({t: 'r', id: m.id, ok: false, err: 'invalid_key'}); store.write(w, 'app:' + sess.uid); return out({t: 'r', id: m.id, ok: true}); }
       // 🔒 14/12: máy quản lý ảo đang LÀM THẬT → chặn app BẢN CŨ tự chia data (app cũ giành khoá system/distributionLock rồi mới chia; app mới dùng khoá khác)
       if (m.t === 'x' && C.splitPath(m.p).join('/') === 'system/distributionLock' && store.get('autoMgr/mode') === 'on') { console.log('[ws] chặn app cũ chia data', sess.uid); return out({t: 'r', id: m.id, ok: true, committed: false, v: Date.now()}); }
-      if (m.t === 'x') { store.casAsync(m.p, m.h, m.v).then(r => out({t: 'r', id: m.id, ok: true, committed: r.ok, v: r.ok ? r.val : r.cur}), e => out({t: 'r', id: m.id, ok: false, err: String(e && e.message || e)})); return; }
+      if (m.t === 'x') { store.casAsync(m.p, m.h, m.v, 'app:' + sess.uid).then(r => out({t: 'r', id: m.id, ok: true, committed: r.ok, v: r.ok ? r.val : r.cur}), e => out({t: 'r', id: m.id, ok: false, err: String(e && e.message || e)})); return; }
     } catch (e) { console.error('ws', e); out({t: 'r', id: m.id, ok: false, err: String(e && e.message || e)}); }
   });
   ws.on('close', () => { for (const L of sess.L.values()) store.removeListener(L); sess.L.clear(); });
