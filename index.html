@@ -18852,7 +18852,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-15b';
+const APP_BUILD = '2026-12-15c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -23227,31 +23227,34 @@ function branchSortValue(bb, col){
 function thUserSort(label, col){ return `<th class="num sortable" onclick="sortUserBy('${col}')">${label}${sortArrow(userSort,col)}</th>`; }
 function thBranchSort(label, col){ return `<th class="num sortable" onclick="sortBranchBy('${col}')">${label}${sortArrow(branchSort,col)}</th>`; }
 
-// 📈 15/12: biểu đồ DOANH SỐ CỌC TỪNG NGÀY (hoá đơn đã xác nhận cọc, theo ngày hoá đơn) — theo khoảng ngày đang chọn; chọn 1–2 ngày thì hiện cả tháng này
+// 📈 15/12: biểu đồ DOANH SỐ CỌC (hoá đơn đã xác nhận cọc, theo ngày hoá đơn) — chạy đúng theo bộ lọc ngày: nhiều ngày → từng ngày; 1 ngày → từng giờ (giờ xác nhận cọc)
 function renderDsDailyChart(){ try{
   const card = document.getElementById('dsDailyCard'), box = document.getElementById('dsDailyChart'); if(!card || !box) return;
   const me = currentUser(); if(!me || me.role!=='general_manager'){ card.style.display = 'none'; return; } card.style.display = '';
-  const today = todayStr(); let from = (document.getElementById('dashFrom')||{}).value || '', to = (document.getElementById('dashTo')||{}).value || '';
+  const today = todayStr(); let from = (document.getElementById('dashFrom')||{}).value || dashDateFrom || '', to = (document.getElementById('dashTo')||{}).value || dashDateTo || '';
   if(!to || to > today) to = today; const dd = (a, b)=>Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z'))/86400000);
-  if(!from || dd(from, to) < 2){ from = today.slice(0, 8) + '01'; to = today; }
-  if(dd(from, to) > 92) from = toLocalDateStr(new Date(new Date(to + 'T12:00:00').getTime() - 92*86400000));
-  const days = []; for(let t = new Date(from + 'T12:00:00'); toLocalDateStr(t) <= to; t = new Date(t.getTime() + 86400000)) days.push(toLocalDateStr(t));
-  const sum = {}, cnt = {}; days.forEach(d=>{ sum[d] = 0; cnt[d] = 0; });
-  (state.invoices||[]).forEach(i=>{ if(!i || !i.depositLink) return; const d = i.invoiceDate; if(!(d in sum)) return; sum[d] += Number(i.finalAmount) || Number(i.totalAmount) || 0; cnt[d] += 1; });
-  const pts = days.map(d=>({d, v: sum[d], n: cnt[d]})), total = pts.reduce((a, p)=>a + p.v, 0), nTot = pts.reduce((a, p)=>a + p.n, 0);
-  const fd = d=>d.slice(8, 10) + '/' + d.slice(5, 7), tr = v=>(v/1e6).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + ' tr';
-  document.getElementById('dsDailySub').textContent = `Triệu đồng · ${fd(from)} – ${fd(to)} · tổng ${tr(total)} · ${nTot} hoá đơn cọc · trung bình ${tr(total / Math.max(1, pts.length))}/ngày`;
+  let capped = false; if(!from) from = '2000-01-01'; if(from > to) from = to; /* Toàn thời gian → 93 ngày gần nhất */ if(dd(from, to) > 92){ from = toLocalDateStr(new Date(new Date(to + 'T12:00:00').getTime() - 92*86400000)); capped = true; }
+  const oneDay = from===to, fd = d=>d.slice(8, 10) + '/' + d.slice(5, 7), tr = v=>(v/1e6).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + ' tr';
+  const keys = []; if(oneDay){ for(let h = 6; h <= 22; h++) keys.push(h); } else { for(let t = new Date(from + 'T12:00:00'); toLocalDateStr(t) <= to; t = new Date(t.getTime() + 86400000)) keys.push(toLocalDateStr(t)); }
+  const sum = {}, cnt = {}; keys.forEach(k=>{ sum[k] = 0; cnt[k] = 0; });
+  (state.invoices||[]).forEach(i=>{ if(!i || !i.depositLink) return; const d = i.invoiceDate; if(d < from || d > to) return; let k = d;
+    if(oneDay){ const at = Number(i.depositLink.markedAt) || 0; k = at ? new Date(at + 7*3600000).getUTCHours() : 6; k = Math.min(22, Math.max(6, k)); }
+    if(!(k in sum)) return; sum[k] += Number(i.finalAmount) || Number(i.totalAmount) || 0; cnt[k] += 1; });
+  const lab = k=>oneDay ? (k + 'h') : fd(k);
+  const pts = keys.map(k=>({d: k, v: sum[k], n: cnt[k]})), total = pts.reduce((a, p)=>a + p.v, 0), nTot = pts.reduce((a, p)=>a + p.n, 0);
+  card.querySelector('h2').textContent = oneDay ? `Doanh số cọc theo giờ · ${fd(from)}` : 'Doanh số cọc từng ngày';
+  document.getElementById('dsDailySub').textContent = oneDay ? `Triệu đồng · theo giờ xác nhận cọc · tổng ${tr(total)} · ${nTot} hoá đơn cọc` : `Triệu đồng · ${fd(from)} – ${fd(to)}${capped ? ' (tối đa 93 ngày gần nhất)' : ''} · tổng ${tr(total)} · ${nTot} hoá đơn cọc · trung bình ${tr(total / Math.max(1, pts.length))}/ngày`;
   const W = Math.max(300, box.clientWidth || 600), H = 240, m = {t: 14, r: 14, b: 26, l: 46};
   const max = Math.max(1, ...pts.map(p=>p.v)) * 1.1, X = i=>m.l + (pts.length < 2 ? 0 : i * (W - m.l - m.r) / (pts.length - 1)), Y = v=>H - m.b - v / max * (H - m.t - m.b);
   const step = max / 4, ticks = [0, 1, 2, 3, 4].map(k=>k * step);
   const every = Math.max(1, Math.ceil(pts.length / Math.max(2, Math.floor((W - 60) / 52))));
   let g = ticks.map(v=>`<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(255,255,255,0.07)"/><text x="${m.l - 6}" y="${Y(v)}" dy="0.35em" text-anchor="end" fill="#8B94AC" font-size="11">${Math.round(v/1e6)} tr</text>`).join('');
-  g += pts.map((p, i)=>i % every===0 || i===pts.length - 1 ? `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" fill="#8B94AC" font-size="11">${fd(p.d)}</text>` : '').join('');
+  g += pts.map((p, i)=>i % every===0 || i===pts.length - 1 ? `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" fill="#8B94AC" font-size="11">${lab(p.d)}</text>` : '').join('');
   g += `<polyline fill="none" stroke="#4F8EF7" stroke-width="2" points="${pts.map((p, i)=>X(i) + ',' + Y(p.v)).join(' ')}"/>`;
   g += pts.map((p, i)=>`<circle cx="${X(i)}" cy="${Y(p.v)}" r="4" fill="#4F8EF7" data-i="${i}" style="cursor:pointer;"/>`).join('');
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Doanh số cọc từng ngày">${g}</svg><div id="dsDailyTip" style="position:absolute; display:none; pointer-events:none; background:#1B2540; border:1px solid rgba(255,255,255,0.12); border-radius:6px; padding:5px 8px; font-size:12px; white-space:nowrap;"></div>`;
   const tip = document.getElementById('dsDailyTip');
-  box.querySelectorAll('circle').forEach(c=>{ const p = pts[+c.dataset.i]; const show = ()=>{ tip.textContent = `${fd(p.d)}: ${tr(p.v)} · ${p.n} hoá đơn`; tip.style.display = 'block'; tip.style.left = Math.min(Number(c.getAttribute('cx')) * box.clientWidth / W, box.clientWidth - 160) + 'px'; tip.style.top = Math.max(0, Number(c.getAttribute('cy')) * box.clientWidth / W - 34) + 'px'; };
+  box.querySelectorAll('circle').forEach(c=>{ const p = pts[+c.dataset.i]; const show = ()=>{ tip.textContent = `${lab(p.d)}: ${tr(p.v)} · ${p.n} hoá đơn`; tip.style.display = 'block'; tip.style.left = Math.min(Number(c.getAttribute('cx')) * box.clientWidth / W, box.clientWidth - 160) + 'px'; tip.style.top = Math.max(0, Number(c.getAttribute('cy')) * box.clientWidth / W - 34) + 'px'; };
     c.addEventListener('mouseenter', show); c.addEventListener('click', show); c.addEventListener('mouseleave', ()=>{ tip.style.display = 'none'; }); });
 }catch(e){ console.error(e); } }
 function renderMgrDashboard(){
