@@ -246,7 +246,11 @@ async function attSpin(D, uid, u, pool, res) {
   if (prizes.some(isGrand) && (await grandRef.once('value')).exists()) prizes = prizes.filter(x => !isGrand(x));
   if (!prizes.length) return res.status(500).json({error: 'Chưa cài giải thưởng.'});
   const f = pool === 'attvip' ? 'vip' : 'left', bRef = D.ref('attBal/' + uid);
-  let held = await txTake(bRef, cur => Number(cur[f]) > 0 ? Object.assign({}, cur, {[f]: Number(cur[f]) - 1}) : undefined), viaSelf = false;
+  // 🎁 15/12: lượt chuyên cần có từ giải "+N lượt quay chuyên cần" là LƯỢT TẶNG → quay lượt đó KHÔNG đếm vào "6 lượt tặng 1" (attBal/{uid}/gift = số lượt tặng còn giữ)
+  let fromGift = false;
+  let held = await txTake(bRef, cur => { fromGift = false; if (!(Number(cur[f]) > 0)) return undefined; const nv = Object.assign({}, cur, {[f]: Number(cur[f]) - 1});
+    if (f === 'left') { const g = Math.min(Number(cur.gift) || 0, Number(cur.left) || 0); if (g > 0) { fromGift = true; nv.gift = g - 1; } else if (cur.gift) nv.gift = 0; }
+    return nv; }), viaSelf = false;
   if (!held.committed && pool === 'att' && SELF_ROLES.includes(u.role)) { // hết lượt chấm công → dùng lượt từ Data tự tìm · 1/12: TÍNH CHUNG — lượt Data tự tìm bù vào phần ÂM (âm 1 + 2 lượt data → còn quay được 1)
     const earned = await selfEarned(D, uid);
     held = await bRef.transaction(cur => { cur = cur || {}; const sp = Number(cur.selfSpun) || 0, neg = Math.min(0, Number(cur.left) || 0); return earned - sp + neg > 0 ? Object.assign({}, cur, {selfSpun: sp + 1}) : undefined; });
@@ -260,16 +264,16 @@ async function attSpin(D, uid, u, pool, res) {
     if (!g.committed) { prizes = prizes.filter(x => !isGrand(x)); p = pick(prizes); } }
   p = grandName(p); const prize = {key: p.key, name: p.name || p.short || p.key, short: p.short || p.name || p.key, kind: p.kind || 'manual', n: Number(p.n) || null, icon: p.icon || null};
   const ref = D.ref('luckySpin/' + day).push(), key = ref.key;
-  try { await ref.set({uid, k: key, name: u.name || '', branchId: u.branchId || u.mktBranchId || null, pool, revenue: null, prize, at: now}); }
-  catch (e) { try { if (viaSelf) await bRef.child('selfSpun').transaction(v => Math.max(0, (Number(v) || 0) - 1)); else await bRef.child(f).transaction(v => (Number(v) || 0) + 1); } catch (e2) {} await passBack(); throw e; }
+  try { await ref.set({uid, k: key, name: u.name || '', branchId: u.branchId || u.mktBranchId || null, pool, revenue: null, prize, at: now, gift: fromGift || null}); }
+  catch (e) { try { if (viaSelf) await bRef.child('selfSpun').transaction(v => Math.max(0, (Number(v) || 0) - 1)); else { await bRef.child(f).transaction(v => (Number(v) || 0) + 1); if (fromGift) await bRef.child('gift').transaction(v => (Number(v) || 0) + 1); } } catch (e2) {} await passBack(); throw e; }
   const inc = admin.database.ServerValue.increment, up = {};
   up[`luckyMine/${uid}/${day}/${key}`] = true;
-  if (prize.kind === 'attspin') up[`attBal/${uid}/left`] = inc(Number(prize.n) || 1);
+  if (prize.kind === 'attspin') { up[`attBal/${uid}/left`] = inc(Number(prize.n) || 1); up[`attBal/${uid}/gift`] = inc(Number(prize.n) || 1); }
   if (prize.kind === 'early') { const pk = D.ref('earlyPasses/' + uid).push().key; up[`earlyPasses/${uid}/${pk}`] = {min: Number(prize.n) || 30, at: now, exp: now + 10 * 86400000, from: key}; }
   if (Object.keys(up).length) await D.ref().update(up);
   // 🎁 Lượt chuyên cần (kể cả lượt từ Data tự tìm) cũng ĐẾM GỘP vào "5 lượt tặng 1 lượt đặc biệt" (luckyBonus — quay ở vòng Sale / MKT của mình)
   let gift = false;
-  if (pool === 'att' && u.role !== 'general_manager') { try { await D.ref('luckyBonus/' + uid).transaction(cur => { const r = bonusStep(cur); gift = r.gift; return r.val; }); } catch (e) {} }
+  if (pool === 'att' && u.role !== 'general_manager' && !fromGift) { try { await D.ref('luckyBonus/' + uid).transaction(cur => { const r = bonusStep(cur); gift = r.gift; return r.val; }); } catch (e) {} }
   return res.json({ok: true, prize, pool, gift});
 }
 
