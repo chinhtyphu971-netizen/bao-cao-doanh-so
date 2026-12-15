@@ -18857,7 +18857,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-15e';
+const APP_BUILD = '2026-12-15f';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -23249,7 +23249,10 @@ function renderDsDailyChart(){ try{
   const lab = k=>oneDay ? (k + 'h') : fd(k);
   const pts = keys.map(k=>({d: k, v: sum[k], n: cnt[k]})), total = pts.reduce((a, p)=>a + p.v, 0), nTot = pts.reduce((a, p)=>a + p.n, 0);
   card.querySelector('h2').textContent = oneDay ? `Doanh số cọc theo giờ · ${fd(from)}` : 'Doanh số cọc từng ngày';
-  document.getElementById('dsDailySub').textContent = oneDay ? `Triệu đồng · theo giờ xác nhận cọc · tiền hàng · tổng ${tr(total)} · ${nTot} hoá đơn cọc` : `Triệu đồng · theo ngày xác nhận cọc · ${fd(from)} – ${fd(to)}${capped ? ' (tối đa 93 ngày gần nhất)' : ''} · tổng ${tr(total)} · ${nTot} hoá đơn cọc · trung bình ${tr(total / Math.max(1, pts.length))}/ngày`;
+  { const hl = (t, c)=>`<b style="color:${c}; font-size:13.5px;">${t}</b>`; // 15/12: tổng / số HĐ / trung bình nổi bật
+    document.getElementById('dsDailySub').innerHTML = oneDay
+      ? `Theo giờ xác nhận cọc · tiền hàng · tổng ${hl(tr(total), '#FFC25C')} · ${hl(nTot + ' hoá đơn cọc', '#4BE08A')}`
+      : `Theo ngày xác nhận cọc · ${fd(from)} – ${fd(to)}${capped ? ' (tối đa 93 ngày gần nhất)' : ''} · tổng ${hl(tr(total), '#FFC25C')} · ${hl(nTot + ' hoá đơn cọc', '#4BE08A')} · trung bình ${hl(tr(total / Math.max(1, pts.length)) + '/ngày', '#6FB2FF')}`; }
   const W = Math.max(300, box.clientWidth || 600), H = 240, m = {t: 14, r: 14, b: 26, l: 46};
   const max = Math.max(1, ...pts.map(p=>p.v)) * 1.1, X = i=>m.l + (pts.length < 2 ? 0 : i * (W - m.l - m.r) / (pts.length - 1)), Y = v=>H - m.b - v / max * (H - m.t - m.b);
   const step = max / 4, ticks = [0, 1, 2, 3, 4].map(k=>k * step);
