@@ -16943,7 +16943,8 @@ function toggleLeadStatsDetail(){
 // và CHƯA cập nhật Tên khách (tên do MKT nhập sẵn không tính), chưa lên hoá đơn / chưa chốt.
 // Thu hồi → trả về KHO CHƯA CHIA, hệ thống tự chia lại như data mới (không chia lại cho người bị thu hồi).
 const RECALL_MIN_HOURS = 3;
-function canRecallRole(u){ return !!(u && ['general_manager','data_manager'].includes(u.role)); }
+const RECALL_ON = false; // ⛔ 17/12: BỎ hẳn tính năng thu hồi data (cả tự động lẫn bằng tay) — data đã có tự chào, không cần thu hồi (anh Thiện)
+function canRecallRole(u){ return RECALL_ON && !!(u && ['general_manager','data_manager'].includes(u.role)); }
 function isLeadRecallable(l){
   if(!l || !l.assignedTo || l.manualEntry || l.invoiceId || l.recareDirect) return false; /* ♻️ 10/12: data chăm sóc lại giao thẳng → không bị thu hồi */
   if(l.status) return false;                                   // đã chọn tình trạng → đang chăm sóc
@@ -17111,7 +17112,7 @@ function autoRecallCandidates(){
   const today = todayStr();
   return state.leads.filter(l=>isLeadRecallableAuto(l)); // data của hôm qua (và trước nữa) chưa làm
 }
-const AUTO_RECALL_ON = false; // ⛔ 17/12: TẮT thu hồi tự động (anh Thiện) — sáng 17/12 máy chưa cập nhật thu hồi nhầm 27 data thưởng đã chia. Thu hồi TAY vẫn dùng được.
+const AUTO_RECALL_ON = false; // ⛔ 17/12: TẮT thu hồi tự động (sáng 17/12 máy chưa cập nhật thu hồi nhầm 27 data thưởng đã chia) — cả tính năng thu hồi đã bỏ (RECALL_ON)
 function runAutoRecallIfDue(){
   if(!AUTO_RECALL_ON) return;
   const me = currentUser();
