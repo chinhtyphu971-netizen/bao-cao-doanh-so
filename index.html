@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-18b';
+window.__APP_BUILD = '2026-12-18c';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -13952,7 +13952,7 @@ function penaltyMgrHtml(){ // Quản lý: team nào đang bị cắt
   const rows = [...bids].filter(b=>!sc || b===sc);
   const pn = penaltyPassNotes(sc || null), passBox = pn.length ? `<div style="margin-top:10px; padding:8px 10px; border-radius:10px; border:1px solid rgba(75,224,138,.45); background:rgba(75,224,138,.08); font-size:13px;"><b>🛡️ Được miễn phạt nhờ thẻ</b>${pn.map(n=>`<div style="margin-top:3px;">• <b>${escHtml(n.team)}</b>: ${n.txt}</div>`).join('')}</div>` : '';
   if(!rows.length) return passBox + `<div style="margin-top:10px; font-size:12.5px; color:var(--ink-soft);">✂️ Báo cáo ngày ${fmtDate(p.for)}: các team nộp đủ${pn.length ? ' (hoặc đã dùng thẻ miễn phạt)' : ''} — không team nào bị cắt lượt data.</div>`;
-  return passBox + `<div class="recall-banner" style="display:block; margin-top:10px;"><b>✂️ Đang cắt lượt data đầu</b> (thiếu báo cáo: mỗi người trong team −3 lượt × số bạn chưa nộp — lượt chưa cắt hết dồn sang ngày sau; nếu team nào cũng đang bị cắt thì người nợ ít được chia trước):` +
+  return passBox + `<div class="recall-banner" style="display:block; margin-top:10px;"><b>✂️ Đang cắt lượt data đầu</b> (thiếu báo cáo: mỗi người trong team −${PENALTY_SKIPS} lượt × số bạn chưa nộp — lượt chưa cắt hết dồn sang ngày sau; nếu team nào cũng đang bị cắt thì người nợ ít được chia trước):` +
     rows.map(b=>{ const v = (p.branches||{})[b], mem = penaltyMembers(b);
       const done = mem.reduce((a, u)=>a + (Number(penaltySkips[u.id])||0), 0), left = mem.reduce((a, u)=>a + penaltyLeftOf(u), 0);
       const since = mem.map(u=>(penaltyDebt[u.id]||{}).since).filter(Boolean).sort()[0];
@@ -18980,7 +18980,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-18b';
+const APP_BUILD = '2026-12-18c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
