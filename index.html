@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-17a';
+window.__APP_BUILD = '2026-12-18a';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -4381,7 +4381,7 @@ function startFirebaseListeners(){
     const apply = ()=>{ uTimer = null;
       setTimeout(()=>{ try{ const cu = currentUser(); if(cu && cu.role==='team_manager' && appReady) subscribeLeadsForUser(cu); }catch(e){} }, 0);
       state.users = Object.values(uMap); markLoaded('users'); secApplyPins(); onDataChanged();
-      try{ const cu = currentUser(); if(cu && cu.loginBlocked){ showToast('Tài khoản đã ngừng hoạt động.'); logout(); } }catch(e){} try{ checkRecallNotice(); }catch(e){} try{ checkStreakNotice(); }catch(e){} try{ checkEarlyGiftNotice(); }catch(e){} try{ migrateRecallSplit(); }catch(e){} };
+      try{ const cu = currentUser(); if(cu && cu.loginBlocked){ showToast('Tài khoản đã ngừng hoạt động.'); logout(); } }catch(e){} try{ checkRecallNotice(); }catch(e){} try{ checkStreakNotice(); }catch(e){} try{ checkEarlyGiftNotice(); }catch(e){} try{ checkTeamWeekNotice(); }catch(e){} try{ migrateRecallSplit(); }catch(e){} };
     const later = ()=>{ if(uReady && !uTimer) uTimer = setTimeout(apply, 80); }; // gộp nhiều thay đổi dồn dập thành 1 lần vẽ lại
     fbUsers.on('child_added',   s=>{ const v = s.val(); if(v) uMap[s.key] = norm(v); later(); });
     fbUsers.on('child_changed', s=>{ const v = s.val(); if(v) uMap[s.key] = norm(v); later(); });
@@ -12939,6 +12939,11 @@ async function earlyGiftDo(pick, min, tu){ const me = currentUser(); if(!me || !
     up[`earlyGiftLog/${today}/${nk}`] = {from: me.id, fromName: me.name || '', to: tu.id, toName: tu.name || '', min, used: pick.map(x=>x.t + ':' + x.id), at};
     await fbRoot.update(up); showToast(`✅ Đã nhường 1 phiếu về sớm ${min} phút cho ${tu.name}`); luckyMineOpen();
   }catch(e){ showToast('Chưa lưu được — kiểm tra mạng'); } }
+// 🏆 18/12: thưởng team cả tuần không ai đi muộn (VPS trao luckyBonus +1, ghi users/{uid}/teamWeekNotice)
+function checkTeamWeekNotice(){ try{ const u = currentUser(); const n = u && u.teamWeekNotice; if(!n || !n.at) return; const key = 'teamWeekSeen_' + u.id;
+  let seen = 0; try{ seen = Number(localStorage.getItem(key)) || 0; }catch(e){} if(n.at <= seen) return; try{ localStorage.setItem(key, String(n.at)); }catch(e){}
+  if(nowMs() - n.at > 4*86400000) return; const w = String(n.week || ''), we = w ? fmtDate(w).slice(0,5) : '';
+  breakBellShow('🏆', 'Cả team đúng giờ cả tuần!', `Tuần ${we ? 'từ ' + we : 'vừa rồi'} cả team không ai đi muộn — mỗi bạn được tặng 1 lượt quay VIP 🎁. Tuần này giữ vững nhé! 💪`); try{ playEventTone('luckyWin'); }catch(e){} }catch(e){} }
 function checkEarlyGiftNotice(){ try{ const u = currentUser(); const n = u && u.earlyGiftNotice; if(!n || !n.at) return; const key = 'earlyGiftSeen_' + u.id;
   let seen = 0; try{ seen = Number(localStorage.getItem(key)) || 0; }catch(e){} if(n.at <= seen) return; try{ localStorage.setItem(key, String(n.at)); }catch(e){}
   if(nowMs() - n.at > 3*86400000) return; breakBellShow('🎁', 'Bạn được nhường phiếu về sớm!', `${n.from || 'Một bạn'} vừa nhường cho bạn 1 phiếu về sớm ${n.min || 30} phút (hạn 10 ngày). Xem và dùng ở mục 🎁 Quà của tôi.`); }catch(e){} }
@@ -18975,7 +18980,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-17a';
+const APP_BUILD = '2026-12-18a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

@@ -143,6 +143,29 @@ function streakAward(S, today, apply) {
   return out;
 }
 
+// ---------- 🏆 18/12: THƯỞNG TEAM ĐÚNG GIỜ CẢ TUẦN ----------
+// Tuần (thứ 2 → CN) mà cả team KHÔNG AI ĐI MUỘN (sáng hoặc chiều) → mỗi người trong team +1 lượt quay VIP (luckyBonus.left — vòng VIP Sale / VIP MKT).
+// Chỉ tính người có đi làm trong tuần đó (có bản ghi chấm công) · không tính Quản lý chung · team = Chi nhánh (Sale) hoặc nhóm MKT.
+// Trao vào đầu tuần sau (từ thứ 2) · đã trao ghi attTeamWeek/{thứ 2}/{team} → không trao trùng · báo người nhận: users/{uid}/teamWeekNotice.
+const TEAM_WEEK_FROM = '2026-12-21'; // tuần đầu tiên xét: 21–27/12 (tuần 14–20/12 team nào cũng đã có người muộn trước khi có luật)
+function teamWeekAward(S, today, apply) {
+  const wk = dayShift(attWeekKey(today), -7); if (wk < TEAM_WEEK_FROM) return [];
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => dayShift(wk, i)), AD = obj(store.get('attDays')), done = obj(store.get(`attTeamWeek/${wk}`)), out = [], now = Date.now();
+  const teams = {};
+  S.users.filter(u => ATT_ROLES.includes(u.role) && u.role !== 'general_manager' && !u.loginBlocked).forEach(u => { const k = attTeamKey(u); if (!k) return;
+    const rows = days.map(d => obj(AD[d])[u.id]).filter(Boolean); if (!rows.length) return; // không đi làm tuần đó → không tính
+    const worked = rows.some(r => ['am', 'pm'].some(x => r[x + 'S'] && !['off', 'skip', 'absent'].includes(r[x + 'S']))); if (!worked) return;
+    const late = rows.reduce((a, r) => a + ['am', 'pm'].filter(x => r[x + 'S'] === 'late').length, 0);
+    (teams[k] = teams[k] || []).push({u, late}); });
+  Object.entries(teams).forEach(([k, L]) => { const key = k.replace(':', '_'); if (done[key]) return;
+    const ok = L.every(x => !x.late), up = {};
+    up[`attTeamWeek/${wk}/${key}`] = {ok, at: now, members: L.map(x => x.u.id), late: L.filter(x => x.late).map(x => x.u.id)};
+    if (ok) L.forEach(({u}) => { up[`luckyBonus/${u.id}/left`] = (Number(store.get(`luckyBonus/${u.id}/left`)) || 0) + 1; up[`users/${u.id}/teamWeekNotice`] = {at: now, week: wk, n: L.length}; });
+    if (apply) store.update('/', up, 'attauto-teamweek');
+    out.push({team: k, ok, n: L.length, late: L.filter(x => x.late).map(x => x.u.name || x.u.id)}); });
+  return out;
+}
+
 // ---------- vòng chạy ----------
 let lastKey = '';
 function tick(force) {
@@ -151,6 +174,7 @@ function tick(force) {
     const {d: today, h} = vnNow(), apply = mode === 'on';
     const S = load(); if (!S.devOnlyFrom || today < S.devOnlyFrom || !S.conf.enabled) return null;
     if (apply) { const lk = obj(store.get('attAutoLock')); if (!force && lk.at && Date.now() - Number(lk.at) < 180000 && lk.by !== '🤖 VPS') return null; store.set('attAutoLock', {at: Date.now(), by: '🤖 VPS'}, 'attauto'); }
+    try { const tw = teamWeekAward(S, today, apply); if (tw.length) { note(`${apply ? 'TRAO' : 'THỬ'} team tuần: ${JSON.stringify(tw)}`); store.set(`attAutoLog/${today}/w${Date.now()}`, {mode, teamWeek: tw}, 'attauto'); } } catch (e) { st.lastErr = 'teamweek: ' + String(e).slice(0, 200); }
     try { const sk = streakAward(S, today, apply); if (sk.length) { note(`${apply ? 'TRAO' : 'THỬ TRAO'} chuỗi: ${JSON.stringify(sk)}`); store.set(`attAutoLog/${today}/s${Date.now()}`, {mode, streak: sk}, 'attauto'); } } catch (e) { st.lastErr = 'streak: ' + String(e).slice(0, 200); }
     const todo = attCalc(S, today, h).filter(r => !r.done);
     const out = todo.length ? attApply(S, todo, apply) : [];
@@ -163,4 +187,4 @@ function tick(force) {
 }
 function init(s) { store = s; setInterval(tick, 10 * 60000).unref(); setTimeout(tick, 60000).unref(); }
 const status = () => Object.assign({}, st, {log: st.log.slice(-20)});
-module.exports = {init, status, tick, _test: {attCalc, attApply, load, attSplit, attOffSun, attWeekKey, streakAward, _setStore: x => { store = x; }}};
+module.exports = {init, status, tick, _test: {attCalc, attApply, load, attSplit, attOffSun, attWeekKey, streakAward, teamWeekAward, _setStore: x => { store = x; }}};
