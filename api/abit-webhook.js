@@ -135,7 +135,9 @@ async function handleOne(D, o, now){
   return result;
 }
 
+const {relay} = require('./_relay');
 module.exports = async (req, res)=>{
+  if(await relay(req, res, 'abit-webhook', {queuedReply: {Received: 'true'}})) return; // 18/12: chạy trên VPS
   const q = req.query || {};
   // Key: trên link (?key=…), trong header, hoặc trong nội dung (key / webhook_key)
   let bodyKey = '';

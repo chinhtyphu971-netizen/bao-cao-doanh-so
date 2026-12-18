@@ -43,6 +43,8 @@ const store = new Store(path.join(DATA_DIR, 'db'));
 store.audit = require('./spinaudit'); // 📒 15/12: nhật ký mọi lần cộng/trừ lượt quay (spinLog/{ngày})
 const apihost = require('./apihost');
 const fbsync = require('./fbsync');
+const relayenv = require('./relayenv'); // 🔀 18/12: cấu hình Abit lấy từ Vercel → Abit chạy thẳng trên VPS
+relayenv.init(DATA_DIR, uid => fbsync.idToken(uid));
 const crm = require('./crm');
 crm.init(store, DATA_DIR);
 const iclock = require('./iclock'); // ⏰ máy chấm công SenseFace 2A gửi thẳng từng lần chấm (giao thức PUSH)
@@ -185,6 +187,7 @@ async function handleAdmin(req, res, sub, url) {
   if (sub === 'import-status') return send(res, 200, importState);
   if (sub === 'fbsync' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, await fbsync.configure(b)); }
   if (sub === 'fbsync-status') return send(res, 200, fbsync.status());
+  if (sub === 'relay-status') return send(res, 200, {env: relayenv.status(), fbsync: fbsync.status()});
   if (sub === 'crm-key') return send(res, 200, {key: req.method === 'POST' ? crm.rotate() : crm.key()}); // POST = đổi khoá mới (khoá cũ hết hiệu lực ngay)
   if (sub === 'crm-status') return send(res, 200, crm.status());
   if (sub === 'iclock-status') return send(res, 200, iclock.status());
@@ -202,7 +205,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/health') return send(res, 200, {ok: true, seq: store.seq, now: Date.now()});
     if (p === '/api/login' && req.method === 'POST') return await handleLogin(req, res);
-    if (p.startsWith('/api/') && fbsync.proxyNames.has(p.slice(5).replace(/\/+$/, '')) && fbsync.canProxy()) { const a = authOf(req); const body = req.method === 'GET' ? null : await readBody(req, 10 * 1024 * 1024); return await fbsync.proxyApi(p.slice(5).replace(/\/+$/, ''), req, res, body, a && a.uid); }
+    if (p.startsWith('/api/') && fbsync.proxyNames.has(p.slice(5).replace(/\/+$/, '')) && fbsync.canProxy() && !relayenv.ready()) { const a = authOf(req); const body = req.method === 'GET' ? null : await readBody(req, 10 * 1024 * 1024); return await fbsync.proxyApi(p.slice(5).replace(/\/+$/, ''), req, res, body, a && a.uid); }
     if (p.startsWith('/api/')) { const body = req.method === 'GET' ? null : await readBody(req, 10 * 1024 * 1024); return await apihost.run(p.slice(5).replace(/\/+$/, ''), req, res, body); }
     if (p === '/client.js') { res.setHeader('Content-Type', 'application/javascript; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache'); return res.end(clientBundle()); }
     if (p === '/upload' && req.method === 'POST') return await handleUpload(req, res);
@@ -247,6 +250,11 @@ setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.termin
 // ảnh chụp mỗi 15 phút, sao lưu mỗi 6 giờ (giữ 14 bản)
 setInterval(() => { store.snapshotAsync().catch(e => console.error('snapshot', e)); }, 15 * 60000); // không chặn (trước đây chặn ~10 giây mỗi 15 phút)
 setInterval(() => { const dir = path.join(DATA_DIR, 'backup'); store.backupAsync(dir).then(() => { const fl = fs.readdirSync(dir).filter(f => f.startsWith('snap-')).sort(); fl.slice(0, Math.max(0, fl.length - 14)).forEach(f => fs.unlinkSync(path.join(dir, f))); }).catch(e => console.error('backup', e)); }, 6 * 3600000);
+// 🔀 18/12: tình trạng chuyển tiếp (xem trên app: sysRelay) — chỉ ghi khi đổi
+let relayLast = '';
+setInterval(() => { try { const f = fbsync.status(), e = relayenv.status();
+  const v = {env: {ready: e.ready, from: e.from, at: e.at, keys: e.keys, err: e.err, tries: e.tries}, fb: {mode: f.mode, enabled: f.enabled, extra: !!f.extra, attached: f.attachedNames || null, lastErr: f.lastErr || null, fromFbNodes: f.fromFbNodes || {}, toFb: f.toFb, toFbErr: f.toFbErr}, queue: f.queue || null};
+  const j = JSON.stringify(v); if (j !== relayLast) { relayLast = j; store.update('/', {sysRelay: Object.assign(v, {at: Date.now()})}, 'sys'); } } catch (err) { console.error('sysRelay', err.message); } }, 60000);
 const shutdown = () => { try { store.snapshot(); } catch (e) {} process.exit(0); };
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 

@@ -6,11 +6,13 @@
 const crypto = require('crypto');
 const {db} = require('./_shared');
 const {nickKey} = require('./_crm-gate');
+const {relay} = require('./_relay');
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const n = v => Math.max(0, Math.round(Number(v) || 0));
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-CRM-Key');
   if(req.method === 'OPTIONS') return res.status(204).end();
+  if(await relay(req, res, 'crm-usage')) return; // 18/12: chạy trên VPS (Firebase chỉ là bản sao lưu)
   try{
     const D = db(), q = req.query || {}, key = String(q.key || req.headers['x-crm-key'] || '');
     const hash = (await D.ref('crmCfg/keyHash').once('value')).val();

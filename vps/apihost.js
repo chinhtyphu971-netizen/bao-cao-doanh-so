@@ -15,7 +15,9 @@ function handlerOf(name) {
   if (!cache[name]) cache[name] = require(f);
   return cache[name];
 }
+const NEED_ENV = new Set(['abit-webhook']); // 18/12: cần khoá Abit (lấy từ Vercel qua relayenv) — chưa có thì báo 503 để Vercel cất hàng chờ, không từ chối nhầm
 async function run(name, req, res, body) {
+  if (NEED_ENV.has(name) && !process.env.ABIT_WEBHOOK_KEY) { res.statusCode = 503; res.setHeader('Content-Type', 'application/json'); return res.end('{"error":"VPS chưa có cấu hình Abit"}'); }
   const h = handlerOf(name); if (!h) { res.statusCode = 404; res.setHeader('Content-Type', 'application/json'); return res.end('{"error":"Không có API này"}'); }
   const url = new URL(req.url, 'http://x');
   req.query = Object.fromEntries(url.searchParams.entries());
@@ -26,4 +28,15 @@ async function run(name, req, res, body) {
   res.send = b => { if (Buffer.isBuffer(b) || typeof b === 'string') res.end(b); else res.json(b); return res; };
   try { await h(req, res); } catch (e) { console.error('api', name, e); if (!res.headersSent) { res.statusCode = 500; res.end(JSON.stringify({error: String(e && e.message || e)})); } }
 }
-module.exports = {run};
+// chạy 1 yêu cầu đã cất trong hàng chờ (relayQueue) — không có kết nối HTTP thật → giả req/res, trả {status, body}
+async function runStored(it) {
+  const headers = {}; Object.entries(it.headers || {}).forEach(([k, v]) => { headers[String(k).toLowerCase()] = String(v); });
+  headers['x-relay-queued'] = '1';
+  const req = {method: it.method || 'POST', url: '/api/' + it.name + (it.q || ''), headers};
+  const out = {status: 200, body: '', headers: {}};
+  const res = {statusCode: 200, headersSent: false, setHeader(k, v) { out.headers[String(k).toLowerCase()] = v; }, getHeader(k) { return out.headers[String(k).toLowerCase()]; },
+    end(b) { this.headersSent = true; out.status = this.statusCode; out.body = b == null ? '' : String(b); }};
+  await run(it.name, req, res, it.body == null ? null : Buffer.from(String(it.body), 'utf8'));
+  return out;
+}
+module.exports = {run, runStored};

@@ -108,8 +108,16 @@ async function cas(p, expectHash, v) {
 //  - CRM Zalo: leads (status, customerName, _u) · selfLeads (status, customerName, note — KHÔNG có _u) · crmDaily + crmCfg/lastPush (số % dùng CRM mỗi đêm)
 //  Nhánh lớn có dấu giờ _u → chỉ lấy mục MỚI đổi; nhánh nhỏ (≤ ~1 MB) → nghe trọn.
 //  ⚠️ Máy nào mở ?vps=0 (dùng thẳng Firebase) thì phải chuyển lại chế độ full — chế độ này không nhận phần máy đó ghi.
-const BACKUP_DELTA = ['invoices', 'packStatus', 'leads'];
-const BACKUP_SMALL = ['abitMap', 'abitWebhookLog', 'abitWebhookRejected', 'abitLocks', 'abitEvents', 'selfLeads', 'crmDaily', 'crmCfg', 'crmNickMap']; // 7/12: + số dùng CRM (CRM gửi qua Vercel /api/crm-usage → Firebase)
+// 🔀 18/12: Abit webhook / CRM crm-usage / đơn web shop đã CHUYỂN THẲNG sang VPS (Vercel chỉ chuyển tiếp, xem api/_relay.js),
+//   VPS tự đẩy đơn sang Abit (relayenv.js) → KHÔNG cần nghe các nhánh Abit/hoá đơn/CRM-usage nữa (trước đây mỗi lần VPS ghi hoá đơn
+//   lên Firebase lại bị tải NGƯỢC về qua bộ nghe → tốn lượt tải Firebase). Chỉ còn nghe:
+//   - leads (theo _u) + selfLeads: CRM Zalo còn ghi thẳng Firebase
+//   - relayQueue: yêu cầu Vercel cất lại khi VPS đang khởi động lại → VPS chạy bù rồi xoá
+//   Nhánh EXTRA chỉ nghe khi VPS CHƯA lấy được cấu hình Abit (lúc đó Abit vẫn chạy trên Vercel/Firebase như cũ).
+const BACKUP_DELTA = ['leads'], BACKUP_SMALL = ['selfLeads'];
+const EXTRA_DELTA = ['invoices', 'packStatus'];
+const EXTRA_SMALL = ['abitMap', 'abitWebhookLog', 'abitWebhookRejected', 'abitLocks', 'abitEvents', 'crmDaily', 'crmCfg', 'crmNickMap'];
+const relayenv = require('./relayenv');
 // ⏱ khởi động lại chỉ tải phần đổi TỪ LÚC TẮT (trừ lùi 10 phút) — không tải lại cả kho (~360 MB mỗi lần)
 let aliveFile = null, aliveTimer = null;
 function aliveAt() { try { return Number(JSON.parse(fs.readFileSync(aliveFile, 'utf8')).at) || 0; } catch (e) { return 0; } }
@@ -127,6 +135,41 @@ function attachSmall(name) {
   attached.set(name, () => { ref.off('child_added', add); ref.off('child_changed', add); ref.off('child_removed', rem); }); st.readyNodes++;
 }
 
+function detachExtra() { // cấu hình Abit đã về VPS → thôi nghe các nhánh Abit/hoá đơn
+  if (!st.extra) return; st.extra = false;
+  for (const n of EXTRA_DELTA.concat(EXTRA_SMALL)) { const off = attached.get(n); if (off) { try { off(); } catch (e) {} attached.delete(n); st.nodes--; st.readyNodes--; } }
+  console.log('[fbsync] đã có cấu hình Abit trên VPS → thôi nghe nhánh Abit/hoá đơn');
+}
+relayenv.onReady(() => { if (st.mode === 'backup') detachExtra(); });
+
+// 📥 HÀNG CHỜ relayQueue: Vercel cất yêu cầu (webhook Abit / CRM / đơn shop) khi VPS không trả lời → chạy bù trên VPS rồi xoá khỏi Firebase
+const qPending = new Map(); let qTimer = null, qBusy = false;
+st.queue = {done: 0, fail: 0, pending: 0, last: null};
+function attachQueue() {
+  const ref = db.ref('relayQueue');
+  const add = s => { qPending.set(s.key, s.val()); st.queue.pending = qPending.size; setTimeout(runQueue, 500); };
+  const rem = s => { qPending.delete(s.key); st.queue.pending = qPending.size; };
+  const err = e => { st.lastErr = 'relayQueue: ' + e.message; };
+  ref.on('child_added', add, err); ref.on('child_removed', rem, err);
+  attached.set('relayQueue', () => { ref.off('child_added', add); ref.off('child_removed', rem); }); st.readyNodes++;
+  if (qTimer) clearInterval(qTimer); qTimer = setInterval(runQueue, 60000);
+}
+async function runQueue() {
+  if (qBusy || !db || !qPending.size) return; qBusy = true;
+  try {
+    const apihost = require('./apihost');
+    for (const [k, it] of [...qPending.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1)) {
+      if (!it || !it.name) { qPending.delete(k); await db.ref('relayQueue/' + k).remove().catch(() => {}); continue; }
+      let r; try { r = await apihost.runStored(it); } catch (e) { r = {status: 500, body: String(e && e.message || e)}; }
+      if (r.status === 503) continue; // VPS chưa sẵn sàng cho loại này (vd chưa có cấu hình Abit) → để lần sau
+      qPending.delete(k); await db.ref('relayQueue/' + k).remove().catch(() => {});
+      if (r.status >= 200 && r.status < 300) st.queue.done++; else st.queue.fail++;
+      st.queue.last = {k, name: it.name, status: r.status, at: Date.now(), body: String(r.body || '').slice(0, 200)};
+      console.log('[fbsync] chạy bù hàng chờ', it.name, k, r.status);
+    }
+  } finally { qBusy = false; st.queue.pending = qPending.size; }
+}
+
 async function start() {
   const cfg = readCfg(); if (!cfg || !cfg.enabled || !cfg.sa || !cfg.dbUrl) { st.enabled = false; return; }
   if (cfg.mode === 'backup') {
@@ -134,12 +177,14 @@ async function start() {
       const admin = require('firebase-admin');
       app = admin.apps.find(a => a && a.name === 'sync') || admin.initializeApp({credential: admin.credential.cert(typeof cfg.sa === 'string' ? JSON.parse(cfg.sa) : cfg.sa), databaseURL: cfg.dbUrl}, 'sync');
       db = app.database();
-      st.mode = 'backup'; st.enabled = true; st.readyNodes = 0; st.startedAt = Date.now(); st.nodes = BACKUP_DELTA.length + BACKUP_SMALL.length;
+      const extra = !relayenv.ready();
+      st.mode = 'backup'; st.enabled = true; st.readyNodes = 0; st.startedAt = Date.now(); st.nodes = BACKUP_DELTA.length + BACKUP_SMALL.length + 1 + (extra ? EXTRA_DELTA.length + EXTRA_SMALL.length : 0);
       store.casImpl = null; // giao dịch chạy ngay trên VPS (cả nhóm đều ở VPS)
       const last = aliveAt(); // lần cuối máy chủ còn chạy & đang nghe Firebase
       const since = (last && last > Date.now() - 30 * 86400000 ? Math.min(last, Date.now()) : Date.now() - 6 * 3600000) - 10 * 60000; st.since = since;
       aliveTick(); if (aliveTimer) clearInterval(aliveTimer); aliveTimer = setInterval(aliveTick, 30000);
-      BACKUP_DELTA.forEach(n => attachDelta(n, since)); BACKUP_SMALL.forEach(attachSmall);
+      BACKUP_DELTA.forEach(n => attachDelta(n, since)); BACKUP_SMALL.forEach(attachSmall); attachQueue();
+      if (extra) { st.extra = true; EXTRA_DELTA.forEach(n => attachDelta(n, since)); EXTRA_SMALL.forEach(attachSmall); }
       st.ready = true; st.readyAt = Date.now();
       console.log('[fbsync] chế độ dự phòng: VPS → Firebase, chỉ nghe phần Abit + CRM, từ', new Date(since).toISOString());
     } catch (e) { st.lastErr = 'start: ' + (e && e.message || e); console.error('[fbsync] lỗi khởi động', e); }
@@ -162,6 +207,7 @@ async function stop() {
   st.enabled = false; st.ready = false; store.casImpl = null; st.fromFbNodes = {}; st.fromFb = 0;
   if (pollTimer) clearInterval(pollTimer); pollTimer = null;
   if (aliveTimer) clearInterval(aliveTimer); aliveTimer = null;
+  if (qTimer) clearInterval(qTimer); qTimer = null; qPending.clear(); st.extra = false;
   for (const off of attached.values()) try { off(); } catch (e) {}
   attached.clear();
   if (app) { try { await app.delete(); } catch (e) {} } app = null; db = null;
@@ -190,6 +236,7 @@ module.exports = {
   proxyNames: new Set(['abit-push', 'abit-test']),
   canProxy() { return st.enabled && !!app; },
   proxyApi,
+  idToken: uid => { if (!app) return Promise.reject(new Error('Firebase chưa kết nối')); return fbIdToken(uid); },
   init(s, dataDir) { store = s; cfgFile = path.join(dataDir, 'fbsync.json'); aliveFile = path.join(dataDir, 'fbsync-alive.json'); store.onWrite = onWrite; return start(); },
   async configure(b) { // {sa?, dbUrl?, enabled?}
     const cfg = readCfg() || {};
@@ -200,5 +247,5 @@ module.exports = {
     saveCfg(cfg); await stop(); await start();
     return module.exports.status();
   },
-  status() { const cfg = readCfg() || {}; return Object.assign({}, st, {hasKey: !!cfg.sa, keyEmail: cfg.sa ? String(cfg.sa.client_email || '').replace(/^(.{4}).*(@.*)$/, '$1…$2') : null, dbUrl: cfg.dbUrl || null, attached: attached.size}); }
+  status() { const cfg = readCfg() || {}; return Object.assign({}, st, {hasKey: !!cfg.sa, keyEmail: cfg.sa ? String(cfg.sa.client_email || '').replace(/^(.{4}).*(@.*)$/, '$1…$2') : null, dbUrl: cfg.dbUrl || null, attached: attached.size, attachedNames: [...attached.keys()]}); }
 };

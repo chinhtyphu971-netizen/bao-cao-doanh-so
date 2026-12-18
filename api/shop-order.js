@@ -43,7 +43,9 @@ function buildGroups(items, products){
   return {groups: Object.values(groups), unknown: [...new Set(unknown)]};
 }
 
+const {relay} = require('./_relay');
 module.exports = async (req, res)=>{
+  if(await relay(req, res, 'shop-order', {timeout: 10000})) return; // 18/12: chạy trên VPS — số hoá đơn lấy đúng bộ đếm của VPS
   if(req.method !== 'POST') return res.status(405).json({ok: false, error: 'Chỉ nhận POST'});
   try{
     const D = db();

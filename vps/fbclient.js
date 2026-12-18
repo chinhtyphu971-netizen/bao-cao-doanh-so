@@ -82,7 +82,8 @@
     push(value, onComplete) {
       const ref = this.child(C.pushId(nowMs() + this._db._offset));
       if (value === undefined) { const t = Promise.resolve(ref); ref.then = t.then.bind(t); ref.catch = t.catch.bind(t); return ref; }
-      const p = ref.set(value, onComplete).then(() => ref); ref.then = p.then.bind(p); ref.catch = p.catch.bind(p); return ref;
+      const plain = this.child(ref.key); // 18/12: trả về ref THƯỜNG (không có .then) — trả chính ref có .then làm Promise tự chờ chính nó → treo mãi
+      const p = ref.set(value, onComplete).then(() => plain); ref.then = p.then.bind(p); ref.catch = p.catch.bind(p); return ref;
     }
     transaction(fn, onComplete, applyLocally) { const p = this._db._transaction(this, fn); if (typeof onComplete === 'function') p.then(r => onComplete(null, r.committed, r.snapshot), e => onComplete(e, false, null)); return p; }
     onDisconnect() { const self = this; return {set: v => Promise.resolve(), update: v => Promise.resolve(), remove: () => Promise.resolve(), cancel: () => Promise.resolve()}; }
