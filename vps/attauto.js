@@ -144,7 +144,7 @@ function streakAward(S, today, apply) {
 }
 
 // ---------- 🏆 18/12: THƯỞNG TEAM ĐÚNG GIỜ CẢ TUẦN ----------
-// Tuần (thứ 2 → CN) mà cả team KHÔNG AI ĐI MUỘN (sáng hoặc chiều) → mỗi người trong team +1 lượt quay VIP (luckyBonus.left — vòng VIP Sale / VIP MKT).
+// Tuần (thứ 2 → CN) mà cả team KHÔNG AI đi muộn, quên chấm hay về sớm (buổi nào cũng tính) → mỗi người trong team +1 lượt quay VIP (luckyBonus.left — vòng VIP Sale / VIP MKT).
 // Chỉ tính người có đi làm trong tuần đó (có bản ghi chấm công) · không tính Quản lý chung · team = Chi nhánh (Sale) hoặc nhóm MKT.
 // Trao vào đầu tuần sau (từ thứ 2) · đã trao ghi attTeamWeek/{thứ 2}/{team} → không trao trùng · báo người nhận: users/{uid}/teamWeekNotice.
 const TEAM_WEEK_FROM = '2026-12-21'; // tuần đầu tiên xét: 21–27/12 (tuần 14–20/12 team nào cũng đã có người muộn trước khi có luật)
@@ -155,7 +155,7 @@ function teamWeekAward(S, today, apply) {
   S.users.filter(u => ATT_ROLES.includes(u.role) && u.role !== 'general_manager' && !u.loginBlocked).forEach(u => { const k = attTeamKey(u); if (!k) return;
     const rows = days.map(d => obj(AD[d])[u.id]).filter(Boolean); if (!rows.length) return; // không đi làm tuần đó → không tính
     const worked = rows.some(r => ['am', 'pm'].some(x => r[x + 'S'] && !['off', 'skip', 'absent'].includes(r[x + 'S']))); if (!worked) return;
-    const late = rows.reduce((a, r) => a + ['am', 'pm'].filter(x => r[x + 'S'] === 'late').length, 0);
+    const late = rows.reduce((a, r) => a + ['am', 'ao', 'pm', 'po'].filter(x => ['late', 'miss', 'early'].includes(r[x + 'S'])).length, 0); // muộn / quên chấm / về sớm
     (teams[k] = teams[k] || []).push({u, late}); });
   Object.entries(teams).forEach(([k, L]) => { const key = k.replace(':', '_'); if (done[key]) return;
     const ok = L.every(x => !x.late), up = {};
