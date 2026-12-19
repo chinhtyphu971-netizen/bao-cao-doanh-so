@@ -26,5 +26,12 @@ module.exports = async function (t) {
     await adm('set', {path: 'luckyStock/att/detergent', value: null}); await adm('update', {path: '/', value: {'attBal/u1/left': 3}});
     const r2 = await Promise.all([spin('u1'), spin('u1'), spin('u1')]);
     t.ok(r2.filter(r => r.ok && r.prize.key === 'detergent').length >= 2, 'bỏ giới hạn → giải quay lại vòng như bình thường');
+    // 🔁 hết phần + có giải thay thế → ô đó đổi thành giải mới (cùng tỉ lệ)
+    await adm('update', {path: '/', value: {'luckyStock/att/detergent': {left: 2, then: {key: 'sausage', name: '1 cây xúc xích', short: 'Xúc xích', icon: '🌭'}}, 'attBal/u1/left': 4, 'attBal/u2/left': 4}});
+    const r3 = await Promise.all(['u1', 'u2', 'u1', 'u2', 'u1', 'u2', 'u1', 'u2'].map(spin)), k3 = r3.filter(r => r.ok).map(r => r.prize.key);
+    t.ok(k3.filter(k => k === 'detergent').length === 2, 'nước giặt trúng đúng 2 phần cuối (' + k3.join(',') + ')');
+    t.ok(k3.filter(k => k === 'sausage').length >= 4 && r3.filter(r => r.ok && r.prize.key === 'sausage').every(r => r.prize.name === '1 cây xúc xích'), 'hết nước giặt → trúng ô đó nhận 1 cây xúc xích');
+    const pz = await get('luckyCfgAtt/prizes'); const L = Array.isArray(pz) ? pz : Object.values(pz);
+    t.ok(L.some(p => p.key === 'sausage' && p.name === '1 cây xúc xích' && p.w === 99) && !L.some(p => p.key === 'detergent'), 'vòng quay tự đổi ô nước giặt thành xúc xích (giữ tỉ lệ)');
   } finally { srv.kill('SIGKILL'); fs.rmSync(dir, {recursive: true, force: true}); }
 };

@@ -294,12 +294,26 @@ function packEarnedCalc(days, c) { const t = packTiers(c), thrNow = t[t.length -
 // 📦 19/12: GIỚI HẠN SỐ PHẦN của 1 giải — luckyStock/{vòng}/{mã giải} = {left: số phần còn} (không có = không giới hạn)
 // Hết phần → giải tự rời vòng quay. Trừ bằng transaction nên 2 người quay cùng lúc không trúng quá số phần.
 async function stockOf(D, pool) { return (await D.ref('luckyStock/' + pool).once('value')).val() || {}; }
-const stockOut = (st, key) => st && st[key] && st[key].left != null && Number(st[key].left) <= 0;
+const stockOut = (st, key) => st && st[key] && st[key].left != null && Number(st[key].left) <= 0 && !st[key].then; // có giải thay thế → ô vẫn quay được
+// 🔁 19/12: hết phần + có "then" (luckyStock/{vòng}/{mã}/then = {name, short, icon}) → ô đó trên vòng quay ĐỔI THÀNH giải mới (vd 1 cây xúc xích), cùng tỉ lệ
+const CFG_OF = {att: 'luckyCfgAtt', attvip: 'luckyCfgAttVip', pack: 'luckyCfgPack'};
+async function stockSwap(D, pool, key, then) {
+  if (!then || !then.name || !CFG_OF[pool]) return false;
+  const nk = String(then.key || ('swap_' + key)).replace(/[.#$\[\]\/]/g, '_');
+  const r = await D.ref(CFG_OF[pool] + '/prizes').transaction(cur => { if (!cur) return; const L = Array.isArray(cur) ? cur : Object.values(cur); let hit = false;
+    const out = L.map(p => { if (p && p.key === key) { hit = true; return Object.assign({}, p, {key: nk, name: String(then.name), short: String(then.short || then.name), icon: then.icon || null, kind: 'manual', n: null}); } return p; });
+    return hit ? out : undefined; });
+  if (r.committed) await D.ref('luckyStock/' + pool + '/' + key).update({swappedAt: Date.now(), swappedTo: nk});
+  return r.committed;
+}
 async function stockPick(D, pool, prizes, p, pick) { // giữ 1 phần cho giải vừa trúng; hết thì quay lại giải khác
   for (let i = 0; i < 12 && p; i++) {
     const r = await D.ref('luckyStock/' + pool + '/' + p.key).transaction(cur => { if (cur == null || cur.left == null) return; const n = Number(cur.left) || 0; if (n <= 0) return; return Object.assign({}, cur, {left: n - 1, usedAt: Date.now()}); });
     const v = r.snapshot && r.snapshot.val();
+    if (r.committed && v && Number(v.left) === 0 && v.then) { try { await stockSwap(D, pool, p.key, v.then); } catch (e) {} } // vừa trúng phần cuối → đổi ô sang giải thay thế
     if (r.committed || v == null || v.left == null) return p; // đã giữ được phần / giải không giới hạn
+    if (v.then && !v.swappedAt) { try { await stockSwap(D, pool, p.key, v.then); } catch (e) {} } // đã hết từ trước mà chưa đổi
+    if (v.then) { const nk = String(v.then.key || ('swap_' + p.key)).replace(/[.#$\[\]\/]/g, '_'); return Object.assign({}, p, {key: nk, name: String(v.then.name), short: String(v.then.short || v.then.name), icon: v.then.icon || null, kind: 'manual', n: null}); } // trúng ô đó → nhận giải thay thế
     prizes = prizes.filter(x => x.key !== p.key); if (!prizes.length) return null; p = pick(prizes);
   }
   return p;
@@ -342,4 +356,4 @@ async function packSpin(D, uid, u, res) {
   return res.json({ok: true, prize, pool: 'pack', bonus: bonusUsed});
 }
 module.exports._packEarnedCalc = packEarnedCalc; // test
-module.exports._stock = {stockOf, stockOut, stockPick};
+module.exports._stock = {stockOf, stockOut, stockPick, stockSwap};
