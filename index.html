@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-18c';
+window.__APP_BUILD = '2026-12-19a';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -12534,10 +12534,17 @@ let luckyCfgPack = null, packCountMe = {}, luckyPackSpFlag = false;
 const PACK_GRAND = {key:'iphone', name:'Tiền mặt 8.868.000đ', short:'8,868 triệu', kind:'manual', w:0.00001, color:'#111827', icon:'💰'};
 function packWheelList(sp){ const l = luckyWheelList(luckyConf('pack')).filter(p=>!luckyIsGrand(p)); return sp && !luckyGrandYear ? l.concat([PACK_GRAND]) : l; }
 function packIsSpecial(){ if(luckyResult && luckyResult.pool==='pack') return !!luckyResult.bonus; if(luckySpinning) return luckyPackSpFlag; const a = luckyPackState(); return !!(a && a.left===0 && a.bonus>0); }
+// 📏 19/12: đổi mốc chỉ áp dụng cho số sp TỪ NGÀY ĐỔI — luckyCfgPack.tiers = [{from:'YYYY-MM-DD', thr}] · mỗi ngày tính theo mốc của ngày đó,
+// phần nhặt dở được quy đổi (vd nhặt dở 175/350 = nửa lượt → sang mốc 368 còn thiếu 184). Chưa có tiers → 1 mốc như cũ. (giống api/lucky-spin.js packEarnedCalc)
+function packTiers(c){ const t = (Array.isArray(c.tiers) ? c.tiers : Object.values(c.tiers || {})).filter(x=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.from) && Number(x.thr) >= 50).map(x=>({from: x.from, thr: Number(x.thr)})).sort((a,b)=>a.from < b.from ? -1 : 1);
+  return t.length ? t : [{from: '0000-00-00', thr: Math.max(50, Number(c.threshold)||500)}]; }
+function packEarnedCalc(days, c){ const t = packTiers(c), thrNow = t[t.length-1].thr; let units = 0, qty = 0;
+  Object.entries(days || {}).forEach(([d, v])=>{ const n = Number(v)||0; if(!n) return; qty += n; let th = t[0].thr; for(const x of t) if(x.from <= d) th = x.thr; units += n / th; });
+  const whole = Math.floor(units + 1e-9), frac = Math.max(0, units - whole); return {qty, whole, thr: thrNow, need: frac < 1e-9 ? thrNow : Math.max(1, Math.ceil((1 - frac) * thrNow - 1e-6))}; }
 function luckyPackState(){ const me = currentUser(); if(!me || me.role!=='packer' || me.sharedDesk || me.loginBlocked || me.active===false) return null;
-  const c = luckyConf('pack'), thr = Number(c.threshold)||500, d = packCountMe.days || {}, qty = Object.values(d).reduce((a,x)=>a+(Number(x)||0),0);
-  const earned = Math.floor(qty / thr) + (Number(packCountMe.extra)||0), spun = Number(packCountMe.spun)||0, bonus = Number(luckyBonusMe.left)||0;
-  return {c, thr, qty, earned, spun, left: Math.max(0, earned - spun), bonus, need: thr - (qty % thr), toBonus: LUCKY_BONUS_EVERY - ((Number(luckyBonusMe.n)||0) % LUCKY_BONUS_EVERY)}; }
+  const c = luckyConf('pack'), e = packEarnedCalc(packCountMe.days, c), thr = e.thr, qty = e.qty;
+  const earned = e.whole + (Number(packCountMe.extra)||0), spun = Number(packCountMe.spun)||0, bonus = Number(luckyBonusMe.left)||0;
+  return {c, thr, qty, earned, spun, left: Math.max(0, earned - spun), bonus, need: e.need, toBonus: LUCKY_BONUS_EVERY - ((Number(luckyBonusMe.n)||0) % LUCKY_BONUS_EVERY)}; }
 // Máy kho / quản lý: ghi số sp từng người đóng hàng theo NGÀY (7 ngày gần nhất, từ PACK_LUCKY_FROM) → packCount/{uid}/days/{ngày}
 let packCountSyncAt = 0;
 function packCountSync(force){
@@ -13768,8 +13775,13 @@ function luckySaveCfg(){
   if(P==='pack'){
     const thr = Math.max(50, Math.round(Number(mt.threshold)||500));
     if(!prizes.some(p=>p.w > 0)){ showToast('Tỉ lệ giải phải lớn hơn 0'); return; }
-    askConfirm('Lưu cài đặt vòng quay kho?', `${prizes.length} giải · mỗi ${fmtMoney(thr)} sp = 1 lượt (cộng dồn).`, ()=>{
-      fbRoot.child('luckyCfgPack').set({threshold: thr, prizes, by: me.name || '', at: nowMs()}).then(()=>{ luckyDraft = null; luckyDraftMeta = null; showToast('Đã lưu cài đặt vòng quay kho'); renderLuckyMgrCard(true); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
+    // 📏 19/12: đổi mốc → chỉ áp dụng từ HÔM NAY (số sp các ngày trước vẫn tính theo mốc cũ — không ai mất lượt đã tích)
+    const cOld = luckyConf('pack'), today = toLocalDateStr(new Date(nowMs())); let tiers = packTiers(cOld).filter(x=>x.from < today);
+    if(!(Array.isArray(cOld.tiers) || cOld.tiers)) tiers = [{from: PACK_LUCKY_FROM, thr: Math.max(50, Number(cOld.threshold)||500)}];
+    if(!tiers.length || tiers[tiers.length-1].thr !== thr) tiers.push({from: today, thr});
+    const changed = Number(cOld.threshold) !== thr;
+    askConfirm('Lưu cài đặt vòng quay kho?', `${prizes.length} giải · mỗi ${fmtMoney(thr)} sp = 1 lượt (cộng dồn).${changed ? ` Mốc mới chỉ áp dụng cho số sp từ hôm nay (${today.split('-').reverse().join('/')}) — số sp các ngày trước vẫn tính theo mốc cũ, không ai mất lượt đã tích.` : ''}`, ()=>{
+      fbRoot.child('luckyCfgPack').set({threshold: thr, tiers, prizes, by: me.name || '', at: nowMs()}).then(()=>{ luckyDraft = null; luckyDraftMeta = null; showToast('Đã lưu cài đặt vòng quay kho'); renderLuckyMgrCard(true); }).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
     });
     return;
   }
@@ -18980,7 +18992,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-18c';
+const APP_BUILD = '2026-12-19a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

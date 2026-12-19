@@ -283,21 +283,27 @@ const DEF_PACK = [
   {key:'tea', name:'1 ly trà chanh', short:'Trà chanh', kind:'manual', w:8, icon:'🍋'}, {key:'milkbox', name:'1 hộp sữa nhỏ', short:'Hộp sữa', kind:'manual', w:25, icon:'🥛'},
   {key:'noclean', name:'Miễn dọn kho / đổ rác 1 lần', short:'Miễn dọn kho', kind:'manual', w:10}, {key:'luck', name:'Chúc bạn may mắn lần sau', short:'May mắn sau', kind:'none', w:15},
   {key:'packspin', name:'Thêm 1 lượt quay', short:'+1 lượt', kind:'packspin', n:1, w:10}];
+// 📏 19/12: đổi mốc chỉ áp dụng cho số sp TỪ NGÀY ĐỔI (luckyCfgPack.tiers) — giống packEarnedCalc trong index.html
+function packTiers(c) { const t = (Array.isArray(c.tiers) ? c.tiers : Object.values(c.tiers || {})).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.from) && Number(x.thr) >= 50).map(x => ({from: x.from, thr: Number(x.thr)})).sort((a, b) => a.from < b.from ? -1 : 1);
+  return t.length ? t : [{from: '0000-00-00', thr: Math.max(50, Number(c.threshold) || 500)}]; }
+function packEarnedCalc(days, c) { const t = packTiers(c), thrNow = t[t.length - 1].thr; let units = 0, qty = 0;
+  Object.entries(days || {}).forEach(([d, v]) => { const n = Number(v) || 0; if (!n) return; qty += n; let th = t[0].thr; for (const x of t) if (x.from <= d) th = x.thr; units += n / th; });
+  const whole = Math.floor(units + 1e-9), frac = Math.max(0, units - whole); return {qty, whole, thr: thrNow, need: frac < 1e-9 ? thrNow : Math.max(1, Math.ceil((1 - frac) * thrNow - 1e-6))}; }
 async function packSpin(D, uid, u, res) {
   if (u.active === false || u.loginBlocked || u.sharedDesk) return res.status(403).json({error: 'Tài khoản này không quay được.'});
   const cv = (await D.ref('luckyCfgPack').once('value')).val() || {};
-  const thr = Math.max(50, Number(cv.threshold) || 500);
+  const thr = packTiers(cv).slice(-1)[0].thr;
   let prizes = (Array.isArray(cv.prizes) && cv.prizes.length ? cv.prizes : DEF_PACK).filter(p => p && p.key && Number(p.w) > 0 && !isGrand(p));
   if (!prizes.length) return res.status(500).json({error: 'Chưa cài giải thưởng.'});
   const pRef = D.ref('packCount/' + uid), bRef = D.ref('luckyBonus/' + uid);
-  let kind = '', qty = 0;
-  const tx = await txTake(pRef, cur => { qty = Object.values(cur.days || {}).reduce((a, x) => a + (Number(x) || 0), 0);
-    const earned = Math.floor(qty / thr) + (Number(cur.extra) || 0), spun = Number(cur.spun) || 0;
+  let kind = '', qty = 0, need = thr;
+  const tx = await txTake(pRef, cur => { const e = packEarnedCalc(cur.days, cv); qty = e.qty; need = e.need;
+    const earned = e.whole + (Number(cur.extra) || 0), spun = Number(cur.spun) || 0;
     if (spun >= earned) { kind = ''; return; } kind = 'tier'; return Object.assign({}, cur, {spun: spun + 1}); });
   let bonusUsed = false;
   if (!tx.committed) { // hết lượt theo mốc → dùng lượt tặng nếu có
     const b = await txTake(bRef, cur => Number(cur.left) > 0 ? Object.assign({}, cur, {left: Number(cur.left) - 1}) : undefined);
-    if (!b.committed) return res.status(400).json({error: `Bạn chưa có lượt — nhặt thêm ${(thr - (qty % thr)).toLocaleString('vi-VN')} sp để có lượt tiếp.`});
+    if (!b.committed) return res.status(400).json({error: `Bạn chưa có lượt — nhặt thêm ${need.toLocaleString('vi-VN')} sp để có lượt tiếp.`});
     bonusUsed = true;
   }
   const pick = list => { const tot = list.reduce((a, x) => a + Number(x.w), 0); let r = Math.random() * tot, k = 0;
@@ -318,3 +324,4 @@ async function packSpin(D, uid, u, res) {
   if (!bonusUsed) await bRef.transaction(cur => { cur = cur || {}; const n = (Number(cur.n) || 0) + 1; return Object.assign({}, cur, {n, left: (Number(cur.left) || 0) + (n % 5 === 0 ? 1 : 0)}); });
   return res.json({ok: true, prize, pool: 'pack', bonus: bonusUsed});
 }
+module.exports._packEarnedCalc = packEarnedCalc; // test
