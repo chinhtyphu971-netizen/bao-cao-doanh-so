@@ -259,9 +259,11 @@ async function attSpin(D, uid, u, pool, res) {
   if (!held.committed) { await passBack(); } if (!held.committed) return res.status(400).json({error: pool === 'attvip' ? 'Bạn chưa có lượt VIP — đúng giờ 6 buổi liên tiếp để có.' : 'Bạn chưa có lượt quay chuyên cần — vào làm đúng giờ' + (SELF_ROLES.includes(u.role) ? ' hoặc có đủ ' + selfPerOf(vnDay(Date.now())) + ' SĐT / link FB mới đã liên hệ / nhắn tin trong Data tự tìm hôm nay' : '') + ' để có.'});
   const pick = list => { const tot = list.reduce((a, x) => a + Number(x.w), 0); let r = Math.random() * tot, k = 0;
     for (; k < list.length; k++) { r -= Number(list[k].w); if (r < 0) break; } return list[Math.min(k, list.length - 1)]; };
+  { const st = await stockOf(D, pool); const left = prizes.filter(x => !stockOut(st, x.key)); if (left.length) prizes = left; }
   let p = pick(prizes);
   if (isGrand(p)) { const g = await grandRef.transaction(cur => cur ? undefined : {uid, name: u.name || '', pool, day, at: now});
     if (!g.committed) { prizes = prizes.filter(x => !isGrand(x)); p = pick(prizes); } }
+  if (!isGrand(p)) p = (await stockPick(D, pool, prizes.filter(x => !isGrand(x)), p, pick)) || p;
   p = grandName(p); const prize = {key: p.key, name: p.name || p.short || p.key, short: p.short || p.name || p.key, kind: p.kind || 'manual', n: Number(p.n) || null, icon: p.icon || null};
   const ref = D.ref('luckySpin/' + day).push(), key = ref.key;
   try { await ref.set({uid, k: key, name: u.name || '', branchId: u.branchId || u.mktBranchId || null, pool, revenue: null, prize, at: now, gift: fromGift || null}); }
@@ -289,6 +291,19 @@ function packTiers(c) { const t = (Array.isArray(c.tiers) ? c.tiers : Object.val
 function packEarnedCalc(days, c) { const t = packTiers(c), thrNow = t[t.length - 1].thr; let units = 0, qty = 0;
   Object.entries(days || {}).forEach(([d, v]) => { const n = Number(v) || 0; if (!n) return; qty += n; let th = t[0].thr; for (const x of t) if (x.from <= d) th = x.thr; units += n / th; });
   const whole = Math.floor(units + 1e-9), frac = Math.max(0, units - whole); return {qty, whole, thr: thrNow, need: frac < 1e-9 ? thrNow : Math.max(1, Math.ceil((1 - frac) * thrNow - 1e-6))}; }
+// 📦 19/12: GIỚI HẠN SỐ PHẦN của 1 giải — luckyStock/{vòng}/{mã giải} = {left: số phần còn} (không có = không giới hạn)
+// Hết phần → giải tự rời vòng quay. Trừ bằng transaction nên 2 người quay cùng lúc không trúng quá số phần.
+async function stockOf(D, pool) { return (await D.ref('luckyStock/' + pool).once('value')).val() || {}; }
+const stockOut = (st, key) => st && st[key] && st[key].left != null && Number(st[key].left) <= 0;
+async function stockPick(D, pool, prizes, p, pick) { // giữ 1 phần cho giải vừa trúng; hết thì quay lại giải khác
+  for (let i = 0; i < 12 && p; i++) {
+    const r = await D.ref('luckyStock/' + pool + '/' + p.key).transaction(cur => { if (cur == null || cur.left == null) return; const n = Number(cur.left) || 0; if (n <= 0) return; return Object.assign({}, cur, {left: n - 1, usedAt: Date.now()}); });
+    const v = r.snapshot && r.snapshot.val();
+    if (r.committed || v == null || v.left == null) return p; // đã giữ được phần / giải không giới hạn
+    prizes = prizes.filter(x => x.key !== p.key); if (!prizes.length) return null; p = pick(prizes);
+  }
+  return p;
+}
 async function packSpin(D, uid, u, res) {
   if (u.active === false || u.loginBlocked || u.sharedDesk) return res.status(403).json({error: 'Tài khoản này không quay được.'});
   const cv = (await D.ref('luckyCfgPack').once('value')).val() || {};
@@ -311,9 +326,11 @@ async function packSpin(D, uid, u, res) {
   const now = Date.now(), day = vnDay(now), grandRef = D.ref('luckyGrand/' + day.slice(0, 4));
   // 🌟 Lượt tặng (đủ 5 lượt) = VÒNG ĐẶC BIỆT: thêm ô giải đặc biệt 8.868.000đ, tỉ lệ khoá GRAND_W, mỗi năm 1 giải
   if (bonusUsed && !(await grandRef.once('value')).exists()) prizes = prizes.concat([{key: 'iphone', name: GRAND_NAME, short: GRAND_SHORT, kind: 'manual', w: GRAND_W, icon: '💰'}]);
+  { const st = await stockOf(D, 'pack'); const left = prizes.filter(x => !stockOut(st, x.key)); if (left.length) prizes = left; }
   let p = pick(prizes);
   if (isGrand(p)) { const g = await grandRef.transaction(cur => cur ? undefined : {uid, name: u.name || '', pool: 'pack', day, at: now});
     if (!g.committed) { prizes = prizes.filter(x => !isGrand(x)); p = pick(prizes); } }
+  if (!isGrand(p)) p = (await stockPick(D, 'pack', prizes.filter(x => !isGrand(x)), p, pick)) || p;
   p = grandName(p); const prize = {key: p.key, name: p.name || p.short || p.key, short: p.short || p.name || p.key, kind: p.kind || 'manual', n: Number(p.n) || null, icon: p.icon || null};
   const ref = D.ref('luckySpin/' + day).push(), key = ref.key;
   await ref.set({uid, k: key, name: u.name || '', pool: 'pack', bonus: bonusUsed || null, thr, revenue: qty, prize, at: now});
@@ -325,3 +342,4 @@ async function packSpin(D, uid, u, res) {
   return res.json({ok: true, prize, pool: 'pack', bonus: bonusUsed});
 }
 module.exports._packEarnedCalc = packEarnedCalc; // test
+module.exports._stock = {stockOf, stockOut, stockPick};
