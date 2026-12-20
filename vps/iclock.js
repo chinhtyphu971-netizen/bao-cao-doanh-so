@@ -15,7 +15,8 @@
 const FROM = '2026-12-05'; // 04/12 = chấm thử lúc lắp máy → bỏ
 const DEFAULT_SN = ['NYU7254800058'];
 let store = null;
-const st = {reqs: 0, punches: 0, rejected: 0, lastAt: 0, lastSN: '', lastPath: '', lastErr: '', askedUsers: {}, proto: {}, seedQ: {}, cmdRes: []};
+const st = {reqs: 0, punches: 0, rejected: 0, lastAt: 0, lastSN: '', lastPath: '', lastErr: '', askedUsers: {}, proto: {}, seedQ: {}, cmdRes: [], pull: {}};
+const vnDayOff = k => new Date(Date.now() + 7 * 3600000 + k * 86400000).toISOString().slice(0, 10); // ngày VN lệch k ngày
 
 function init(s) { store = s; setTimeout(() => { try { rebuildDay(vnNow().d); } catch (e) { st.lastErr = 'rebuild: ' + e.message; } }, 5000).unref(); }
 // 🔁 tính lại bảng công 1 ngày từ các lần chấm (dùng khi đổi cách chia buổi, vd 6/12 bỏ lần chấm trùng trong 60 phút)
@@ -223,6 +224,14 @@ async function handle(req, res, sub, url) {
     if (sub === 'cdata' && req.method === 'GET') return text(res, 200, optionsText(sn));
     if (sub === 'getrequest') {
       const ac = st.proto[sn] === 'ac' || String(url.searchParams.get('pushver') || '').startsWith('3');
+      // 📥 20/12: KÉO LẠI lượt chấm từ bộ nhớ máy (dự phòng khi máy chưa gửi lên) — Quản lý ghi attDevPull/{sn} = {from, to} → gửi lệnh 1 lần
+      const pull = store.get(`attDevPull/${sn}`);
+      if (pull && pull.from && !pull.sentAt) {
+        const from = String(pull.from), to = String(pull.to || pull.from); st.pull[sn] = {from, to, until: Date.now() + 15 * 60000};
+        store.update('/', {[`attDevPull/${sn}/sentAt`]: Date.now(), [`attDevPull/${sn}/proto`]: ac ? 'ac' : 'ta'}, 'iclock');
+        console.log(`[iclock] ${sn} kéo lại lượt chấm ${from} → ${to} (${ac ? 'ac' : 'ta'})`);
+        return text(res, 200, ac ? 'C:301:DATA QUERY tablename=transaction,fielddesc=*,filter=*' : `C:301:DATA QUERY ATTLOG StartTime=${from} 00:00:00\tEndTime=${to} 23:59:59`);
+      }
       // 👥 nạp sẵn danh sách người (mã + tên) xuống máy → Quản lý chỉ việc lấy khuôn mặt từng người
       const seed = seedCmds(sn, ac); if (seed) return text(res, 200, seed);
       const sync = syncCmds(sn, ac); if (sync) return text(res, 200, sync);
@@ -231,12 +240,16 @@ async function handle(req, res, sub, url) {
       return text(res, 200, 'OK');
     }
     if (sub === 'cdata' || sub === 'querydata') {
-      const {punches, users} = parseBody(url.searchParams.get('table'), url.searchParams.get('tablename'), body);
+      let {punches, users} = parseBody(url.searchParams.get('table'), url.searchParams.get('tablename'), body);
+      const pl = st.pull[sn]; let pulled = 0;
+      if (pl && Date.now() < pl.until && punches.length) { // đang kéo lại: chỉ nhận ngày trong khoảng yêu cầu (+ hôm nay / hôm qua như thường) — không kéo lại ngày cũ đã sửa tay
+        const keep = vnDayOff(-1); punches = punches.filter(p => (p.d >= pl.from && p.d <= pl.to) || p.d >= keep); pulled = punches.filter(p => p.d >= pl.from && p.d <= pl.to).length; }
       const n = savePunches(punches, sn), u = saveUsers(users, sn);
+      if (pl && Date.now() < pl.until && pulled) store.update('/', {[`attDevPull/${sn}/seen`]: (Number(store.get(`attDevPull/${sn}/seen`)) || 0) + pulled, [`attDevPull/${sn}/added`]: (Number(store.get(`attDevPull/${sn}/added`)) || 0) + n, [`attDevPull/${sn}/gotAt`]: Date.now()}, 'iclock');
       if (n || u) console.log(`[iclock] ${sn} ${sub} ${url.searchParams.get('table') || ''}: +${n} lần chấm, ${u} người`);
       return text(res, 200, sub === 'querydata' ? 'OK' : (String(url.searchParams.get('table') || '').toUpperCase() === 'ATTLOG' ? 'OK: ' + punches.length : 'OK'));
     }
-    if (sub === 'devicecmd') { st.cmdRes.push(body.slice(0, 300)); if (st.cmdRes.length > 40) st.cmdRes.shift(); return text(res, 200, 'OK'); }
+    if (sub === 'devicecmd') { if (/ID=301\b/.test(body)) store.update('/', {[`attDevPull/${sn}/ret`]: body.slice(0, 200)}, 'iclock'); st.cmdRes.push(body.slice(0, 300)); if (st.cmdRes.length > 40) st.cmdRes.shift(); return text(res, 200, 'OK'); }
     return text(res, 200, 'OK');
   } catch (e) { st.lastErr = e.message; console.error('[iclock]', e); return text(res, 200, 'OK'); }
 }
