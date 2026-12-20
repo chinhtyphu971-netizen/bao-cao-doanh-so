@@ -39,6 +39,7 @@ fi
   if (fs.existsSync(UPD) && fs.readFileSync(UPD, 'utf8') !== want) { fs.writeFileSync(UPD + '.tmp', want, {mode: 0o755}); fs.renameSync(UPD + '.tmp', UPD); console.log('[server] đã cập nhật script tự cập nhật'); }
 } catch (e) { console.error('update-script', e.message); }
 
+const STARTED_AT = Date.now();
 const store = new Store(path.join(DATA_DIR, 'db'));
 store.audit = require('./spinaudit'); // 📒 15/12: nhật ký mọi lần cộng/trừ lượt quay (spinLog/{ngày})
 const apihost = require('./apihost');
@@ -255,6 +256,10 @@ let relayLast = '';
 setInterval(() => { try { const f = fbsync.status(), e = relayenv.status();
   const v = {env: {ready: e.ready, from: e.from, at: e.at, keys: e.keys, err: e.err, tries: e.tries}, fb: {mode: f.mode, enabled: f.enabled, extra: !!f.extra, attached: f.attachedNames || null, lastErr: f.lastErr || null, fromFbNodes: f.fromFbNodes || {}, toFb: f.toFb, toFbErr: f.toFbErr}, queue: f.queue || null};
   const j = JSON.stringify(v); if (j !== relayLast) { relayLast = j; store.update('/', {sysRelay: Object.assign(v, {at: Date.now()})}, 'sys'); } } catch (err) { console.error('sysRelay', err.message); } }, 60000);
+// 🔎 20/12: tình trạng máy chấm công + phiên bản mã đang chạy (xem trên app: sysIclock) — chỉ ghi khi đổi
+let iclLast = ''; const CODE_VER = (() => { try { const g = path.join(__dirname, '..', '.git'); let h = fs.readFileSync(path.join(g, 'HEAD'), 'utf8').trim(); if (h.startsWith('ref: ')) h = fs.readFileSync(path.join(g, h.slice(5)), 'utf8').trim(); return h.slice(0, 7); } catch (e) { return '?'; } })();
+setInterval(() => { try { const s = iclock.status(); const v = {ver: CODE_VER, startedAt: STARTED_AT, lastErr: s.lastErr || null, proto: s.proto || {}, pull: s.pull || null, rejected: s.rejected, cmdRes: (s.cmdRes || []).slice(-5)};
+  const j = JSON.stringify(v); if (j !== iclLast) { iclLast = j; store.update('/', {sysIclock: Object.assign(v, {at: Date.now()})}, 'sys'); } } catch (err) { console.error('sysIclock', err.message); } }, 60000);
 const shutdown = () => { try { store.snapshot(); } catch (e) {} process.exit(0); };
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 
