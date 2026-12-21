@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21f';
+window.__APP_BUILD = '2026-12-21g';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -4384,7 +4384,7 @@ function startFirebaseListeners(){
     const apply = ()=>{ uTimer = null;
       setTimeout(()=>{ try{ const cu = currentUser(); if(cu && cu.role==='team_manager' && appReady) subscribeLeadsForUser(cu); }catch(e){} }, 0);
       state.users = Object.values(uMap); markLoaded('users'); secApplyPins(); onDataChanged();
-      try{ const cu = currentUser(); if(cu && cu.loginBlocked){ showToast('Tài khoản đã ngừng hoạt động.'); logout(); } }catch(e){} try{ checkRecallNotice(); }catch(e){} try{ checkStreakNotice(); }catch(e){} try{ checkEarlyGiftNotice(); }catch(e){} try{ checkTeamWeekNotice(); }catch(e){} try{ migrateRecallSplit(); }catch(e){} };
+      try{ const cu = currentUser(); if(cu && cu.loginBlocked){ showToast('Tài khoản đã ngừng hoạt động.'); logout(); } }catch(e){} try{ checkRecallNotice(); }catch(e){} try{ checkStreakNotice(); }catch(e){} try{ checkEarlyGiftNotice(); }catch(e){} try{ checkTeamWeekNotice(); }catch(e){} try{ checkMpScoreNotice(); }catch(e){} try{ migrateRecallSplit(); }catch(e){} };
     const later = ()=>{ if(uReady && !uTimer) uTimer = setTimeout(apply, 80); }; // gộp nhiều thay đổi dồn dập thành 1 lần vẽ lại
     fbUsers.on('child_added',   s=>{ const v = s.val(); if(v) uMap[s.key] = norm(v); later(); });
     fbUsers.on('child_changed', s=>{ const v = s.val(); if(v) uMap[s.key] = norm(v); later(); });
@@ -14657,6 +14657,30 @@ function renderMktReportPage(){
 const MP_PARTS = [['title','t','Tiêu đề'],['hook','h','Hook'],['body','b','Nội dung']], MP_WHO = [['self','Tự chấm'],['team','QL team'],['gm','QL chung']];
 let mpFocusAt = 0, mpRefreshTmr = null;
 // ⚡ 21/12: dữ liệu đổi (người khác chấm / mình lưu) → vẽ lại GỘP 1 lần sau 0,6 giây, và chỉ khi không đang gõ — tránh giật/đơ khi bấm liên tục
+// 🔔 21/12: Quản lý chung chấm xong → báo cho CHÍNH bạn MKT đó (gộp: 15 giây sau lần chấm cuối của bài đó mới gửi 1 thông báo)
+const mpNotifyTmr = {};
+function mpNotifyOwnerSoon(p){ if(mpNotifyTmr[p.id]) clearTimeout(mpNotifyTmr[p.id]);
+  mpNotifyTmr[p.id] = setTimeout(()=>{ delete mpNotifyTmr[p.id]; const q = state.mktPosts.find(x=>x.id===p.id) || p, me = currentUser(); if(!fbRoot || !q.uid) return;
+    const avg = mpAvg(q, 'gm'); if(avg==null && !((q.note||{}).gm)) return;
+    fbRoot.child(`users/${q.uid}/mpScoreNotice`).set({at: nowMs(), by: (me && me.name) || 'Quản lý chung', postId: q.id, date: q.date || '', title: String(q.title || q.link || '').slice(0, 80), avg: avg==null ? null : Math.round(avg*10)/10, note: String((q.note||{}).gm || '').slice(0, 200)}).catch(()=>{}); }, 15000); }
+function checkMpScoreNotice(){ try{ const u = currentUser(); const n = u && u.mpScoreNotice; if(!n || !n.at) return; const key = 'mpScoreSeen_' + u.id;
+  let seen = 0; try{ seen = Number(localStorage.getItem(key)) || 0; }catch(e){} if(n.at <= seen) return; try{ localStorage.setItem(key, String(n.at)); }catch(e){}
+  if(nowMs() - n.at > 3*86400000) return;
+  breakBellShow('📝', 'Quản lý chung đã chấm bài của bạn', `Bài ${n.title ? '"' + n.title + '"' : ''}${n.date ? ' ngày ' + fmtDate(n.date).slice(0,5) : ''}: điểm trung bình ${n.avg==null ? '—' : String(n.avg).replace('.', ',')}/10.${n.note ? ' Nhận xét: ' + n.note + '.' : ''} Xem chi tiết ở Nộp báo cáo → bảng bài đăng ngày đó.`); }catch(e){ console.error(e); } }
+// 🔔 21/12: Quản lý team MKT — có bài của bạn trong team (14 ngày gần đây) chưa chấm → nút nhắc ở góc màn hình, bấm vào mở trang chấm
+function mpTeamPending(){ const me = currentUser(); if(!me || me.role!=='mkt_manager' || !me.mktBranchId) return [];
+  const from = toLocalDateStr(new Date(nowMs() - 14*86400000));
+  return state.mktPosts.filter(p=>p.date >= from && p.date <= todayStr() && mpCanScore(p, 'team') && (p.title || p.hook || p.body) && mpAvg(p, 'team')==null); }
+let mpPendSeen = -1;
+function mpTeamPendingCheck(){ const me = currentUser(); let pill = document.getElementById('mpPendPill');
+  if(!me || me.role!=='mkt_manager'){ if(pill) pill.remove(); return; }
+  const L = mpTeamPending(); if(!L.length){ if(pill) pill.remove(); mpPendSeen = 0; return; }
+  if(!pill){ pill = document.createElement('button'); pill.id = 'mpPendPill'; pill.className = 'urg-approve-pill'; pill.style.bottom = 'calc(72px + env(safe-area-inset-bottom, 0px))'; pill.style.borderColor = '#4F8CFF';
+    pill.onclick = ()=>{ const ds = L.map(p=>p.date).sort(); mraFrom = ds[0]; mraTo = todayStr(); mraTab = 'posts'; goPage('mktReportsAdmin'); }; document.body.appendChild(pill); }
+  const who = Array.from(new Set(L.map(p=>p.name).filter(Boolean)));
+  pill.innerHTML = `📝 <b>${L.length}</b> bài chưa chấm${who.length ? ' — ' + escHtml(who.slice(0, 2).join(', ')) + (who.length > 2 ? '…' : '') : ''}`;
+  if(L.length > mpPendSeen && mpPendSeen >= 0) showToast(`📝 Team có ${L.length} bài đăng chưa chấm — bấm nút góc màn hình để chấm`);
+  mpPendSeen = L.length; }
 function mpRefreshSoon(){ if(mpRefreshTmr) clearTimeout(mpRefreshTmr); mpRefreshTmr = setTimeout(()=>{ mpRefreshTmr = null; if(mpEditing()) return mpRefreshSoon();
   if(currentPageId==='mktReport') mpRenderMine(); else if(currentPageId==='mktReportsAdmin' && mraTab==='posts'){ const sy = window.scrollY; renderMktReportsAdmin(); window.scrollTo(0, sy); } }, 600); }
 function mpEditing(){ const a = document.activeElement; return !!(a && a.closest && a.closest('.mp-wrap') && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || (nowMs() - mpFocusAt < 1500); }
@@ -14675,6 +14699,8 @@ function mpSave(id, path, val){ const me = currentUser(); if(!me || !fbRoot) ret
   fbRoot.child('mktPosts/' + id).update(up).catch(e=>showToast('Chưa lưu được: ' + (e && e.message || e)));
   const seg = path.split('/'); let o = p; for(let i=0;i<seg.length-1;i++){ o[seg[i]] = o[seg[i]] || {}; o = o[seg[i]]; } if(empty) delete o[seg[seg.length-1]]; else o[seg[seg.length-1]] = val;
   if(path==='link') mpSyncReport();
+  if(me.role==='general_manager' && /^(sc|note)\/gm(\/|$)/.test(path) && p.uid!==me.id) mpNotifyOwnerSoon(p);
+  if(/^sc\/team\//.test(path)) try{ mpTeamPendingCheck(); }catch(e){}
   if(/^sc\//.test(path)){ const row = document.querySelector(`[data-mp="${id}"] .mp-avg`); if(row) row.innerHTML = mpAvgHtml(p); } }
 function mpAdd(){ const me = currentUser(); if(!me || !fbRoot) return; const date = (document.getElementById('mr_date')||{}).value || todayStr();
   const id = 'mp_' + uid(); const rec = {id, date, uid: me.id, name: me.name || '', mktBranchId: me.mktBranchId || null, at: nowMs()};
@@ -19117,7 +19143,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21f';
+const APP_BUILD = '2026-12-21g';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19370,7 +19396,7 @@ function setupRoleScopedListeners(user){
   // 📝 21/12: bảng chấm bài đăng — MKT / Quản lý team MKT / Quản lý chung đều tải (MKT xem bài các bạn khác để rút kinh nghiệm)
   const mpKey = !user ? 'none' : (['mkt','mkt_manager','general_manager'].includes(r) ? 'all:' + winStart : 'none');
   attachScoped('mktPosts', mpKey, mpKey==='none' ? null : fbRoot.child('mktPosts').orderByChild('date').startAt(winStart),
-    (arr)=>{ state.mktPosts = arr.filter(p=>p && p.id && !p.deleted); mpRefreshSoon(); }, true);
+    (arr)=>{ state.mktPosts = arr.filter(p=>p && p.id && !p.deleted); mpRefreshSoon(); try{ mpTeamPendingCheck(); }catch(e){} }, true);
 
   // Báo cáo in hình: Nhân viên in chỉ tải của mình; Quản lý chung tải hết
   const prKey = !user ? 'none' : (r==='printer' ? 'mine:'+user.id : ((r==='general_manager' || r==='warehouse') ? 'all' : 'none'));
