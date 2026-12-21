@@ -29,14 +29,14 @@ async function tikwm(link) {
   const r = await get('https://www.tikwm.com/api/?hd=0&url=' + encodeURIComponent(link));
   let j = null; try { j = JSON.parse(r.html); } catch (e) {}
   const d = j && j.code === 0 && j.data; if (!d || d.play_count == null) return {err: 'tikwm: ' + ((j && j.msg) || dbg(r))};
-  return {n: num(d.play_count), like: num(d.digg_count), cmt: num(d.comment_count), share: num(d.share_count), src: 'tikwm'};
+  return {n: num(d.play_count), like: num(d.digg_count), cmt: num(d.comment_count), share: num(d.share_count), cover: d.cover || d.origin_cover || null, src: 'tikwm'};
 }
 // TikTok: JSON trong thẻ __UNIVERSAL_DATA_FOR_REHYDRATION__ (itemStruct.stats) — dự phòng: tìm "playCount"
 function parseTikTok(html) {
   const m = html.match(/<script[^>]*id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
   if (m) { try { const j = JSON.parse(m[1]); const it = obj(obj(obj(obj(j.__DEFAULT_SCOPE__)['webapp.video-detail']).itemInfo).itemStruct);
-    const s = Object.assign({}, obj(it.stats), obj(it.statsV2)); const n = num(s.playCount);
-    if (n != null) return {n, like: num(s.diggCount), cmt: num(s.commentCount), share: num(s.shareCount)}; } catch (e) {} }
+    const s = Object.assign({}, obj(it.stats), obj(it.statsV2)); const n = num(s.playCount), vd = obj(it.video);
+    if (n != null) return {n, like: num(s.diggCount), cmt: num(s.commentCount), share: num(s.shareCount), cover: vd.cover || vd.originCover || null}; } catch (e) {} }
   const g = k => { const x = html.match(new RegExp('"' + k + '":"?(\\d+)')); return x ? Number(x[1]) : null; };
   const n = g('playCount'); return n == null ? null : {n, like: g('diggCount'), cmt: g('commentCount'), share: g('shareCount')};
 }
@@ -80,7 +80,7 @@ async function tick() {
       let r; try { r = await fetchStats(p.link); } catch (e) { r = {err: String(e && e.message || e).slice(0, 120)}; }
       const cur = obj(obj(store.get('mktPosts/' + id)).views), t = Date.now(), up = {};
       if (r && r.n != null) {
-        const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
+        const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
         up['mktPosts/' + id + '/views'] = v; up[`mktPostViews/${id}/${hourKey(t)}`] = r.n; st.ok++; st.streak = 0;
       } else {
         up['mktPosts/' + id + '/views'] = Object.assign({}, cur, {err: r.err, errAt: t, link: cur.link || p.link}); st.fail++; st.lastErr = r.err;

@@ -2,7 +2,7 @@
 const V = require('../vps/viewscrape.js'), T = V._test, mockStore = require('./mockstore');
 module.exports = async function (t) {
   const html = n => `<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({__DEFAULT_SCOPE__: {'webapp.video-detail': {itemInfo: {itemStruct: {stats: {playCount: n, diggCount: 3, commentCount: 1, shareCount: 0}, statsV2: {playCount: String(n)}}}}}})}</script></html>`;
-  t.eq(T.parseTikTok(html(183)), {n: 183, like: 3, cmt: 1, share: 0}, 'đọc đúng lượt xem / thích / bình luận / chia sẻ từ trang TikTok');
+  t.eq(T.parseTikTok(html(183)), {n: 183, like: 3, cmt: 1, share: 0, cover: null}, 'đọc đúng lượt xem / thích / bình luận / chia sẻ từ trang TikTok');
   t.eq(T.parseTikTok('<html>"playCount":42,"diggCount":5</html>').n, 42, 'dự phòng: tìm "playCount" trong trang');
   t.ok(T.parseTikTok('<html>captcha</html>') === null, 'trang không có số → không đoán bừa');
   t.eq(T.parseFacebook('..."video_view_count":1234,...').n, 1234, 'Facebook: đọc được nếu trang công khai có số');

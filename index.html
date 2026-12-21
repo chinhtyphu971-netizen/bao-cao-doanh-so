@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21h';
+window.__APP_BUILD = '2026-12-21i';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14613,7 +14613,7 @@ function mrSubmit(){
     note: (document.getElementById('mr_note').value||'').trim(),
     createdAt: existing ? existing.createdAt : nowMs(), updatedAt: nowMs(),
   };
-  state.mktReports = state.mktReports.filter(x=>x.id!==rec.id).concat([rec]);
+  state.mktReports = state.mktReports.filter(x=>x.id!==rec.id).concat([rec]); try{ mpBackfillCheck(); }catch(e){}
   fbMktReports.child(rec.id).set(rec).then(()=>{
     document.getElementById('mrMsg').textContent = (existing ? '✓ Đã cập nhật' : '✓ Đã nộp') + ' báo cáo ngày ' + fmtDate(date);
   }).catch(e=>{ console.error(e); showToast('Lưu báo cáo thất bại — thử lại.'); });
@@ -14683,6 +14683,15 @@ function mpTeamPendingCheck(){ const me = currentUser(); let pill = document.get
   pill.innerHTML = `📝 <b>${L.length}</b> bài chưa chấm${who.length ? ' — ' + escHtml(who.slice(0, 2).join(', ')) + (who.length > 2 ? '…' : '') : ''}`;
   if(L.length > mpPendSeen && mpPendSeen >= 0) showToast(`📝 Có ${L.length} bài đăng MKT chưa chấm — bấm nút góc màn hình để chấm`);
   mpPendSeen = L.length; }
+// ⚠️ 21/12: bắt bổ sung bảng bài đăng cho các báo cáo đã nộp từ MP_REQUIRE_FROM mà còn thiếu (vd báo cáo 20/12) — thanh nhắc trên cùng, bấm để mở đúng ngày
+let mpPostsLoaded = false;
+function mpBackfillDays(){ const me = currentUser(); if(!mpPostsLoaded || !mktReportsLoaded || !me || !['mkt','mkt_manager'].includes(me.role) || userNoReport(me)) return [];
+  return Array.from(new Set((state.mktReports||[]).filter(r=>r && r.userId===me.id && r.date >= MP_REQUIRE_FROM && r.date < todayStr()).map(r=>r.date))).sort().filter(d=>mpRequireProblem(me, d)); }
+function mpBackfillCheck(){ let bar = document.getElementById('mpFixBar'); const L = mpBackfillDays();
+  if(!L.length){ if(bar) bar.remove(); return; }
+  if(!bar){ bar = document.createElement('button'); bar.id = 'mpFixBar'; bar.className = 'urg-approve-pill'; bar.style.cssText = 'bottom:auto; top:calc(12px + env(safe-area-inset-top, 0px)); right:50%; transform:translateX(50%); border-color:#F0A63A; z-index:8950;'; document.body.appendChild(bar); }
+  const d = L[0]; bar.onclick = ()=>{ goPage('mktReport'); setTimeout(()=>{ const el = document.getElementById('mr_date'); if(el){ el.value = d; mrLoadForDate(); } const c = document.getElementById('mpInline'); if(c) c.scrollIntoView({behavior:'smooth', block:'start'}); }, 300); };
+  bar.innerHTML = `⚠️ Bổ sung <b>bảng bài đăng</b> cho báo cáo ${L.map(x=>fmtDate(x).slice(0,5)).join(', ')} — bấm để điền rồi bấm <b>Cập nhật</b> báo cáo`; }
 function mpRefreshSoon(){ if(mpRefreshTmr) clearTimeout(mpRefreshTmr); mpRefreshTmr = setTimeout(()=>{ mpRefreshTmr = null; if(mpEditing()) return mpRefreshSoon();
   if(currentPageId==='mktReport') mpRenderMine(); else if(currentPageId==='mktReportsAdmin' && mraTab==='posts'){ const sy = window.scrollY; renderMktReportsAdmin(); window.scrollTo(0, sy); } }, 600); }
 function mpEditing(){ const a = document.activeElement; return !!(a && a.closest && a.closest('.mp-wrap') && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || (nowMs() - mpFocusAt < 1500); }
@@ -14691,7 +14700,7 @@ function mpCanScore(p, who){ const me = currentUser(); if(!me || !p) return fals
   if(who==='team') return me.role==='mkt_manager' && !!me.mktBranchId && me.mktBranchId===p.mktBranchId && p.uid!==me.id;
   if(who==='gm') return me.role==='general_manager';
   return false; }
-function mpAvg(p, who){ const sc = ((p.sc||{})[who])||{}; const v = ['t','h','b'].map(k=>Number(sc[k])).filter(x=>x>=1 && x<=10); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : null; }
+function mpAvg(p, who){ const sc = ((p.sc||{})[who])||{}; const v = ['m','t','h','b'].map(k=>Number(sc[k])).filter(x=>x>=1 && x<=10); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : null; }
 function mpFmt(x){ return x==null ? '—' : (Math.round(x*10)/10).toString().replace('.', ','); }
 function mpSave(id, path, val){ const me = currentUser(); if(!me || !fbRoot) return; mpFocusAt = nowMs();
   const p = state.mktPosts.find(x=>x.id===id); if(!p) return;
@@ -14725,6 +14734,10 @@ function mpViewsHist(id, el){ const box = el && el.parentNode; if(!box || !fbRoo
   fbRoot.child('mktPostViews/' + id).orderByKey().limitToLast(48).once('value').then(sn=>{ const v = sn.val() || {}, ks = Object.keys(v).sort().reverse();
     if(!ks.length){ d.textContent = 'Chưa có số theo giờ.'; return; }
     d.innerHTML = ks.map((k, i)=>{ const n = Number(v[k])||0, prev = ks[i+1] ? Number(v[ks[i+1]])||0 : null; return `${k.slice(4,6)}/${k.slice(2,4)} ${k.slice(6,8)}h: <b>${n.toLocaleString('vi-VN')}</b>${prev!=null && n > prev ? ` <span style="color:var(--success);">+${(n-prev).toLocaleString('vi-VN')}</span>` : ''}`; }).join('<br>'); }).catch(()=>{ d.textContent = 'Chưa tải được.'; }); }
+// 🖼 21/12: Thumbnail — ảnh bìa video máy chủ tự lấy theo link (TikTok); chưa có thì để trống, vẫn chấm điểm được
+function mpThumbHtml(p){ const c = (p.views||{}).cover; const href = p.link ? (/^https?:\/\//i.test(p.link) ? p.link : 'https://' + p.link) : '';
+  if(c) return `<a href="${escHtml(href)}" target="_blank" rel="noopener"><img src="${escHtml(c)}" alt="thumbnail" loading="lazy" referrerpolicy="no-referrer" style="width:54px; height:72px; object-fit:cover; border-radius:6px; display:block; background:#0002;" onerror="this.replaceWith(Object.assign(document.createElement('div'),{textContent:'🖼 ảnh hết hạn — đang lấy lại', style:'font-size:11px;color:var(--ink-soft);width:90px;'}))"></a>`;
+  return `<div style="font-size:11px; color:var(--ink-soft); width:90px; line-height:1.3;">${p.link ? '🖼 đang lấy ảnh…' : '🖼 dán link để hiện ảnh'}</div>`; }
 function mpAvgHtml(p){ return 'TB: ' + MP_WHO.map(([w])=>`${({self:'Tự',team:'Team',gm:'Chung'})[w]} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
 function mpSelHtml(p, who, k){ const v = Number((((p.sc||{})[who])||{})[k]) || '';
   if(!mpCanScore(p, who)) return `<b style="min-width:18px; display:inline-block; text-align:center; ${v ? (v>=8 ? 'color:var(--success);' : v<=5 ? 'color:var(--danger);' : '') : 'color:var(--ink-soft);'}">${v || '—'}</b>`;
@@ -14745,16 +14758,17 @@ function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me
     <td data-label="Link bài">${own ? `<input data-f="link" value="${escHtml(p.link||'')}" placeholder="Dán link bài đăng" style="${IN}" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'link', this.value.trim()); this.parentNode.querySelector('.mp-open').innerHTML = mpLinkHtml(this.value)"><div class="mp-open" style="margin-top:4px; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px;">${mpLinkHtml(p.link)}</div>` : `<div style="font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px;">${mpLinkHtml(p.link) || '<span style="color:var(--ink-soft);">—</span>'}</div>`}
       <div style="font-size:11.5px; margin-top:4px; white-space:nowrap;">${mpViewsHtml(p)}</div>
       <div class="mp-avg" style="font-size:11px; color:var(--ink-soft); margin-top:4px; white-space:nowrap;">${mpAvgHtml(p)}</div></td>
+    <td data-label="Thumbnail">${mpThumbHtml(p)}${scores('m')}</td>
     ${MP_PARTS.map(([f, k, lb])=>`<td data-label="${lb}">${ta(f, f==='body' ? 4 : 2, lb)}${scores(k)}</td>`).join('')}
     <td data-label="Ghi chú" style="min-width:190px;">${notes || '<span style="color:var(--ink-soft); font-size:12.5px;">—</span>'}</td>
     <td data-label="" style="width:1%; white-space:nowrap;">${own ? `<button class="btn-ghost" title="Xoá bài" style="height:34px; padding:0 10px; color:var(--danger);" onclick="mpDel('${p.id}')">✕</button>` : ''}</td></tr>`; }
 // 📝 Bắt buộc điền bảng bài đăng khi nộp báo cáo — CHỈ từ báo cáo ngày 21/12 trở đi (các ngày trước / nộp bù ngày cũ không bắt)
-const MP_REQUIRE_FROM = '2026-12-21'; let mpInlineOn = false;
+const MP_REQUIRE_FROM = '2026-12-20'; // 21/12 13:44: anh Thiện cho bắt bổ sung luôn báo cáo ngày 20/12 let mpInlineOn = false;
 function mpRequireProblem(u, date){ if(!u || !['mkt','mkt_manager'].includes(u.role) || !date || date < MP_REQUIRE_FROM) return '';
   const L = state.mktPosts.filter(p=>p.uid===u.id && p.date===date);
   if(!L.length) return 'điền ít nhất 1 bài vào bảng "📝 Bài đăng — chấm điểm" (bấm + Thêm bài).';
   for(const [i, p] of L.entries()){ const miss = [];
-    if(!String(p.link||'').trim()) miss.push('link'); MP_PARTS.forEach(([f, k, lb])=>{ if(!String(p[f]||'').trim()) miss.push(lb.toLowerCase()); if(!(Number(((p.sc||{}).self||{})[k]) >= 1)) miss.push('tự chấm ' + lb.toLowerCase()); });
+    if(!String(p.link||'').trim()) miss.push('link'); if(!(Number(((p.sc||{}).self||{}).m) >= 1)) miss.push('tự chấm thumbnail'); MP_PARTS.forEach(([f, k, lb])=>{ if(!String(p[f]||'').trim()) miss.push(lb.toLowerCase()); if(!(Number(((p.sc||{}).self||{})[k]) >= 1)) miss.push('tự chấm ' + lb.toLowerCase()); });
     if(miss.length) return `bài ${i + 1} trong bảng bài đăng còn thiếu: ${miss.join(', ')}.`; }
   return ''; }
 // ✨ Bảng bài đăng là nguồn duy nhất: tự điền số bài theo kênh + ô link của báo cáo ngày (từ 21/12) → không phải điền 2 lần
@@ -14775,7 +14789,7 @@ function mpSyncReport(){ const me = currentUser(); const box = document.getEleme
   const sm = document.getElementById('mpChSum'); if(sm){ const n = parsed.byCh; const bad = parsed.invalid.length;
     sm.innerHTML = [['#FF4D7E','TikTok',n.tiktok.length],['#4F8CFF','Facebook',n.facebook.length],['#2ECCB5','Zalo',n.zalo.length]].map(([c,l,v])=>`<span class="mr-linkchip"><span class="mr-dot" style="background:${c}; margin-right:2px;"></span>${l} <b>${v}</b> bài</span>`).join('') + (bad ? `<span style="color:var(--danger); font-size:12.5px; margin-left:6px;">⛔ ${bad} link không phải TikTok / Facebook / Zalo</span>` : '') + `<span style="font-size:12px; color:var(--ink-soft); margin-left:6px;">— tự đếm theo link trong bảng</span>`; } }
 function mpTableHtml(list, opts){ if(!list.length) return `<div class="empty-note" style="padding:14px;">${(opts && opts.empty) || 'Chưa có bài nào.'}</div>`;
-  return `<div class="table-wrap mp-wrap"><table class="rtable"><thead><tr>${opts && opts.showWho ? '<th>Người</th>' : ''}<th>Link bài</th><th>Tiêu đề</th><th>Hook</th><th>Nội dung</th><th>Ghi chú</th><th></th></tr></thead><tbody>${list.map(p=>mpRowHtml(p, opts)).join('')}</tbody></table></div>`; }
+  return `<div class="table-wrap mp-wrap"><table class="rtable"><thead><tr>${opts && opts.showWho ? '<th>Người</th>' : ''}<th>Link bài</th><th>Thumbnail</th><th>Tiêu đề</th><th>Hook</th><th>Nội dung</th><th>Ghi chú</th><th></th></tr></thead><tbody>${list.map(p=>mpRowHtml(p, opts)).join('')}</tbody></table></div>`; }
 function mpRenderMine(){ const me = currentUser(); if(!me) return;
   const date = (document.getElementById('mr_date')||{}).value || todayStr(), show = ['mkt','mkt_manager'].includes(me.role), inline = show && date >= MP_REQUIRE_FROM;
   const card = document.getElementById('mpMineCard'), inl = document.getElementById('mpInline');
@@ -14785,7 +14799,7 @@ function mpRenderMine(){ const me = currentUser(); if(!me) return;
   const mine = state.mktPosts.filter(p=>p.uid===me.id && p.date===date).sort((a,b)=>(a.at||0)-(b.at||0));
   const others = state.mktPosts.filter(p=>p.uid!==me.id && p.date===date && (p.title || p.hook || p.body || p.link)).sort((a,b)=>(a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
   box.innerHTML = `${inline ? '' : '<h2 style="margin:0 0 4px;">📝 Bài đăng — chấm điểm</h2>'}
-    <p class="goal-hint" style="margin:0 0 10px;">${inline ? '' : `Ngày ${fmtDate(date)} · `}Mỗi bài 1 dòng: dán link, chép <b>tiêu đề, hook, nội dung</b> rồi tự chấm 1–10 · QL team và QL chung chấm sau để các bạn rút kinh nghiệm. Tự lưu từng ô.${inline ? ' Số bài theo kênh tự đếm từ link — không phải gõ lại.' : ''}</p>
+    <p class="goal-hint" style="margin:0 0 10px;">${inline ? '' : `Ngày ${fmtDate(date)} · `}Mỗi bài 1 dòng: dán link (ảnh thumbnail tự hiện), chép <b>tiêu đề, hook, nội dung</b> rồi tự chấm 1–10 cả thumbnail · QL team và QL chung chấm sau để các bạn rút kinh nghiệm. Tự lưu từng ô.${inline ? ' Số bài theo kênh tự đếm từ link — không phải gõ lại.' : ''}</p>
     ${mpTableHtml(mine, {empty: 'Chưa có bài nào — bấm "+ Thêm bài" để điền.'})}
     <div style="margin-top:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;"><button class="btn-primary" onclick="mpAdd()">+ Thêm bài</button>${inline ? '<div id="mpChSum" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"></div>' : ''}</div>
     ${others.length ? `<details style="margin-top:16px;"><summary style="cursor:pointer; font-weight:700;">👀 Bài của các bạn khác ngày này (${others.length}) — xem để rút kinh nghiệm</summary><div style="margin-top:8px;">${mpTableHtml(others, {showWho: true})}</div></details>` : ''}`;
@@ -14798,7 +14812,7 @@ function mpAdminHtml(members, dates){ const ids = new Set(members.map(u=>u.id)),
     return {u, n: L.length, self: av('self'), team: av('team'), gm: av('gm'), views: L.reduce((t,p)=>t+(Number((p.views||{}).n)||0),0)}; }).filter(x=>x.n);
   const key = x=>x.gm!=null ? x.gm : (x.team!=null ? x.team : -1);
   const sum = per.length ? `<div class="table-wrap" style="margin-bottom:12px;"><table class="rtable"><thead><tr><th>Người</th><th class="num">Số bài</th><th class="num">TB tự chấm</th><th class="num">TB QL team</th><th class="num">TB QL chung</th><th class="num">Tổng lượt xem</th></tr></thead><tbody>${per.sort((a,b)=>key(b)-key(a)).map(x=>`<tr><td data-label="Người"><b>${escHtml(x.u.name)}</b></td><td class="num" data-label="Số bài">${x.n}</td><td class="num" data-label="TB tự chấm">${mpFmt(x.self)}</td><td class="num" data-label="TB QL team">${mpFmt(x.team)}</td><td class="num" data-label="TB QL chung">${mpFmt(x.gm)}</td><td class="num" data-label="Tổng lượt xem">${x.views ? x.views.toLocaleString('vi-VN') : '—'}</td></tr>`).join('')}</tbody></table></div>` : '';
-  return `<p class="goal-hint" style="margin:8px 0;">Mỗi bài: tiêu đề, hook, nội dung chấm 1–10 · ${me && me.role==='mkt_manager' ? 'bạn chấm cột <b>QL team</b>' : 'chấm cột <b>QL chung</b>'} và ghi 1 dòng nhận xét ở ô Ghi chú. ${todo ? `<b style="color:#F0A63A;">Còn ${todo} bài chưa chấm.</b>` : ''}</p>${sum}${mpTableHtml(list, {showWho: true, empty: 'Chưa có bài nào trong khoảng ngày này.'})}`; }
+  return `<p class="goal-hint" style="margin:8px 0;">Mỗi bài: thumbnail, tiêu đề, hook, nội dung chấm 1–10 · ${me && me.role==='mkt_manager' ? 'bạn chấm cột <b>QL team</b>' : 'chấm cột <b>QL chung</b>'} và ghi 1 dòng nhận xét ở ô Ghi chú. ${todo ? `<b style="color:#F0A63A;">Còn ${todo} bài chưa chấm.</b>` : ''}</p>${sum}${mpTableHtml(list, {showWho: true, empty: 'Chưa có bài nào trong khoảng ngày này.'})}`; }
 
 // =========================== QUẢN LÝ: BÁO CÁO MKT ===========================
 // CHỈ ĐỌC báo cáo MKT (mktReports / mktWeekly) + đếm data trên app từ kho data. Không ghi gì.
@@ -19157,7 +19171,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21h';
+const APP_BUILD = '2026-12-21i';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19403,14 +19417,14 @@ function setupRoleScopedListeners(user){
   attachScoped('mktReports', mrKey==='all' ? 'all:'+winStart : mrKey,
     mrKey==='none' ? null : (mrKey==='all' ? fbMktReports.orderByChild('date').startAt(winStart)
       : (mrKey.startsWith('team:') ? fbMktReports.orderByChild('mktBranchId').equalTo(user.mktBranchId) : fbMktReports.orderByChild('userId').equalTo(user.id))),
-    (arr)=>{ state.mktReports = arr; mktReportsLoaded = true; onDataChanged(); if(currentPageId==='mktInput') renderMktInputLock(); }, true);
+    (arr)=>{ state.mktReports = arr; mktReportsLoaded = true; onDataChanged(); if(currentPageId==='mktInput') renderMktInputLock(); try{ mpBackfillCheck(); }catch(e){} }, true);
   attachScoped('mktWeekly', mrKey.startsWith('team:') ? 'mine:'+user.id : mrKey,
     mrKey==='none' ? null : (mrKey==='all' ? fbMktWeekly : fbMktWeekly.orderByChild('userId').equalTo(user.id)),
     setAndRender('mktWeekly'), false);
   // 📝 21/12: bảng chấm bài đăng — MKT / Quản lý team MKT / Quản lý chung đều tải (MKT xem bài các bạn khác để rút kinh nghiệm)
   const mpKey = !user ? 'none' : (['mkt','mkt_manager','general_manager'].includes(r) ? 'all:' + winStart : 'none');
   attachScoped('mktPosts', mpKey, mpKey==='none' ? null : fbRoot.child('mktPosts').orderByChild('date').startAt(winStart),
-    (arr)=>{ state.mktPosts = arr.filter(p=>p && p.id && !p.deleted); mpRefreshSoon(); try{ mpTeamPendingCheck(); }catch(e){} }, true);
+    (arr)=>{ state.mktPosts = arr.filter(p=>p && p.id && !p.deleted); mpPostsLoaded = true; mpRefreshSoon(); try{ mpTeamPendingCheck(); }catch(e){} try{ mpBackfillCheck(); }catch(e){} }, true);
 
   // Báo cáo in hình: Nhân viên in chỉ tải của mình; Quản lý chung tải hết
   const prKey = !user ? 'none' : (r==='printer' ? 'mine:'+user.id : ((r==='general_manager' || r==='warehouse') ? 'all' : 'none'));
