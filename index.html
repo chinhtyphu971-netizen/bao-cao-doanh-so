@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21g';
+window.__APP_BUILD = '2026-12-21h';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14714,6 +14714,17 @@ function mpDel(id){ const p = state.mktPosts.find(x=>x.id===id); const me = curr
 function mpLinkHtml(url){ const u = String(url||'').trim(); if(!u) return ''; const href = /^https?:\/\//i.test(u) ? u : 'https://' + u;
   let host = ''; try{ host = new URL(href).hostname.replace(/^www\./, ''); }catch(e){ host = u.slice(0, 30); }
   return `<a href="${escHtml(href)}" target="_blank" rel="noopener" style="font-weight:700; word-break:break-all; color:#4F8CFF;">🔗 Xem bài · ${escHtml(host)}</a>`; }
+// 👁 lượt xem tự lấy (máy chủ, mỗi giờ với bài mới — xem vps/viewscrape.js)
+function mpViewsHtml(p){ const v = p.views || {}; if(v.n==null) return v.err && p.link ? `<span title="${escHtml(v.err)}" style="color:var(--ink-soft);">👁 chưa lấy được</span>` : (p.link ? '<span style="color:var(--ink-soft);">👁 đang chờ lấy…</span>' : '');
+  const f = n=>Number(n||0).toLocaleString('vi-VN'); let rate = '';
+  if(v.prevN!=null && v.prevAt && v.at > v.prevAt){ const h = (v.at - v.prevAt)/3600000, d = v.n - v.prevN; if(d > 0) rate = ` <span style="color:var(--success);">+${f(Math.round(d / Math.max(h, 1)))}/giờ</span>`; }
+  const ago = Math.max(0, Math.round((nowMs() - v.at)/60000));
+  return `<a href="javascript:void(0)" onclick="mpViewsHist('${p.id}', this)" title="Cập nhật ${ago < 60 ? ago + ' phút' : Math.round(ago/60) + ' giờ'} trước · bấm xem theo giờ" style="color:inherit; text-decoration:none;">👁 <b>${f(v.n)}</b>${rate}${v.like!=null ? ` · ❤ ${f(v.like)}` : ''}${v.cmt ? ` · 💬 ${f(v.cmt)}` : ''}${v.share ? ` · ↗ ${f(v.share)}` : ''}</a>`; }
+function mpViewsHist(id, el){ const box = el && el.parentNode; if(!box || !fbRoot) return; const old = box.querySelector('.mp-vh'); if(old){ old.remove(); return; }
+  const d = document.createElement('div'); d.className = 'mp-vh'; d.style.cssText = 'font-size:11.5px; margin-top:4px; max-height:160px; overflow:auto; white-space:nowrap;'; d.textContent = 'Đang tải…'; box.appendChild(d);
+  fbRoot.child('mktPostViews/' + id).orderByKey().limitToLast(48).once('value').then(sn=>{ const v = sn.val() || {}, ks = Object.keys(v).sort().reverse();
+    if(!ks.length){ d.textContent = 'Chưa có số theo giờ.'; return; }
+    d.innerHTML = ks.map((k, i)=>{ const n = Number(v[k])||0, prev = ks[i+1] ? Number(v[ks[i+1]])||0 : null; return `${k.slice(4,6)}/${k.slice(2,4)} ${k.slice(6,8)}h: <b>${n.toLocaleString('vi-VN')}</b>${prev!=null && n > prev ? ` <span style="color:var(--success);">+${(n-prev).toLocaleString('vi-VN')}</span>` : ''}`; }).join('<br>'); }).catch(()=>{ d.textContent = 'Chưa tải được.'; }); }
 function mpAvgHtml(p){ return 'TB: ' + MP_WHO.map(([w])=>`${({self:'Tự',team:'Team',gm:'Chung'})[w]} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
 function mpSelHtml(p, who, k){ const v = Number((((p.sc||{})[who])||{})[k]) || '';
   if(!mpCanScore(p, who)) return `<b style="min-width:18px; display:inline-block; text-align:center; ${v ? (v>=8 ? 'color:var(--success);' : v<=5 ? 'color:var(--danger);' : '') : 'color:var(--ink-soft);'}">${v || '—'}</b>`;
@@ -14732,6 +14743,7 @@ function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me
   return `<tr data-mp="${p.id}" style="vertical-align:top;">
     ${opts && opts.showWho ? `<td data-label="Người" style="white-space:nowrap;"><b>${escHtml(p.name||'')}</b><div style="font-size:11.5px; color:var(--ink-soft);">${p.date ? fmtDate(p.date).slice(0,5) : ''}</div></td>` : ''}
     <td data-label="Link bài">${own ? `<input data-f="link" value="${escHtml(p.link||'')}" placeholder="Dán link bài đăng" style="${IN}" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'link', this.value.trim()); this.parentNode.querySelector('.mp-open').innerHTML = mpLinkHtml(this.value)"><div class="mp-open" style="margin-top:4px; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px;">${mpLinkHtml(p.link)}</div>` : `<div style="font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px;">${mpLinkHtml(p.link) || '<span style="color:var(--ink-soft);">—</span>'}</div>`}
+      <div style="font-size:11.5px; margin-top:4px; white-space:nowrap;">${mpViewsHtml(p)}</div>
       <div class="mp-avg" style="font-size:11px; color:var(--ink-soft); margin-top:4px; white-space:nowrap;">${mpAvgHtml(p)}</div></td>
     ${MP_PARTS.map(([f, k, lb])=>`<td data-label="${lb}">${ta(f, f==='body' ? 4 : 2, lb)}${scores(k)}</td>`).join('')}
     <td data-label="Ghi chú" style="min-width:190px;">${notes || '<span style="color:var(--ink-soft); font-size:12.5px;">—</span>'}</td>
@@ -14783,9 +14795,9 @@ function mpAdminHtml(members, dates){ const ids = new Set(members.map(u=>u.id)),
   const me = currentUser(), mine = me && me.role==='mkt_manager' ? 'team' : 'gm';
   const todo = list.filter(p=>mpCanScore(p, mine) && mpAvg(p, mine)==null).length;
   const per = members.map(u=>{ const L = list.filter(p=>p.uid===u.id); const av = w=>{ const v = L.map(p=>mpAvg(p, w)).filter(x=>x!=null); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : null; };
-    return {u, n: L.length, self: av('self'), team: av('team'), gm: av('gm')}; }).filter(x=>x.n);
+    return {u, n: L.length, self: av('self'), team: av('team'), gm: av('gm'), views: L.reduce((t,p)=>t+(Number((p.views||{}).n)||0),0)}; }).filter(x=>x.n);
   const key = x=>x.gm!=null ? x.gm : (x.team!=null ? x.team : -1);
-  const sum = per.length ? `<div class="table-wrap" style="margin-bottom:12px;"><table class="rtable"><thead><tr><th>Người</th><th class="num">Số bài</th><th class="num">TB tự chấm</th><th class="num">TB QL team</th><th class="num">TB QL chung</th></tr></thead><tbody>${per.sort((a,b)=>key(b)-key(a)).map(x=>`<tr><td data-label="Người"><b>${escHtml(x.u.name)}</b></td><td class="num" data-label="Số bài">${x.n}</td><td class="num" data-label="TB tự chấm">${mpFmt(x.self)}</td><td class="num" data-label="TB QL team">${mpFmt(x.team)}</td><td class="num" data-label="TB QL chung">${mpFmt(x.gm)}</td></tr>`).join('')}</tbody></table></div>` : '';
+  const sum = per.length ? `<div class="table-wrap" style="margin-bottom:12px;"><table class="rtable"><thead><tr><th>Người</th><th class="num">Số bài</th><th class="num">TB tự chấm</th><th class="num">TB QL team</th><th class="num">TB QL chung</th><th class="num">Tổng lượt xem</th></tr></thead><tbody>${per.sort((a,b)=>key(b)-key(a)).map(x=>`<tr><td data-label="Người"><b>${escHtml(x.u.name)}</b></td><td class="num" data-label="Số bài">${x.n}</td><td class="num" data-label="TB tự chấm">${mpFmt(x.self)}</td><td class="num" data-label="TB QL team">${mpFmt(x.team)}</td><td class="num" data-label="TB QL chung">${mpFmt(x.gm)}</td><td class="num" data-label="Tổng lượt xem">${x.views ? x.views.toLocaleString('vi-VN') : '—'}</td></tr>`).join('')}</tbody></table></div>` : '';
   return `<p class="goal-hint" style="margin:8px 0;">Mỗi bài: tiêu đề, hook, nội dung chấm 1–10 · ${me && me.role==='mkt_manager' ? 'bạn chấm cột <b>QL team</b>' : 'chấm cột <b>QL chung</b>'} và ghi 1 dòng nhận xét ở ô Ghi chú. ${todo ? `<b style="color:#F0A63A;">Còn ${todo} bài chưa chấm.</b>` : ''}</p>${sum}${mpTableHtml(list, {showWho: true, empty: 'Chưa có bài nào trong khoảng ngày này.'})}`; }
 
 // =========================== QUẢN LÝ: BÁO CÁO MKT ===========================
@@ -19145,7 +19157,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21g';
+const APP_BUILD = '2026-12-21h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

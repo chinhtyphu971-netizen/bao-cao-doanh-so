@@ -50,6 +50,8 @@ const crm = require('./crm');
 crm.init(store, DATA_DIR);
 const iclock = require('./iclock'); // ⏰ máy chấm công SenseFace 2A gửi thẳng từng lần chấm (giao thức PUSH)
 iclock.init(store);
+const viewscrape = require('./viewscrape'); // 👁 21/12: tự lấy lượt xem link bài đăng MKT (TikTok / Facebook)
+viewscrape.init(store);
 const automgr = require('./automgr'); // 🤖 máy quản lý ảo: xoay team 7:35, phạt báo cáo, chia data từ 8:00 (autoMgr/mode: off|shadow|on)
 automgr.init(store);
 const attauto = require('./attauto'); // ⏰ 13/12: tự tính chuyên cần mỗi 10 phút (attAuto/mode: off|shadow|on)
