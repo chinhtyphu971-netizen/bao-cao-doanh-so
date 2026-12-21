@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22b';
+window.__APP_BUILD = '2026-12-22c';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14713,6 +14713,15 @@ function mpLinkKey(url){ let u = String(url||'').trim(); if(!u) return ''; if(!/
     if(/facebook\.com$|fb\.watch$/.test(host)){ const q = x.searchParams.get('story_fbid') || x.searchParams.get('v') || x.searchParams.get('fbid'); if(q) return 'fb:' + q;
       const m = path.match(/(pfbid\w+)/) || path.match(/\/(?:posts|videos|reel|reels|permalink)\/(\d{8,})/); if(m) return 'fb:' + m[1]; }
     return host + path.toLowerCase(); }catch(e){ return u.toLowerCase(); } }
+// 💾 21/12 16:53: ô chữ TỰ LƯU sau ~1 giây ngừng gõ / dán (không cần rời ô) → tải lại trang ngay cũng không mất. Giá trị không đổi thì không ghi lại.
+const mpTypeTmr = {};
+function mpField(el, id, path){ if(mpTypeTmr[id + path]){ clearTimeout(mpTypeTmr[id + path]); delete mpTypeTmr[id + path]; }
+  const p = state.mktPosts.find(x=>x.id===id); if(!p || !el) return; const v = el.value.trim();
+  const cur = path.split('/').reduce((o, k)=>(o||{})[k], p) || ''; if(String(cur)===v) return;
+  if(path==='link' && v && !/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}\/\S+/i.test(v)) return; // link gõ dở (chưa đủ dạng link) → chưa lưu
+  el.title = el.value; mpSave(id, path, v);
+  if(path==='link'){ const o = el.parentNode && el.parentNode.querySelector('.mp-open'); if(o) o.innerHTML = mpLinkHtml((state.mktPosts.find(x=>x.id===id)||{}).link || ''); } }
+function mpFieldSoon(el, id, path){ mpFocusAt = nowMs(); clearTimeout(mpTypeTmr[id + path]); mpTypeTmr[id + path] = setTimeout(()=>mpField(el, id, path), 900); }
 // ⚡ 21/12: vừa dán link → nhờ máy chủ lấy NGAY tiêu đề / ảnh / lượt xem / giờ đăng (vài giây), không chờ vòng tự động
 async function mpFetchNow(id){ try{ const tok = await firebase.auth().currentUser.getIdToken(); await fetch('/api/mp-fetch', {method:'POST', headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + tok}, body: JSON.stringify({id})}); }catch(e){} }
 function mpDupOf(p, link, earlierOnly){ const k = mpLinkKey(link); if(!k) return null; // earlierOnly: chỉ tính trùng với bài nhập TRƯỚC (bài gốc không bị báo trùng)
@@ -14804,13 +14813,13 @@ function mpSelHtml(p, who, k){ const v = Number((((p.sc||{})[who])||{})[k]) || '
   return `<select style="width:38px !important; min-width:0 !important; min-height:0 !important; height:22px !important; padding:0 1px !important; font-size:12px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'sc/${who}/${k}', this.value ? Number(this.value) : null)"><option value="">–</option>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}</option>`).join('')}</select>`; }
 function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me.id && !(opts && opts.readOnlyText));
   const IN = 'width:100%; min-width:0; height:34px !important; min-height:34px !important; padding:4px 8px !important; font-size:13px; box-sizing:border-box;';
-  const ta = (f, rows, ph)=> own ? `<input data-f="${f}" value="${escHtml(p[f]||'')}" placeholder="${ph}" title="${escHtml(p[f]||'')}" style="${IN}" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', '${f}', this.value.trim()); this.title = this.value">`
+  const ta = (f, rows, ph)=> own ? `<input data-f="${f}" value="${escHtml(p[f]||'')}" placeholder="${ph}" title="${escHtml(p[f]||'')}" style="${IN}" onfocus="mpFocusAt=nowMs()" oninput="mpFieldSoon(this, '${p.id}', '${f}')" onchange="mpField(this, '${p.id}', '${f}')">`
     : `<div title="${escHtml(p[f]||'')}" style="font-size:13px; width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:34px; cursor:${p[f] ? 'help' : 'default'};" onclick="this.style.whiteSpace = this.style.whiteSpace==='normal' ? 'nowrap' : 'normal'; this.style.lineHeight = this.style.whiteSpace==='normal' ? '1.4' : '34px'">${p[f] ? escHtml(p[f]) : '<span style="color:var(--ink-soft);">—</span>'}</div>`;
   const SL = {self: 'Tự', team: 'Team', gm: 'Chung'};
   const scores = (k, col)=>`<div style="display:flex; ${col ? 'flex-direction:column; align-items:flex-start; gap:2px;' : 'gap:2px 3px; flex-wrap:wrap; align-items:center; margin-top:4px;'} font-size:10.5px; color:var(--ink-soft); white-space:nowrap;">${MP_WHO.map(([w])=>`<span>${SL[w]} ${mpSelHtml(p, w, k)}</span>`).join('')}</div>`;
   const lbOf = { self: escHtml((p.name || 'MKT')), team: 'QL team' + ((p.by||{}).team ? ` (${escHtml((p.by||{}).team)})` : ''), gm: 'QL chung' + ((p.by||{}).gm ? ` (${escHtml((p.by||{}).gm)})` : '') };
   const noteLine = w=>{ const v = (p.note||{})[w] || '';
-    if(mpCanScore(p, w)) return `<div style="display:flex; gap:4px; align-items:center; margin:3px 0;"><b title="${w==='self' ? 'Tôi' : lbOf[w]}" style="font-size:11.5px; flex:0 0 auto; white-space:nowrap;">${({self:'Tôi', team:'Team', gm:'Chung'})[w]}:</b><input value="${escHtml(v)}" title="${escHtml(v)}" placeholder="ghi chú…" style="flex:1 1 0; width:0; min-width:0; height:34px !important; min-height:34px !important; font-size:12.5px; padding:4px 8px !important;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'note/${w}', this.value.trim()); this.title = this.value"></div>`;
+    if(mpCanScore(p, w)) return `<div style="display:flex; gap:4px; align-items:center; margin:3px 0;"><b title="${w==='self' ? 'Tôi' : lbOf[w]}" style="font-size:11.5px; flex:0 0 auto; white-space:nowrap;">${({self:'Tôi', team:'Team', gm:'Chung'})[w]}:</b><input value="${escHtml(v)}" title="${escHtml(v)}" placeholder="ghi chú…" style="flex:1 1 0; width:0; min-width:0; height:34px !important; min-height:34px !important; font-size:12.5px; padding:4px 8px !important;" onfocus="mpFocusAt=nowMs()" oninput="mpFieldSoon(this, '${p.id}', 'note/${w}')" onchange="mpField(this, '${p.id}', 'note/${w}')"></div>`;
     return v ? `<div class="mp-ell" title="${lbOf[w]}: ${escHtml(v)}" style="font-size:12.5px; margin:3px 0; line-height:1.5;"><b>${lbOf[w]}:</b> ${escHtml(v)}</div>` : ''; };
   const notes = MP_WHO.map(([w])=>noteLine(w)).join('');
   // 🕒 giờ đăng bài (máy chủ tự lấy) — bảng quản lý: nằm dưới tên người cho gọn; bảng của mình: dưới lượt xem
@@ -14820,7 +14829,7 @@ function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me
       : `<div style="font-size:11px; color:var(--ink-soft); margin-top:2px; white-space:nowrap;" title="Giờ đăng bài (tự lấy từ ${src})">🕒 ${hm}</div>`; })() : '';
   return `<tr data-mp="${p.id}" style="vertical-align:top;">
     ${opts && opts.showWho ? `<td data-label="Người"><b class="mp-ell" title="${escHtml(p.name||'')}" style="display:block;">${escHtml(p.name||'')}</b><div style="font-size:11.5px; color:var(--ink-soft);" title="Ngày báo cáo">${p.date ? fmtDate(p.date).slice(0,5) : ''}</div>${postedHtml}</td>` : ''}
-    <td data-label="Link bài">${own ? `<input data-f="link" value="${escHtml(p.link||'')}" title="${escHtml(p.link||'')}" placeholder="Dán link bài đăng" style="${IN}" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'link', this.value.trim()); this.parentNode.querySelector('.mp-open').innerHTML = mpLinkHtml(this.value)"><div class="mp-open" style="margin-top:4px; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">${mpLinkHtml(p.link)}</div>` : `<div style="font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">${mpLinkHtml(p.link) || '<span style="color:var(--ink-soft);">—</span>'}</div>`}
+    <td data-label="Link bài">${own ? `<input data-f="link" value="${escHtml(p.link||'')}" title="${escHtml(p.link||'')}" placeholder="Dán link bài đăng" style="${IN}" onfocus="mpFocusAt=nowMs()" oninput="mpFieldSoon(this, '${p.id}', 'link')" onchange="mpField(this, '${p.id}', 'link')"><div class="mp-open" style="margin-top:4px; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">${mpLinkHtml(p.link)}</div>` : `<div style="font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">${mpLinkHtml(p.link) || '<span style="color:var(--ink-soft);">—</span>'}</div>`}
       <div class="mp-ell" style="font-size:11.5px; margin-top:4px;">${mpViewsHtml(p)}</div>${opts && opts.showWho ? '' : postedHtml}${p.link && mpDupOf(p, p.link, true) ? `<div style="font-size:11px; color:var(--danger); font-weight:700; margin-top:2px;" title="Link này trùng với bài khác trong bảng">⚠ Trùng link</div>` : ''}
       <div class="mp-avg mp-ell" style="font-size:11px; color:var(--ink-soft); margin-top:4px;">${mpAvgHtml(p)}</div></td>
     <td data-label="Thumbnail"><div style="display:flex; gap:6px; align-items:flex-start;">${mpThumbHtml(p)}${scores('m', true)}</div></td>
@@ -19246,7 +19255,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22b';
+const APP_BUILD = '2026-12-22c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
