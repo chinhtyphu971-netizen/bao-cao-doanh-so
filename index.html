@@ -14589,6 +14589,7 @@ function mrSubmit(){
   const date = document.getElementById('mr_date').value || todayStr();
   if(mktReportSubmitLockedFor(date)){ updateMktReportSubmitLock(); return; } // chưa tới 16:30 → không cho nộp
   if(date > todayStr()){ showToast('Không thể nộp báo cáo cho ngày trong tương lai.'); return; }
+  { const why = mpRequireProblem(u, date); if(why){ showToast('Chưa nộp được: ' + why); const c = document.getElementById('mpMineCard'); if(c) c.scrollIntoView({behavior: 'smooth', block: 'start'}); return; } } // 📝 bảng chấm bài đăng bắt buộc từ 21/12
   const parsedLinks = mrParseLinks();
   const lp = mrLinkProblems(parsedLinks);
   if(lp.block.length){
@@ -14700,6 +14701,15 @@ function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me
       <div class="mp-avg" style="font-size:11.5px; color:var(--ink-soft); margin-top:6px;">${mpAvgHtml(p)}</div>${own ? `<button class="btn-ghost" style="margin-top:6px; font-size:12px; padding:3px 8px; color:var(--danger);" onclick="mpDel('${p.id}')">Xoá bài</button>` : ''}</td>
     ${MP_PARTS.map(([f, k, lb])=>`<td data-label="${lb}">${ta(f, f==='body' ? 4 : 2, lb)}${scores(k)}</td>`).join('')}
     <td data-label="Ghi chú" style="min-width:190px;">${notes || '<span style="color:var(--ink-soft); font-size:12.5px;">—</span>'}</td></tr>`; }
+// 📝 Bắt buộc điền bảng bài đăng khi nộp báo cáo — CHỈ từ báo cáo ngày 21/12 trở đi (các ngày trước / nộp bù ngày cũ không bắt)
+const MP_REQUIRE_FROM = '2026-12-21';
+function mpRequireProblem(u, date){ if(!u || !['mkt','mkt_manager'].includes(u.role) || !date || date < MP_REQUIRE_FROM) return '';
+  const L = state.mktPosts.filter(p=>p.uid===u.id && p.date===date);
+  if(!L.length) return 'điền ít nhất 1 bài vào bảng "📝 Bài đăng — chấm điểm" (bấm + Thêm bài).';
+  for(const [i, p] of L.entries()){ const miss = [];
+    if(!String(p.link||'').trim()) miss.push('link'); MP_PARTS.forEach(([f, k, lb])=>{ if(!String(p[f]||'').trim()) miss.push(lb.toLowerCase()); if(!(Number(((p.sc||{}).self||{})[k]) >= 1)) miss.push('tự chấm ' + lb.toLowerCase()); });
+    if(miss.length) return `bài ${i + 1} trong bảng bài đăng còn thiếu: ${miss.join(', ')}.`; }
+  return ''; }
 function mpTableHtml(list, opts){ if(!list.length) return `<div class="empty-note" style="padding:14px;">${(opts && opts.empty) || 'Chưa có bài nào.'}</div>`;
   return `<div class="table-wrap mp-wrap"><table class="rtable"><thead><tr>${opts && opts.showWho ? '<th>Người</th>' : ''}<th>Link bài</th><th>Tiêu đề</th><th>Hook</th><th>Nội dung</th><th>Ghi chú</th></tr></thead><tbody>${list.map(p=>mpRowHtml(p, opts)).join('')}</tbody></table></div>`; }
 function mpRenderMine(){ const box = document.getElementById('mpMineBox'); if(!box) return; const me = currentUser(); if(!me) return;
@@ -14708,7 +14718,7 @@ function mpRenderMine(){ const box = document.getElementById('mpMineBox'); if(!b
   const mine = state.mktPosts.filter(p=>p.uid===me.id && p.date===date).sort((a,b)=>(a.at||0)-(b.at||0));
   const others = state.mktPosts.filter(p=>p.uid!==me.id && p.date===date && (p.title || p.hook || p.body || p.link)).sort((a,b)=>(a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
   box.innerHTML = `<h2 style="margin:0 0 4px;">📝 Bài đăng — chấm điểm</h2>
-    <p class="goal-hint" style="margin:0 0 10px;">Ngày ${fmtDate(date)} · Mỗi bài 1 dòng: dán link, chép <b>tiêu đề, hook, nội dung</b> rồi tự chấm 1–10. Quản lý team và Quản lý chung chấm sau — điểm để các bạn biết, rút kinh nghiệm. Tự lưu khi điền xong từng ô.</p>
+    <p class="goal-hint" style="margin:0 0 10px;">Ngày ${fmtDate(date)} · Mỗi bài 1 dòng: dán link, chép <b>tiêu đề, hook, nội dung</b> rồi tự chấm 1–10. Quản lý team và Quản lý chung chấm sau — điểm để các bạn biết, rút kinh nghiệm. Tự lưu khi điền xong từng ô.${date >= MP_REQUIRE_FROM ? ' <b>Bắt buộc điền đủ trước khi bấm Nộp báo cáo.</b>' : ''}</p>
     ${mpTableHtml(mine, {empty: 'Chưa có bài nào — bấm "+ Thêm bài" để điền.'})}
     <div style="margin-top:10px;"><button class="btn-primary" onclick="mpAdd()">+ Thêm bài</button></div>
     ${others.length ? `<details style="margin-top:16px;"><summary style="cursor:pointer; font-weight:700;">👀 Bài của các bạn khác ngày này (${others.length}) — xem để rút kinh nghiệm</summary><div style="margin-top:8px;">${mpTableHtml(others, {showWho: true})}</div></details>` : ''}`; }
