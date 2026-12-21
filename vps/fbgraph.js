@@ -56,13 +56,13 @@ async function listAll(p, token, fields, max) { const out = []; let after = null
 // Danh sách bài / video / reels gần đây của từng Page (làm mới 15 phút/lần) để khớp link
 async function refreshCache() {
   if (cache.busy) return cache.busy;
-  cache.busy = (async () => { const items = []; const errs = [];
-    for (const pg of pages) {
-      try { (await listAll(pg.id + '/published_posts', pg.token, 'id,permalink_url,attachments{target{id},url}', 300)).forEach(x => {
+  cache.busy = (async () => { const items = [], errs = []; const t0 = Date.now();
+    const one = async pg => { // mỗi Page 3 lần gọi (100 bài · 100 video · 100 reels gần nhất) — chạy song song 6 Page một lúc để nhanh
+      try { const j = await gget(pg.id + '/published_posts', pg.token, {fields: 'id,permalink_url,attachments{target{id},url}', limit: '100'}); (j.data || []).forEach(x => {
           const att = obj(obj(x.attachments).data && x.attachments.data[0]); items.push({id: x.id, kind: 'post', token: pg.token, page: pg.name, keys: keysOf(x.id, String(x.id).split('_')[1], x.permalink_url, obj(att.target).id, att.url)}); }); } catch (e) { errs.push(pg.name + ': ' + e.message); }
-      for (const ep of ['videos', 'video_reels']) { try { (await listAll(pg.id + '/' + ep, pg.token, 'id,permalink_url', 300)).forEach(x => items.push({id: x.id, kind: 'video', token: pg.token, page: pg.name, keys: keysOf(x.id, x.permalink_url)})); } catch (e) { if (ep === 'videos') errs.push(pg.name + ' (video): ' + e.message); } }
-    }
-    cache.items = items; cache.at = Date.now(); lastErr = errs.length && !items.length ? errs.join(' | ').slice(0, 300) : null; publish(); })().finally(() => { cache.busy = null; });
+      for (const ep of ['videos', 'video_reels']) { try { const j = await gget(pg.id + '/' + ep, pg.token, {fields: 'id,permalink_url', limit: '100'}); (j.data || []).forEach(x => items.push({id: x.id, kind: 'video', token: pg.token, page: pg.name, keys: keysOf(x.id, x.permalink_url)})); } catch (e) {} } };
+    const q = pages.slice(); await Promise.all(Array.from({length: 6}, async () => { while (q.length) await one(q.shift()); }));
+    cache.items = items; cache.at = Date.now(); cache.ms = cache.at - t0; lastErr = errs.length && !items.length ? errs.join(' | ').slice(0, 300) : null; publish(); })().finally(() => { cache.busy = null; });
   return cache.busy;
 }
 // link rút gọn (facebook.com/share/…, fb.watch) → thử lấy link thật qua chuyển hướng
@@ -75,7 +75,8 @@ const cnt = x => num(obj(obj(x).summary).total_count);
 // Trả {n, like, cmt, share, cover, caption, src:'fbapi', ch} · null = không phải bài của Page đã kết nối
 async function fetchPost(link) {
   if (!pages.length) return null;
-  if (!cache.at || Date.now() - cache.at > 15 * 60000) await refreshCache().catch(() => {});
+  if (!cache.at) await refreshCache().catch(() => {}); // lần đầu: chờ tải danh sách
+  else if (Date.now() - cache.at > 15 * 60000) refreshCache().catch(() => {}); // sau đó làm mới ngầm, không bắt chờ
   let keys = keysOf(link); if (/\/share\/|fb\.watch|\/l\.php/i.test(link) || !keys.size) keys = keysOf(await expand(link));
   const it = cache.items.find(x => [...keys].some(k => x.keys.has(k)));
   if (!it) return null;
