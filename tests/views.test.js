@@ -30,6 +30,11 @@ module.exports = async function (t) {
     st.set('mktPosts', {x1: {link: 'https://www.tiktok.com/@x/video/9', at: now}, x2: {link: 'https://www.tiktok.com/@x/video/8', at: now}, x3: {link: 'https://www.tiktok.com/@x/video/7', at: now}, x4: {link: 'https://www.tiktok.com/@x/video/6', at: now}});
     global.fetch = async url => { calls++; return {status: 200, url, text: async () => '<html>Please verify captcha</html>'}; };
     calls = 0; await V.tick();
-    t.ok(calls === 3 && V.status().pausedUntil > now && st.get('mktPosts/x1/views/err'), 'bị chặn 3 lần liên tiếp → tạm nghỉ 30 phút, ghi lỗi, không làm hỏng dữ liệu');
+    t.ok(calls === 9 && V.status().pausedUntil > now && st.get('mktPosts/x1/views/err'), 'bị chặn 3 bài liên tiếp (đã thử đủ 3 cách mỗi bài) → tạm nghỉ 30 phút, ghi lỗi, không làm hỏng dữ liệu');
+    // trang TikTok giấu số nhưng tikwm có số → vẫn lấy được
+    st.set('mktPosts', {y: {link: 'https://www.tiktok.com/@x/video/5', at: now}}); V._test.reset && V._test.reset();
+    global.fetch = async url => ({status: 200, url, text: async () => /tikwm/.test(url) ? JSON.stringify({code: 0, data: {play_count: 777, digg_count: 9, comment_count: 2, share_count: 1}}) : '<html><title>TikTok</title></html>'});
+    await V.tick(); const y = st.get('mktPosts/y/views');
+    t.ok(y && y.n === 777 && y.src === 'tikwm' && y.like === 9, 'trang TikTok giấu số → lấy dự phòng qua tikwm');
   } finally { global.fetch = realFetch; Date.now = realNow; global.setTimeout = realSet; }
 };

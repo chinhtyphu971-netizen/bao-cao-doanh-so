@@ -18,9 +18,18 @@ function normUrl(u) { u = String(u || '').trim(); if (!u) return ''; return /^ht
 function hourKey(t) { const d = new Date(t + 7 * H); return d.toISOString().slice(2, 13).replace(/[-T]/g, ''); } // YYMMDDHH giờ VN
 function num(x) { const n = Number(String(x == null ? '' : x).replace(/[^\d]/g, '')); return Number.isFinite(n) ? n : null; }
 
-async function get(url) {
-  const r = await fetch(url, {redirect: 'follow', signal: AbortSignal.timeout(20000), headers: {'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8'}});
+const UA_M = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+async function get(url, ua) {
+  const r = await fetch(url, {redirect: 'follow', signal: AbortSignal.timeout(20000), headers: {'User-Agent': ua || UA, 'Accept': 'text/html,application/xhtml+xml,application/json', 'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8'}});
   const html = await r.text(); return {status: r.status, url: r.url || url, html};
+}
+const dbg = r => `HTTP ${r.status} · ${r.html.length} ký tự · ${((r.html.match(/<title>([^<]{0,60})/) || [])[1] || '').trim()}`;
+// TikTok dự phòng 2: dịch vụ công khai tikwm (đọc số của video công khai) — dùng khi TikTok giấu số với máy chủ
+async function tikwm(link) {
+  const r = await get('https://www.tikwm.com/api/?hd=0&url=' + encodeURIComponent(link));
+  let j = null; try { j = JSON.parse(r.html); } catch (e) {}
+  const d = j && j.code === 0 && j.data; if (!d || d.play_count == null) return {err: 'tikwm: ' + ((j && j.msg) || dbg(r))};
+  return {n: num(d.play_count), like: num(d.digg_count), cmt: num(d.comment_count), share: num(d.share_count), src: 'tikwm'};
 }
 // TikTok: JSON trong thẻ __UNIVERSAL_DATA_FOR_REHYDRATION__ (itemStruct.stats) — dự phòng: tìm "playCount"
 function parseTikTok(html) {
@@ -38,11 +47,14 @@ function parseFacebook(html) {
 }
 async function fetchStats(link) {
   const ch = chanOf(link); if (!ch) return {err: 'Không phải link TikTok / Facebook'};
-  const r = await get(normUrl(link));
-  if (r.status >= 400) return {err: 'HTTP ' + r.status, block: r.status === 403 || r.status === 429};
-  const v = ch === 'tiktok' ? parseTikTok(r.html) : parseFacebook(r.html);
-  if (!v) return {err: ch === 'tiktok' ? (/captcha|verify/i.test(r.html.slice(0, 20000)) ? 'TikTok bắt xác minh' : 'Không thấy lượt xem (video riêng tư / đã xoá?)') : 'Facebook không cho xem số', block: ch === 'tiktok' && /captcha|verify/i.test(r.html.slice(0, 20000))};
-  return Object.assign({ch}, v);
+  const url = normUrl(link);
+  if (ch === 'facebook') { const r = await get(url); const v = r.status < 400 && parseFacebook(r.html); return v ? Object.assign({ch, src: 'page'}, v) : {err: 'Facebook không cho xem số (' + dbg(r) + ')'}; }
+  // TikTok: 1) trang video (máy tính) → 2) trang video (điện thoại) → 3) tikwm
+  const tries = []; let block = false;
+  for (const ua of [UA, UA_M]) { try { const r = await get(url, ua); const v = r.status < 400 && parseTikTok(r.html); if (v) return Object.assign({ch, src: ua === UA ? 'page' : 'mobile'}, v);
+    if (r.status === 403 || r.status === 429 || /captcha|verify/i.test(r.html.slice(0, 20000))) block = true; tries.push(dbg(r)); } catch (e) { tries.push(String(e && e.message || e).slice(0, 60)); } await sleep(1500); }
+  try { const v = await tikwm(url); if (v.n != null) return Object.assign({ch}, v); tries.push(v.err); } catch (e) { tries.push('tikwm: ' + String(e && e.message || e).slice(0, 60)); }
+  return {err: 'Chưa lấy được lượt xem — ' + tries.join(' | ').slice(0, 300), block};
 }
 
 function duePosts(now) {
@@ -67,7 +79,7 @@ async function tick() {
       let r; try { r = await fetchStats(p.link); } catch (e) { r = {err: String(e && e.message || e).slice(0, 120)}; }
       const cur = obj(obj(store.get('mktPosts/' + id)).views), t = Date.now(), up = {};
       if (r && r.n != null) {
-        const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, link: p.link, prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
+        const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
         up['mktPosts/' + id + '/views'] = v; up[`mktPostViews/${id}/${hourKey(t)}`] = r.n; st.ok++; st.streak = 0;
       } else {
         up['mktPosts/' + id + '/views'] = Object.assign({}, cur, {err: r.err, errAt: t, link: cur.link || p.link}); st.fail++; st.lastErr = r.err;
@@ -84,5 +96,5 @@ async function tick() {
 
 module.exports = {
   init(s) { store = s; if (timer) clearInterval(timer); timer = setInterval(() => { tick().catch(() => {}); }, 120000); setTimeout(() => tick().catch(() => {}), 20000); },
-  tick, status: () => Object.assign({}, st), _test: {parseTikTok, parseFacebook, intervalFor, chanOf, hourKey, duePosts, _setStore: x => { store = x; }}
+  tick, status: () => Object.assign({}, st), _test: {parseTikTok, parseFacebook, intervalFor, chanOf, hourKey, duePosts, _setStore: x => { store = x; }, reset: () => { st.pausedUntil = 0; st.streak = 0; }}
 };
