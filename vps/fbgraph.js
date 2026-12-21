@@ -70,25 +70,27 @@ async function expand(link) { let u = link, all = [link];
   for (let i = 0; i < 3; i++) { try { const r = await fetch(u, {redirect: 'manual', headers: {'User-Agent': UA}, signal: AbortSignal.timeout(10000)}); const loc = r.headers.get('location'); if (!loc) break; u = new URL(loc, u).href; all.push(decodeURIComponent(u)); } catch (e) { break; } }
   return all.join(' '); }
 async function insight(p, token, metrics) { for (const m of metrics) { try { const j = await gget(p, token, {metric: m}); const v = obj(obj(j.data && j.data[0]).values && j.data[0].values[0]).value; const n = typeof v === 'object' ? Object.values(obj(v)).reduce((a, b) => a + (Number(b) || 0), 0) : num(v); if (n != null) return n; } catch (e) {} } return null; }
+const cap = x => { const t = String(x == null ? '' : x).replace(/\s+/g, ' ').trim(); return t ? t.slice(0, 300) : null; }; // 1 dòng, tối đa 300 ký tự
 const cnt = x => num(obj(obj(x).summary).total_count);
 
 // Trả {n, like, cmt, share, cover, caption, src:'fbapi', ch} · null = không phải bài của Page đã kết nối
 async function fetchPost(link) {
   if (!pages.length) return null;
-  if (!cache.at) await refreshCache().catch(() => {}); // lần đầu: chờ tải danh sách
-  else if (Date.now() - cache.at > 15 * 60000) refreshCache().catch(() => {}); // sau đó làm mới ngầm, không bắt chờ
+  // 21/12: tiết kiệm hạn mức Facebook (app dùng chung với FB-CRM): CHỈ tải lại danh sách bài khi có link chưa khớp, tối đa 30 phút/lần
+  if (!cache.at) await refreshCache().catch(() => {});
   let keys = keysOf(link); if (/\/share\/|fb\.watch|\/l\.php/i.test(link) || !keys.size) keys = keysOf(await expand(link));
-  const it = cache.items.find(x => [...keys].some(k => x.keys.has(k)));
+  const find = () => cache.items.find(x => [...keys].some(k => x.keys.has(k)));
+  let it = find(); if (!it && Date.now() - cache.at > 30 * 60000) { await refreshCache().catch(() => {}); it = find(); }
   if (!it) return null;
   if (it.kind === 'video') {
     const v = await gget(it.id, it.token, {fields: 'description,title,picture,thumbnails{uri,is_preferred},likes.summary(true).limit(0),comments.summary(true).limit(0)'});
     const th = (obj(v.thumbnails).data || []); const cover = (th.find(t => t.is_preferred) || th[th.length - 1] || {}).uri || v.picture || null;
     const n = await insight(it.id + '/video_insights', it.token, ['total_video_views', 'fb_reels_total_plays', 'blue_reels_play_count']);
-    return {ch: 'facebook', src: 'fbapi', n, like: cnt(v.likes), cmt: cnt(v.comments), share: null, cover, caption: v.description || v.title || null, page: it.page};
+    return {ch: 'facebook', src: 'fbapi', n, like: cnt(v.likes), cmt: cnt(v.comments), share: null, cover, caption: cap(v.description || v.title), page: it.page};
   }
   const p = await gget(it.id, it.token, {fields: 'message,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)'});
   const n = await insight(it.id + '/insights', it.token, ['post_media_view', 'post_impressions_unique', 'post_impressions']);
-  return {ch: 'facebook', src: 'fbapi', n, like: cnt(p.reactions), cmt: cnt(p.comments), share: num(obj(p.shares).count) || 0, cover: p.full_picture || null, caption: p.message || null, page: it.page};
+  return {ch: 'facebook', src: 'fbapi', n, like: cnt(p.reactions), cmt: cnt(p.comments), share: num(obj(p.shares).count) || 0, cover: p.full_picture || null, caption: cap(p.message), page: it.page};
 }
 
 module.exports = {
