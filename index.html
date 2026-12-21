@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21a';
+window.__APP_BUILD = '2026-12-21b';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -3040,6 +3040,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           <div class="field" style="max-width:220px;"><label>Ngày báo cáo</label><input type="date" id="mr_date" onchange="mrLoadForDate()"></div>
           <div id="mrDateSub" style="font-size:12.5px; color:var(--ink-soft); margin:-4px 0 14px;"></div>
           <h3 class="mr-step"><span>1</span>Bài đăng hôm nay</h3>
+          <div id="mpAutoNote" style="display:none; font-size:12.5px; margin:-4px 0 10px; padding:8px 10px; border:1px dashed #4F8CFF; border-radius:8px; color:var(--ink);">✨ Số bài <b>TikTok / Facebook / Zalo</b> và <b>link bài đăng</b> tự lấy từ bảng <b>📝 Bài đăng — chấm điểm</b> ở dưới — chỉ cần điền bảng đó, không phải gõ lại ở đây. <a href="javascript:void(0)" onclick="document.getElementById('mpMineCard').scrollIntoView({behavior:'smooth'})" style="color:#4F8CFF; font-weight:700;">Xuống bảng ↓</a></div>
           <div class="grid-3 mr-grid5">
             <div class="field"><label><span class="mr-dot" style="background:#FF4D7E;"></span>Bài đăng TikTok</label><input id="mr_tt" type="number" min="0" placeholder="0" oninput="mrUpdateStats()"></div>
             <div class="field"><label><span class="mr-dot" style="background:#4F8CFF;"></span>Bài đăng Facebook</label><input id="mr_fb" type="number" min="0" placeholder="0" oninput="mrUpdateStats()"></div>
@@ -14670,6 +14671,7 @@ function mpSave(id, path, val){ const me = currentUser(); if(!me || !fbRoot) ret
   if(/^sc\/(team|gm)\//.test(path)) up['by/' + path.split('/')[1]] = me.name || '';
   fbRoot.child('mktPosts/' + id).update(up).catch(e=>showToast('Chưa lưu được: ' + (e && e.message || e)));
   const seg = path.split('/'); let o = p; for(let i=0;i<seg.length-1;i++){ o[seg[i]] = o[seg[i]] || {}; o = o[seg[i]]; } if(empty) delete o[seg[seg.length-1]]; else o[seg[seg.length-1]] = val;
+  if(path==='link') mpSyncReport();
   if(/^sc\//.test(path)){ const row = document.querySelector(`[data-mp="${id}"] .mp-avg`); if(row) row.innerHTML = mpAvgHtml(p); } }
 function mpAdd(){ const me = currentUser(); if(!me || !fbRoot) return; const date = (document.getElementById('mr_date')||{}).value || todayStr();
   const id = 'mp_' + uid(); const rec = {id, date, uid: me.id, name: me.name || '', mktBranchId: me.mktBranchId || null, at: nowMs()};
@@ -14710,6 +14712,16 @@ function mpRequireProblem(u, date){ if(!u || !['mkt','mkt_manager'].includes(u.r
     if(!String(p.link||'').trim()) miss.push('link'); MP_PARTS.forEach(([f, k, lb])=>{ if(!String(p[f]||'').trim()) miss.push(lb.toLowerCase()); if(!(Number(((p.sc||{}).self||{})[k]) >= 1)) miss.push('tự chấm ' + lb.toLowerCase()); });
     if(miss.length) return `bài ${i + 1} trong bảng bài đăng còn thiếu: ${miss.join(', ')}.`; }
   return ''; }
+// ✨ Bảng bài đăng là nguồn duy nhất: tự điền số bài theo kênh + ô link của báo cáo ngày (từ 21/12) → không phải điền 2 lần
+function mpSyncReport(){ const me = currentUser(); const box = document.getElementById('mr_links'); if(!me || !box) return;
+  const date = (document.getElementById('mr_date')||{}).value || todayStr(), on = ['mkt','mkt_manager'].includes(me.role) && date >= MP_REQUIRE_FROM;
+  const ids = ['mr_tt','mr_fb','mr_zl','mr_links'], note = document.getElementById('mpAutoNote'); if(note) note.style.display = on ? '' : 'none';
+  ids.forEach(id=>{ const el = document.getElementById(id); if(!el) return; el.readOnly = on; el.style.opacity = on ? '0.8' : ''; el.style.cursor = on ? 'not-allowed' : ''; el.title = on ? 'Tự lấy từ bảng 📝 Bài đăng — chấm điểm' : ''; });
+  if(!on) return;
+  box.value = state.mktPosts.filter(p=>p.uid===me.id && p.date===date).sort((a,b)=>(a.at||0)-(b.at||0)).map(p=>String(p.link||'').trim()).filter(Boolean).join('\n');
+  const parsed = mrParseLinks(), set = (id, n)=>{ const el = document.getElementById(id); if(el) el.value = n; };
+  set('mr_tt', parsed.byCh.tiktok.length); set('mr_fb', parsed.byCh.facebook.length); set('mr_zl', parsed.byCh.zalo.length);
+  try{ mrUpdateLinks(); }catch(e){} try{ mrUpdateStats(); }catch(e){} }
 function mpTableHtml(list, opts){ if(!list.length) return `<div class="empty-note" style="padding:14px;">${(opts && opts.empty) || 'Chưa có bài nào.'}</div>`;
   return `<div class="table-wrap mp-wrap"><table class="rtable"><thead><tr>${opts && opts.showWho ? '<th>Người</th>' : ''}<th>Link bài</th><th>Tiêu đề</th><th>Hook</th><th>Nội dung</th><th>Ghi chú</th></tr></thead><tbody>${list.map(p=>mpRowHtml(p, opts)).join('')}</tbody></table></div>`; }
 function mpRenderMine(){ const box = document.getElementById('mpMineBox'); if(!box) return; const me = currentUser(); if(!me) return;
@@ -14721,7 +14733,8 @@ function mpRenderMine(){ const box = document.getElementById('mpMineBox'); if(!b
     <p class="goal-hint" style="margin:0 0 10px;">Ngày ${fmtDate(date)} · Mỗi bài 1 dòng: dán link, chép <b>tiêu đề, hook, nội dung</b> rồi tự chấm 1–10. Quản lý team và Quản lý chung chấm sau — điểm để các bạn biết, rút kinh nghiệm. Tự lưu khi điền xong từng ô.${date >= MP_REQUIRE_FROM ? ' <b>Bắt buộc điền đủ trước khi bấm Nộp báo cáo.</b>' : ''}</p>
     ${mpTableHtml(mine, {empty: 'Chưa có bài nào — bấm "+ Thêm bài" để điền.'})}
     <div style="margin-top:10px;"><button class="btn-primary" onclick="mpAdd()">+ Thêm bài</button></div>
-    ${others.length ? `<details style="margin-top:16px;"><summary style="cursor:pointer; font-weight:700;">👀 Bài của các bạn khác ngày này (${others.length}) — xem để rút kinh nghiệm</summary><div style="margin-top:8px;">${mpTableHtml(others, {showWho: true})}</div></details>` : ''}`; }
+    ${others.length ? `<details style="margin-top:16px;"><summary style="cursor:pointer; font-weight:700;">👀 Bài của các bạn khác ngày này (${others.length}) — xem để rút kinh nghiệm</summary><div style="margin-top:8px;">${mpTableHtml(others, {showWho: true})}</div></details>` : ''}`;
+  mpSyncReport(); }
 function mpAdminHtml(members, dates){ const ids = new Set(members.map(u=>u.id)), ds = new Set(dates);
   const list = state.mktPosts.filter(p=>ids.has(p.uid) && ds.has(p.date) && (p.title || p.hook || p.body || p.link)).sort((a,b)=>(b.date||'').localeCompare(a.date||'') || (a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
   const me = currentUser(), mine = me && me.role==='mkt_manager' ? 'team' : 'gm';
@@ -19089,7 +19102,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21a';
+const APP_BUILD = '2026-12-21b';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
