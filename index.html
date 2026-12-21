@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22c';
+window.__APP_BUILD = '2026-12-22d';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14883,17 +14883,22 @@ function mpRenderMine(){ const me = currentUser(); if(!me) return;
   mpSyncReport(); mpAddBtnState(); }
 // 21/12: tab Chấm bài đăng hiện TOÀN BỘ bài của mọi team cho mọi vai trò (chỉ chấm được cột của mình) — bộ lọc riêng: khoảng ngày · team · người
 // 21/12 16:31: tab Chấm bài đăng dùng CHUNG bộ lọc của trang (Từ ngày – Đến ngày · Team MKT · Thành viên) — không còn bộ lọc riêng
+let mpScoreF = 'all'; // 21/12 17:00: lọc bài theo cột chấm của mình: all · todo (chưa chấm) · done (đã chấm)
 function mpAdminHtml(){ mraDefault(); const today = todayStr(), from = mraFrom || today, to = mraTo || today;
   const members = state.users.filter(u=>['mkt','mkt_manager'].includes(u.role) && (!mraTeam || u.mktBranchId===mraTeam) && (!mraMember || u.id===mraMember));
   const ids = new Set(members.map(u=>u.id)), bar = '';
   const list = state.mktPosts.filter(p=>ids.has(p.uid) && p.date >= from && p.date <= to && (p.title || p.hook || p.body || p.link)).sort((a,b)=>(b.date||'').localeCompare(a.date||'') || (a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
   const me = currentUser(), mine = me && me.role==='mkt_manager' ? 'team' : 'gm';
-  const todo = list.filter(p=>mpCanScore(p, mine) && mpAvg(p, mine)==null).length;
+  const isTodo = p=>mpCanScore(p, mine) && mpAvg(p, mine)==null, isDone = p=>mpAvg(p, mine)!=null;
+  const todo = list.filter(isTodo).length, done = list.filter(isDone).length;
+  const chip = (k, lb, n, c)=>`<button class="btn-ghost" onclick="mpScoreF='${k}'; renderMktReportsAdmin()" style="height:30px; padding:0 12px; border-radius:999px; font-size:12.5px; ${mpScoreF===k ? `background:${c}; color:#fff; border-color:${c}; font-weight:700;` : ''}">${lb} <b>${n}</b></button>`;
+  const chips = `<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0 10px;"><span style="font-size:12.5px; color:var(--ink-soft);">Cột ${mine==='team' ? 'QL team' : 'QL chung'}:</span>${chip('all', 'Tất cả', list.length, '#4F8CFF')}${chip('todo', '⏳ Chưa chấm', todo, '#F0A63A')}${chip('done', '✅ Đã chấm', done, '#2EB872')}</div>`;
+  const shown = mpScoreF==='todo' ? list.filter(isTodo) : mpScoreF==='done' ? list.filter(isDone) : list;
   const per = members.map(u=>{ const L = list.filter(p=>p.uid===u.id); const av = w=>{ const v = L.map(p=>mpAvg(p, w)).filter(x=>x!=null); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : null; };
     return {u, n: L.length, self: av('self'), team: av('team'), gm: av('gm'), views: L.reduce((t,p)=>t+(Number((p.views||{}).n)||0),0)}; }).filter(x=>x.n || (!userInactive(x.u) && !userNoReport(x.u))); // hiện cả người CHƯA có bài (0) để quản lý biết ai chưa điền
   const key = x=>x.n ? (x.gm!=null ? x.gm : (x.team!=null ? x.team : -1)) : -2;
   const sum = per.length ? `<div class="table-wrap" style="margin-bottom:12px;"><table class="rtable"><thead><tr><th>Người</th><th class="num">Số bài</th><th class="num">TB tự chấm</th><th class="num">TB QL team</th><th class="num">TB QL chung</th><th class="num">Tổng lượt xem</th></tr></thead><tbody>${per.sort((a,b)=>key(b)-key(a)).map(x=>`<tr><td data-label="Người"><b>${escHtml(x.u.name)}</b></td><td class="num" data-label="Số bài">${x.n ? x.n : '<b style="color:var(--danger);">0</b>'}</td><td class="num" data-label="TB tự chấm">${mpFmt(x.self)}</td><td class="num" data-label="TB QL team">${mpFmt(x.team)}</td><td class="num" data-label="TB QL chung">${mpFmt(x.gm)}</td><td class="num" data-label="Tổng lượt xem">${x.views ? x.views.toLocaleString('vi-VN') : '—'}</td></tr>`).join('')}</tbody></table></div>` : '';
-  return bar + mpFbHtml() + `<p class="goal-hint" style="margin:8px 0;">Mỗi bài: thumbnail, tiêu đề, hook, nội dung chấm 1–10 · ${me && me.role==='mkt_manager' ? 'bạn chấm cột <b>QL team</b>' : 'chấm cột <b>QL chung</b>'} và ghi 1 dòng nhận xét ở ô Ghi chú. ${todo ? `<b style="color:#F0A63A;">Còn ${todo} bài chưa chấm.</b>` : ''}</p>${sum}${mpTableHtml(list, {showWho: true, empty: 'Chưa có bài nào theo bộ lọc này.'})}`; }
+  return bar + mpFbHtml() + `<p class="goal-hint" style="margin:8px 0;">Mỗi bài: thumbnail, tiêu đề, hook, nội dung chấm 1–10 · ${me && me.role==='mkt_manager' ? 'bạn chấm cột <b>QL team</b>' : 'chấm cột <b>QL chung</b>'} và ghi 1 dòng nhận xét ở ô Ghi chú. ${todo ? `<b style="color:#F0A63A;">Còn ${todo} bài chưa chấm.</b>` : ''}</p>${sum}${chips}${mpTableHtml(shown, {showWho: true, empty: mpScoreF==='todo' ? '🎉 Đã chấm hết các bài trong khoảng này.' : 'Chưa có bài nào theo bộ lọc này.'})}`; }
 
 // =========================== QUẢN LÝ: BÁO CÁO MKT ===========================
 // CHỈ ĐỌC báo cáo MKT (mktReports / mktWeekly) + đếm data trên app từ kho data. Không ghi gì.
@@ -19255,7 +19260,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22c';
+const APP_BUILD = '2026-12-22d';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
