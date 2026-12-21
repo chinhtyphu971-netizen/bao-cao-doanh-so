@@ -83,14 +83,14 @@ async function fetchPost(link) {
   let it = find(); if (!it && Date.now() - cache.at > 2 * 3600000) { await refreshCache().catch(() => {}); it = find(); }
   if (!it) return null;
   if (it.kind === 'video') {
-    const v = await gget(it.id, it.token, {fields: 'description,title,picture,thumbnails{uri,is_preferred},likes.summary(true).limit(0),comments.summary(true).limit(0)'});
+    const v = await gget(it.id, it.token, {fields: 'description,title,picture,created_time,thumbnails{uri,is_preferred},likes.summary(true).limit(0),comments.summary(true).limit(0)'});
     const th = (obj(v.thumbnails).data || []); const cover = (th.find(t => t.is_preferred) || th[th.length - 1] || {}).uri || v.picture || null;
     const n = await insight(it.id + '/video_insights', it.token, ['total_video_views', 'fb_reels_total_plays', 'blue_reels_play_count']);
-    return {ch: 'facebook', src: 'fbapi', n, like: cnt(v.likes), cmt: cnt(v.comments), share: null, cover, caption: cap(v.description || v.title), page: it.page};
+    return {ch: 'facebook', src: 'fbapi', n, like: cnt(v.likes), cmt: cnt(v.comments), share: null, cover, caption: cap(v.description || v.title), postedAt: Date.parse(v.created_time) || null, page: it.page};
   }
-  const p = await gget(it.id, it.token, {fields: 'message,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)'});
+  const p = await gget(it.id, it.token, {fields: 'message,full_picture,created_time,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)'});
   const n = await insight(it.id + '/insights', it.token, ['post_media_view', 'post_impressions_unique', 'post_impressions']);
-  return {ch: 'facebook', src: 'fbapi', n, like: cnt(p.reactions), cmt: cnt(p.comments), share: num(obj(p.shares).count) || 0, cover: p.full_picture || null, caption: cap(p.message), page: it.page};
+  return {ch: 'facebook', src: 'fbapi', n, like: cnt(p.reactions), cmt: cnt(p.comments), share: num(obj(p.shares).count) || 0, cover: p.full_picture || null, caption: cap(p.message), postedAt: Date.parse(p.created_time) || null, page: it.page};
 }
 
 module.exports = {

@@ -2,7 +2,7 @@
 const V = require('../vps/viewscrape.js'), T = V._test, mockStore = require('./mockstore');
 module.exports = async function (t) {
   const html = n => `<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({__DEFAULT_SCOPE__: {'webapp.video-detail': {itemInfo: {itemStruct: {stats: {playCount: n, diggCount: 3, commentCount: 1, shareCount: 0}, statsV2: {playCount: String(n)}}}}}})}</script></html>`;
-  t.eq(T.parseTikTok(html(183)), {n: 183, like: 3, cmt: 1, share: 0, cover: null, caption: null}, 'đọc đúng lượt xem / thích / bình luận / chia sẻ từ trang TikTok');
+  t.eq(T.parseTikTok(html(183)), {n: 183, like: 3, cmt: 1, share: 0, cover: null, caption: null, postedAt: null}, 'đọc đúng lượt xem / thích / bình luận / chia sẻ từ trang TikTok');
   t.eq(T.parseTikTok('<html>"playCount":42,"diggCount":5</html>').n, 42, 'dự phòng: tìm "playCount" trong trang');
   t.ok(T.parseTikTok('<html>captcha</html>') === null, 'trang không có số → không đoán bừa');
   t.eq(T.parseFacebook('..."video_view_count":1234,...').n, 1234, 'Facebook: đọc được nếu trang công khai có số');
@@ -40,13 +40,14 @@ module.exports = async function (t) {
     global.fetch = async url => ({status: 200, url, text: async () => /tikwm/.test(url) ? JSON.stringify({code: 0, data: {play_count: 183, digg_count: 3}}) : html(0)});
     await V.tick(); t.eq(st.get('mktPosts/z/views/n'), 183, 'trang báo 0 lượt xem (số giả) → lấy số thật qua tikwm');
     // 21/12: tự điền tiêu đề + hashtag từ link
-    const tw = (title) => async url => ({status: 200, url, text: async () => /tikwm/.test(url) ? JSON.stringify({code: 0, data: {play_count: 50, title}}) : html(0)});
+    const tw = (title) => async url => ({status: 200, url, text: async () => /tikwm/.test(url) ? JSON.stringify({code: 0, data: {play_count: 50, title, create_time: 1797840000}}) : html(0)});
     st.set('mktPosts', {e: {link: 'https://www.tiktok.com/@x/video/31', at: now}, f: {link: 'https://www.tiktok.com/@x/video/32', at: now, title: 'Bạn tự viết'}});
     global.fetch = tw('Thời điểm vàng bán chạy hàng #thoitrang #sile'); await V.tick();
     t.eq(st.get('mktPosts/e/title'), 'Thời điểm vàng bán chạy hàng #thoitrang #sile', 'ô Tiêu đề trống → tự điền tiêu đề + hashtag của bài');
     t.eq(st.get('mktPosts/f/title'), 'Bạn tự viết', 'bạn đã tự viết tiêu đề → không ghi đè');
     st.set('mktPosts/e/link', 'https://www.tiktok.com/@x/video/33'); global.fetch = tw('Bài khác #moi'); await V.tick();
     t.eq(st.get('mktPosts/e/title'), 'Bài khác #moi', 'đổi sang link khác → tiêu đề tự điền đổi theo; lấy ngay không chờ lượt 2 phút');
+    t.eq(st.get('mktPosts/e/views/postedAt'), 1797840000000, 'lưu giờ đăng bài (TikTok) để hiện trong bảng');
     t.eq(T.fbCaption('<meta property="og:description" content="Sale s&#7889;c #xa">'), 'Sale sốc #xa', 'Facebook: đọc tiêu đề từ thẻ og (giải mã ký tự tiếng Việt)');
   } finally { global.fetch = realFetch; Date.now = realNow; global.setTimeout = realSet; }
 };
