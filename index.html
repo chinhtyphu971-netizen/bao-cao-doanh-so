@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21t';
+window.__APP_BUILD = '2026-12-21u';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14758,7 +14758,7 @@ function mpFbLoad(){ if(!fbRoot) return; fbRoot.child('sysFb').once('value').the
 function mpFbHtml(){ const me = currentUser(); if(!me || me.role!=='general_manager') return '';
   if(mpFbSt===null){ mpFbSt = {}; mpFbLoad(); }
   const pg = mpFbSt.pages || [], names = pg.map(p=>p.name).join(', ');
-  const head = pg.length ? `🔗 Facebook: đã kết nối <b>${pg.length} Page</b> <span style="color:var(--ink-soft);">(${escHtml(names)})</span> — bài FB tự lấy tiêu đề, ảnh, lượt xem${(mpFbSt.users||[]).length ? ` · <span style="color:var(--ink-soft);">Page mới tự thêm mỗi ngày</span>` : ''}${mpFbSt.err ? ` · <span style="color:var(--danger);">${escHtml(mpFbSt.err)}</span>` : ''}`
+  const head = pg.length ? `🔗 Facebook: đã kết nối <b title="${escHtml(names)}" style="cursor:help; text-decoration:underline dotted;">${pg.length} Page</b> — bài FB tự lấy tiêu đề, ảnh, lượt xem${(mpFbSt.users||[]).length ? ` · <span style="color:var(--ink-soft);">Page mới tự thêm mỗi ngày</span>` : ''}${mpFbSt.err ? ` · <span style="color:var(--danger);">${escHtml(mpFbSt.err)}</span>` : ''}`
     : `🔗 <b>Facebook chưa kết nối</b> — bài Facebook chưa tự lấy được tiêu đề / ảnh / lượt xem`;
   const panel = mpFbOpen ? `<div style="margin-top:8px; font-size:12.5px; line-height:1.6;">
       <div><b>1.</b> Mở <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener" style="color:#4F8CFF;">Graph API Explorer</a> → ô <i>Ứng dụng Meta</i> chọn <b>thao xuong si CRM</b> → <i>Người dùng hoặc Trang</i> chọn <b>Mã truy cập người dùng</b> → thêm quyền: <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_read_user_content</code>, <code>read_insights</code>, <code>business_management</code> → bấm <b>Generate Access Token</b> → bấm <i>Chỉnh sửa quyền truy cập trước đây</i> → chọn <b>tất cả Trang hiện tại và trong tương lai</b> (hoặc tick hết các Page).</div>
@@ -19236,7 +19236,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21t';
+const APP_BUILD = '2026-12-21u';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
