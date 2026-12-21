@@ -7,6 +7,8 @@ module.exports = async function (t) {
   const realFetch = global.fetch; const seen = [];
   global.fetch = async (u) => { const url = new URL(String(u)); const p = url.pathname.replace('/v21.0/', ''); seen.push(p);
     const J = o => ({ok: true, status: 200, json: async () => o, headers: {get: () => null}});
+    if (p === 'me') return J({id: 'u1', name: 'Phùng Thành Đạt'});
+    if (p === 'me/accounts' && global.__fbNewPage) return J({data: [{id: '107085958561425', name: 'Kho Sỉ Trend Nữ', access_token: 'PT1'}, {id: '222333444555', name: 'Page Mới Tạo', access_token: 'PT2'}]});
     if (p === 'me/accounts') return url.searchParams.get('access_token') === 'U'.repeat(50) ? J({data: [{id: '107085958561425', name: 'Kho Sỉ Trend Nữ', access_token: 'PT1'}]}) : {ok: false, status: 400, json: async () => ({error: {message: 'Invalid OAuth access token'}})};
     if (p === '107085958561425/published_posts') return J({data: [{id: '107085958561425_1228550069852141', permalink_url: 'https://www.facebook.com/1228387243201757/posts/pfbid0abcXYZ'}]});
     if (p === '107085958561425/videos') return J({data: [{id: '998877665544332', permalink_url: 'https://www.facebook.com/reel/998877665544332/'}]});
@@ -27,6 +29,8 @@ module.exports = async function (t) {
     const a = await F.fetchPost('https://www.facebook.com/1228387243201757/posts/pfbid0abcXYZ?mibextid=x');
     t.ok(a && a.n === 321 && a.like === 15 && a.cmt === 4 && a.caption === 'Áo phao sỉ #xuongsi' && a.cover === 'https://scontent.x/a.jpg', 'link bài (pfbid) → tiêu đề + ảnh + lượt xem + tương tác');
     const b = await F.fetchPost('https://www.facebook.com/reel/998877665544332');
+    global.__fbNewPage = true; const sy = await F.syncPages(); delete global.__fbNewPage;
+    t.ok(sy.added.join() === 'Page Mới Tạo' && F._test._users().length === 1 && st.get('sysFb/pages').some(p => p.name === 'Page Mới Tạo') && !JSON.stringify(st.get('sysFb')).includes('PT2'), 'mỗi ngày tự kiểm tra: Đạt tạo Page mới → tự thêm vào (mã vẫn không ghi vào dữ liệu app)');
     t.ok(b && b.n === 1500 && b.caption === 'Reel mới #hot' && b.like === 7, 'link Reels → lượt xem (thử chỉ số khác khi chỉ số đầu lỗi)');
     t.ok(await F.fetchPost('https://www.facebook.com/someone/posts/5555555555555') === null, 'bài không thuộc Page đã kết nối → bỏ qua (để cách cũ thử)');
   } finally { global.fetch = realFetch; }

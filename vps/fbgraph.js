@@ -7,7 +7,7 @@
 const fs = require('fs'), path = require('path');
 const G = 'https://graph.facebook.com/v21.0/';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-let file = null, store = null, pages = [], connectedAt = 0, lastErr = null;
+let file = null, store = null, pages = [], users = [], connectedAt = 0, lastErr = null, syncAt = 0, timer = null; // users: mã người dùng (dài hạn) để mỗi ngày tự tìm Page MỚI
 const cache = {at: 0, items: [], busy: null}; // items: {keys:Set, id, kind:'post'|'video', token, page}
 const obj = v => (v && typeof v === 'object' ? v : {});
 const num = x => { const n = Number(x); return Number.isFinite(n) ? n : null; };
@@ -18,20 +18,34 @@ async function gget(p, token, params) {
   if (!r.ok || j.error) { const e = new Error((j.error && j.error.message) || ('HTTP ' + r.status)); e.code = j.error && j.error.code; throw e; }
   return j;
 }
-function publish() { if (store) store.update('/', {sysFb: {pages: pages.map(p => ({id: p.id, name: p.name})), at: connectedAt || null, err: lastErr, items: cache.items.length, cacheAt: cache.at || null}}, 'fbgraph'); }
-function save() { try { fs.writeFileSync(file + '.tmp', JSON.stringify({at: connectedAt, pages}), {mode: 0o600}); fs.renameSync(file + '.tmp', file); } catch (e) { lastErr = 'Không lưu được: ' + e.message; } }
+function publish() { if (store) store.update('/', {sysFb: {pages: pages.map(p => ({id: p.id, name: p.name})), at: connectedAt || null, syncAt: syncAt || null, users: users.map(u => u.name || 'Tài khoản FB'), err: lastErr, items: cache.items.length, cacheAt: cache.at || null}}, 'fbgraph'); }
+function save() { try { fs.writeFileSync(file + '.tmp', JSON.stringify({at: connectedAt, syncAt, pages, users}), {mode: 0o600}); fs.renameSync(file + '.tmp', file); } catch (e) { lastErr = 'Không lưu được: ' + e.message; } }
 
 // Anh dán mã người dùng → lấy mã Trang của mọi Page anh quản trị
 async function connect(userToken) {
   userToken = String(userToken || '').trim(); if (!/^[A-Za-z0-9]{40,}$/.test(userToken)) throw new Error('Mã không đúng dạng — chép nguyên mã từ Facebook (dãy chữ số dài, không dấu cách).');
+  const out = await accountsOf(userToken);
+  if (!out.length) throw new Error('Mã này không quản trị Page nào (hoặc thiếu quyền pages_show_list).');
+  let me = {}; try { me = await gget('me', userToken, {fields: 'id,name'}); } catch (e) {}
+  users = users.filter(u => u.id !== (me.id || '?') && u.token !== userToken).concat([{id: me.id || null, name: me.name || null, token: userToken}]);
+  const keep = pages.filter(p => !out.some(x => x.id === p.id)); pages = keep.concat(out); connectedAt = Date.now(); syncAt = connectedAt; /* GỘP với Page đã kết nối trước */ lastErr = null; cache.at = 0; save(); publish();
+  refreshCache().catch(() => {});
+  return {pages: pages.map(p => ({id: p.id, name: p.name})), added: out.map(p => p.name)};
+}
+async function accountsOf(userToken) {
   const out = []; let after = null, guard = 0;
   do { const j = await gget('me/accounts', userToken, Object.assign({fields: 'id,name,access_token', limit: '100'}, after ? {after} : {}));
     (j.data || []).forEach(p => { if (p && p.id && p.access_token) out.push({id: String(p.id), name: p.name || p.id, token: p.access_token}); });
     after = j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after; } while (after && ++guard < 10);
-  if (!out.length) throw new Error('Mã này không quản trị Page nào (hoặc thiếu quyền pages_show_list).');
-  const keep = pages.filter(p => !out.some(x => x.id === p.id)); pages = keep.concat(out); connectedAt = Date.now(); /* 21/12: GỘP với Page đã kết nối trước (nhiều tài khoản FB quản trị các Page khác nhau) */ lastErr = null; cache.at = 0; save(); publish();
-  refreshCache().catch(() => {});
-  return {pages: pages.map(p => ({id: p.id, name: p.name})), added: out.map(p => p.name)};
+  return out;
+}
+// 🔁 mỗi ngày: dùng mã người dùng đã lưu tìm Page MỚI (vd Đạt tạo thêm Page, đã cấp "tất cả Trang hiện tại và trong tương lai") → tự thêm; mã Trang đổi thì cập nhật
+async function syncPages() {
+  if (!users.length) return {added: []}; const added = [], errs = [];
+  for (const u of users) { try { (await accountsOf(u.token)).forEach(p => { const i = pages.findIndex(x => x.id === p.id); if (i < 0) { pages.push(p); added.push(p.name); } else pages[i] = Object.assign({}, pages[i], p); }); u.err = null; }
+    catch (e) { u.err = String(e.message || e).slice(0, 160); errs.push((u.name || 'tài khoản FB') + ': ' + u.err); } }
+  syncAt = Date.now(); if (added.length) cache.at = 0; lastErr = errs.length ? 'Tự kiểm tra Page mới lỗi — ' + errs.join(' | ').slice(0, 250) : null; save(); publish();
+  return {added};
 }
 
 function keysOf(...xs) { const k = new Set(); xs.forEach(x => { const s = String(x || ''); (s.match(/\d{8,}/g) || []).forEach(n => k.add(n)); (s.match(/pfbid\w+/g) || []).forEach(n => k.add(n)); }); return k; }
@@ -78,8 +92,9 @@ async function fetchPost(link) {
 
 module.exports = {
   init(dataDir, s) { store = s; file = path.join(dataDir, 'fb-pages.json');
-    try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); pages = Array.isArray(j.pages) ? j.pages : []; connectedAt = j.at || 0; } catch (e) {}
-    setTimeout(publish, 3000); },
-  connect, fetchPost, refreshCache, connectedAt: () => connectedAt, status: () => ({pages: pages.map(p => p.name), at: connectedAt, err: lastErr, items: cache.items.length}),
-  _test: {keysOf, _set: (p, items) => { pages = p; cache.items = items; cache.at = Date.now(); }}
+    try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); pages = Array.isArray(j.pages) ? j.pages : []; users = Array.isArray(j.users) ? j.users : []; connectedAt = j.at || 0; syncAt = j.syncAt || 0; } catch (e) {}
+    setTimeout(publish, 3000);
+    if (timer) clearInterval(timer); timer = setInterval(() => { if (users.length && Date.now() - syncAt >= 24 * 3600000) syncPages().catch(() => {}); }, 3600000); if (timer.unref) timer.unref(); },
+  connect, syncPages, fetchPost, refreshCache, connectedAt: () => connectedAt, status: () => ({pages: pages.map(p => p.name), at: connectedAt, err: lastErr, items: cache.items.length}),
+  _test: {keysOf, _users: () => users, _set: (p, items) => { pages = p; cache.items = items; cache.at = Date.now(); }}
 };
