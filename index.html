@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-19c';
+window.__APP_BUILD = '2026-12-21a';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -3061,6 +3061,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             <button class="btn-primary" id="mrSubmitBtn" onclick="mrSubmit()">Nộp báo cáo hôm nay</button>
           </div>
         </div>
+        <div class="card" id="mpMineCard"><div id="mpMineBox"></div></div>
         <div class="card">
           <h2 style="margin-top:0;">Báo cáo gần đây của tôi</h2>
           <div class="table-wrap"><table class="rtable" id="mrHistoryTable"></table></div>
@@ -4186,6 +4187,7 @@ let state = {
   productSheetUrl: '', // Link CSV đã Publish to web của Sheet mã sản phẩm
   invoices: [], // Hoá đơn Sale xuất cho từng đơn hàng khách
   mktReports: [], // Báo cáo ngày của MKT (nhánh riêng "mktReports" — không đụng tới data/báo cáo Sale)
+  mktPosts: [],  // 📝 21/12: bảng chấm điểm bài đăng MKT (nhánh "mktPosts")
   mktWeekly: [],  // Cập nhật tuần của MKT: lượt tiếp cận theo kênh (nhánh riêng "mktWeekly")
   printReports: [], // Báo cáo in hình hằng ngày của Nhân viên in hình (nhánh riêng "printReports")
   invoiceItems: [], // Bản RÚT GỌN của hoá đơn cho Nhân viên in: chỉ mã/hình/màu/số lượng/ngày/đã cọc — KHÔNG có khách, SĐT, giá
@@ -14546,7 +14548,7 @@ function mrUpdateStats(){
     box('Data / bài đăng', posts ? ((app+out)/posts).toFixed(1).replace('.',',') : '—', 'Trung bình mỗi bài ra bao nhiêu data', 'var(--success)') +
     box('Lời cảm ơn đã gửi', mrNum('mr_thanks'), ''));
 }
-function mrLoadForDate(){
+function mrLoadForDate(){ setTimeout(()=>{ try{ mpRenderMine(); }catch(e){ console.error(e); } }, 0);
   setTimeout(()=>{ try{ updateMktReportSubmitLock(); }catch(e){} }, 0);
   const u = currentUser(); if(!u) return;
   const dateEl = document.getElementById('mr_date');
@@ -14642,9 +14644,83 @@ function renderMrHistory(){
 function renderMktReportPage(){
   const dateEl = document.getElementById('mr_date');
   if(dateEl && !dateEl.value) dateEl.value = todayStr();
-  renderMrPills(); renderMrWeekly(); mrLoadForDate(); renderMrHistory();
+  renderMrPills(); renderMrWeekly(); mrLoadForDate(); renderMrHistory(); mpRenderMine();
 }
 
+
+// =========================== 📝 21/12: BẢNG CHẤM ĐIỂM BÀI ĐĂNG MKT ===========================
+// Mỗi bài 1 dòng: Link (bấm xem) · Tiêu đề · Hook · Nội dung (chép chữ ra) — mỗi phần có 3 điểm 1–10: Tự chấm · QL team · QL chung
+// · Ghi chú chung 1 ô, mỗi người 1 dòng. MKT tự thêm dòng. Ai cũng xem được điểm (rút kinh nghiệm) — chỉ để biết, không thưởng.
+// Nhánh "mktPosts/{id}" = {id, date, uid, name, mktBranchId, link, title, hook, body, sc:{self|team|gm:{t,h,b}}, note:{self,team,gm}, by:{team,gm}}
+const MP_PARTS = [['title','t','Tiêu đề'],['hook','h','Hook'],['body','b','Nội dung']], MP_WHO = [['self','Tự chấm'],['team','QL team'],['gm','QL chung']];
+let mpFocusAt = 0;
+function mpEditing(){ const a = document.activeElement; return !!(a && a.closest && a.closest('.mp-wrap') && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || (nowMs() - mpFocusAt < 1500); }
+function mpCanScore(p, who){ const me = currentUser(); if(!me || !p) return false;
+  if(who==='self') return p.uid===me.id;
+  if(who==='team') return me.role==='mkt_manager' && !!me.mktBranchId && me.mktBranchId===p.mktBranchId && p.uid!==me.id;
+  if(who==='gm') return me.role==='general_manager';
+  return false; }
+function mpAvg(p, who){ const sc = ((p.sc||{})[who])||{}; const v = ['t','h','b'].map(k=>Number(sc[k])).filter(x=>x>=1 && x<=10); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : null; }
+function mpFmt(x){ return x==null ? '—' : (Math.round(x*10)/10).toString().replace('.', ','); }
+function mpSave(id, path, val){ const me = currentUser(); if(!me || !fbRoot) return; mpFocusAt = nowMs();
+  const p = state.mktPosts.find(x=>x.id===id); if(!p) return;
+  const empty = val==='' || val==null;
+  const up = {[path]: empty ? null : val, _u: firebase.database.ServerValue.TIMESTAMP};
+  if(/^sc\/(team|gm)\//.test(path)) up['by/' + path.split('/')[1]] = me.name || '';
+  fbRoot.child('mktPosts/' + id).update(up).catch(e=>showToast('Chưa lưu được: ' + (e && e.message || e)));
+  const seg = path.split('/'); let o = p; for(let i=0;i<seg.length-1;i++){ o[seg[i]] = o[seg[i]] || {}; o = o[seg[i]]; } if(empty) delete o[seg[seg.length-1]]; else o[seg[seg.length-1]] = val;
+  if(/^sc\//.test(path)){ const row = document.querySelector(`[data-mp="${id}"] .mp-avg`); if(row) row.innerHTML = mpAvgHtml(p); } }
+function mpAdd(){ const me = currentUser(); if(!me || !fbRoot) return; const date = (document.getElementById('mr_date')||{}).value || todayStr();
+  const id = 'mp_' + uid(); const rec = {id, date, uid: me.id, name: me.name || '', mktBranchId: me.mktBranchId || null, at: nowMs()};
+  fbRoot.child('mktPosts/' + id).set(Object.assign({}, rec, {_u: firebase.database.ServerValue.TIMESTAMP})).then(()=>{
+    if(!state.mktPosts.some(x=>x.id===id)) state.mktPosts.push(rec); mpFocusAt = 0; mpRenderMine();
+    setTimeout(()=>{ const el = document.querySelector(`[data-mp="${id}"] input[data-f="link"]`); if(el) el.focus(); }, 50); })
+    .catch(e=>showToast('Chưa thêm được: ' + (e && e.message || e))); }
+function mpDel(id){ const p = state.mktPosts.find(x=>x.id===id); const me = currentUser(); if(!p || !me || p.uid!==me.id) return;
+  askConfirm('Xoá bài này khỏi bảng?', (p.title || p.link || 'Bài chưa điền') + '', ()=>{ fbRoot.child('mktPosts/' + id).remove().then(()=>{ state.mktPosts = state.mktPosts.filter(x=>x.id!==id); mpFocusAt = 0; mpRenderMine(); }); }); }
+function mpLinkHtml(url){ const u = String(url||'').trim(); if(!u) return ''; const href = /^https?:\/\//i.test(u) ? u : 'https://' + u;
+  let host = ''; try{ host = new URL(href).hostname.replace(/^www\./, ''); }catch(e){ host = u.slice(0, 30); }
+  return `<a href="${escHtml(href)}" target="_blank" rel="noopener" style="font-weight:700; word-break:break-all; color:#4F8CFF;">🔗 Xem bài · ${escHtml(host)}</a>`; }
+function mpAvgHtml(p){ return 'Điểm TB: ' + MP_WHO.map(([w, lb])=>`${lb} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
+function mpSelHtml(p, who, k){ const v = Number((((p.sc||{})[who])||{})[k]) || '';
+  if(!mpCanScore(p, who)) return `<b style="min-width:18px; display:inline-block; text-align:center; ${v ? (v>=8 ? 'color:var(--success);' : v<=5 ? 'color:var(--danger);' : '') : 'color:var(--ink-soft);'}">${v || '—'}</b>`;
+  return `<select style="width:auto !important; min-height:0 !important; padding:2px 4px !important; font-size:13px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'sc/${who}/${k}', this.value ? Number(this.value) : null)"><option value="">–</option>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}</option>`).join('')}</select>`; }
+function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me.id && !(opts && opts.readOnlyText));
+  const ta = (f, rows, ph)=> own ? `<textarea data-f="${f}" rows="${rows}" placeholder="Chép ${ph.toLowerCase()} bài đăng" style="width:100%; min-width:170px; font-size:13px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', '${f}', this.value.trim())">${escHtml(p[f]||'')}</textarea>`
+    : `<div style="white-space:pre-wrap; font-size:13px; min-width:150px; max-height:170px; overflow:auto;">${p[f] ? escHtml(p[f]) : '<span style="color:var(--ink-soft);">—</span>'}</div>`;
+  const scores = k=>`<div style="display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--ink-soft); margin-top:6px; align-items:center;">${MP_WHO.map(([w, lb])=>`<span style="white-space:nowrap;">${lb} ${mpSelHtml(p, w, k)}</span>`).join('')}</div>`;
+  const lbOf = { self: escHtml((p.name || 'MKT')), team: 'QL team' + ((p.by||{}).team ? ` (${escHtml((p.by||{}).team)})` : ''), gm: 'QL chung' + ((p.by||{}).gm ? ` (${escHtml((p.by||{}).gm)})` : '') };
+  const noteLine = w=>{ const v = (p.note||{})[w] || '';
+    if(mpCanScore(p, w)) return `<div style="display:flex; gap:4px; align-items:center; margin:3px 0;"><b style="font-size:12px; white-space:nowrap;">${w==='self' ? 'Tôi' : lbOf[w]}:</b><input value="${escHtml(v)}" placeholder="ghi chú…" style="min-width:140px; font-size:12.5px; padding:3px 6px !important; min-height:0 !important;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'note/${w}', this.value.trim())"></div>`;
+    return v ? `<div style="font-size:12.5px; margin:3px 0;"><b>${lbOf[w]}:</b> ${escHtml(v)}</div>` : ''; };
+  const notes = MP_WHO.map(([w])=>noteLine(w)).join('');
+  return `<tr data-mp="${p.id}" style="vertical-align:top;">
+    ${opts && opts.showWho ? `<td data-label="Người" style="white-space:nowrap;"><b>${escHtml(p.name||'')}</b><div style="font-size:11.5px; color:var(--ink-soft);">${p.date ? fmtDate(p.date).slice(0,5) : ''}</div></td>` : ''}
+    <td data-label="Link bài">${own ? `<input data-f="link" value="${escHtml(p.link||'')}" placeholder="Dán link bài đăng" style="min-width:160px; font-size:13px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'link', this.value.trim()); this.parentNode.querySelector('.mp-open').innerHTML = mpLinkHtml(this.value)"><div class="mp-open" style="margin-top:4px;">${mpLinkHtml(p.link)}</div>` : (mpLinkHtml(p.link) || '<span style="color:var(--ink-soft);">—</span>')}
+      <div class="mp-avg" style="font-size:11.5px; color:var(--ink-soft); margin-top:6px;">${mpAvgHtml(p)}</div>${own ? `<button class="btn-ghost" style="margin-top:6px; font-size:12px; padding:3px 8px; color:var(--danger);" onclick="mpDel('${p.id}')">Xoá bài</button>` : ''}</td>
+    ${MP_PARTS.map(([f, k, lb])=>`<td data-label="${lb}">${ta(f, f==='body' ? 4 : 2, lb)}${scores(k)}</td>`).join('')}
+    <td data-label="Ghi chú" style="min-width:190px;">${notes || '<span style="color:var(--ink-soft); font-size:12.5px;">—</span>'}</td></tr>`; }
+function mpTableHtml(list, opts){ if(!list.length) return `<div class="empty-note" style="padding:14px;">${(opts && opts.empty) || 'Chưa có bài nào.'}</div>`;
+  return `<div class="table-wrap mp-wrap"><table class="rtable"><thead><tr>${opts && opts.showWho ? '<th>Người</th>' : ''}<th>Link bài</th><th>Tiêu đề</th><th>Hook</th><th>Nội dung</th><th>Ghi chú</th></tr></thead><tbody>${list.map(p=>mpRowHtml(p, opts)).join('')}</tbody></table></div>`; }
+function mpRenderMine(){ const box = document.getElementById('mpMineBox'); if(!box) return; const me = currentUser(); if(!me) return;
+  const card = document.getElementById('mpMineCard'); const show = ['mkt','mkt_manager'].includes(me.role); if(card) card.style.display = show ? '' : 'none'; if(!show) return;
+  const date = (document.getElementById('mr_date')||{}).value || todayStr();
+  const mine = state.mktPosts.filter(p=>p.uid===me.id && p.date===date).sort((a,b)=>(a.at||0)-(b.at||0));
+  const others = state.mktPosts.filter(p=>p.uid!==me.id && p.date===date && (p.title || p.hook || p.body || p.link)).sort((a,b)=>(a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
+  box.innerHTML = `<h2 style="margin:0 0 4px;">📝 Bài đăng — chấm điểm</h2>
+    <p class="goal-hint" style="margin:0 0 10px;">Ngày ${fmtDate(date)} · Mỗi bài 1 dòng: dán link, chép <b>tiêu đề, hook, nội dung</b> rồi tự chấm 1–10. Quản lý team và Quản lý chung chấm sau — điểm để các bạn biết, rút kinh nghiệm. Tự lưu khi điền xong từng ô.</p>
+    ${mpTableHtml(mine, {empty: 'Chưa có bài nào — bấm "+ Thêm bài" để điền.'})}
+    <div style="margin-top:10px;"><button class="btn-primary" onclick="mpAdd()">+ Thêm bài</button></div>
+    ${others.length ? `<details style="margin-top:16px;"><summary style="cursor:pointer; font-weight:700;">👀 Bài của các bạn khác ngày này (${others.length}) — xem để rút kinh nghiệm</summary><div style="margin-top:8px;">${mpTableHtml(others, {showWho: true})}</div></details>` : ''}`; }
+function mpAdminHtml(members, dates){ const ids = new Set(members.map(u=>u.id)), ds = new Set(dates);
+  const list = state.mktPosts.filter(p=>ids.has(p.uid) && ds.has(p.date) && (p.title || p.hook || p.body || p.link)).sort((a,b)=>(b.date||'').localeCompare(a.date||'') || (a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
+  const me = currentUser(), mine = me && me.role==='mkt_manager' ? 'team' : 'gm';
+  const todo = list.filter(p=>mpCanScore(p, mine) && mpAvg(p, mine)==null).length;
+  const per = members.map(u=>{ const L = list.filter(p=>p.uid===u.id); const av = w=>{ const v = L.map(p=>mpAvg(p, w)).filter(x=>x!=null); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : null; };
+    return {u, n: L.length, self: av('self'), team: av('team'), gm: av('gm')}; }).filter(x=>x.n);
+  const key = x=>x.gm!=null ? x.gm : (x.team!=null ? x.team : -1);
+  const sum = per.length ? `<div class="table-wrap" style="margin-bottom:12px;"><table class="rtable"><thead><tr><th>Người</th><th class="num">Số bài</th><th class="num">TB tự chấm</th><th class="num">TB QL team</th><th class="num">TB QL chung</th></tr></thead><tbody>${per.sort((a,b)=>key(b)-key(a)).map(x=>`<tr><td data-label="Người"><b>${escHtml(x.u.name)}</b></td><td class="num" data-label="Số bài">${x.n}</td><td class="num" data-label="TB tự chấm">${mpFmt(x.self)}</td><td class="num" data-label="TB QL team">${mpFmt(x.team)}</td><td class="num" data-label="TB QL chung">${mpFmt(x.gm)}</td></tr>`).join('')}</tbody></table></div>` : '';
+  return `<p class="goal-hint" style="margin:8px 0;">Mỗi bài: tiêu đề, hook, nội dung chấm 1–10 · ${me && me.role==='mkt_manager' ? 'bạn chấm cột <b>QL team</b>' : 'chấm cột <b>QL chung</b>'} và ghi 1 dòng nhận xét ở ô Ghi chú. ${todo ? `<b style="color:#F0A63A;">Còn ${todo} bài chưa chấm.</b>` : ''}</p>${sum}${mpTableHtml(list, {showWho: true, empty: 'Chưa có bài nào trong khoảng ngày này.'})}`; }
 
 // =========================== QUẢN LÝ: BÁO CÁO MKT ===========================
 // CHỈ ĐỌC báo cáo MKT (mktReports / mktWeekly) + đếm data trên app từ kho data. Không ghi gì.
@@ -14783,7 +14859,7 @@ function renderMktReportsAdmin(){
     <div class="stat-box"><div class="stat-label">Data: trên app + ngoài app</div><div class="stat-value">${appTotal} + ${outTotal}</div><div style="font-size:12px; color:var(--ink-soft); margin-top:4px;">Trên app hệ thống tự đếm · ngoài app MKT tự khai</div></div>
     <div class="stat-box" style="cursor:pointer; ${needCheck?'border-color:#FF6B6B;':''}" onclick="mraSet('only', ${!mraOnlyIssues})"><div class="stat-label">Cần xem</div><div class="stat-value" style="color:${needCheck?'var(--danger)':'var(--success)'};">${needCheck} người</div><div style="font-size:12px; color:var(--ink-soft); margin-top:4px;">${mraOnlyIssues?'Đang lọc — bấm để hiện tất cả':'Bấm để chỉ hiện những người này'}</div></div>
   </div>`;
-  const tabs = `<div class="po-tabs">${[['people','Theo người'],['days','Theo ngày'],['weeks','Theo tuần (tiếp cận)']].map(([k,v])=>`<button class="btn-ghost" style="border:none; border-radius:0; border-bottom:2px solid ${mraTab===k?'var(--accent)':'transparent'}; font-weight:${mraTab===k?700:500}; color:${mraTab===k?'var(--ink)':'var(--ink-soft)'};" onclick="mraSet('tab','${k}')">${v}</button>`).join('')}</div>`;
+  const tabs = `<div class="po-tabs">${[['people','Theo người'],['days','Theo ngày'],['weeks','Theo tuần (tiếp cận)'],['posts','📝 Chấm bài đăng']].map(([k,v])=>`<button class="btn-ghost" style="border:none; border-radius:0; border-bottom:2px solid ${mraTab===k?'var(--accent)':'transparent'}; font-weight:${mraTab===k?700:500}; color:${mraTab===k?'var(--ink)':'var(--ink-soft)'};" onclick="mraSet('tab','${k}')">${v}</button>`).join('')}</div>`;
   let content = '';
   const statusHtml = issues => {
     if(!issues.length) return `<span style="color:var(--success); font-weight:700;">● Ổn</span>`;
@@ -14867,6 +14943,7 @@ function renderMktReportsAdmin(){
         return `<tr><td data-label="Tuần">${fmtDate(r.st)} – ${fmtDate(endOf(r.st))}</td><td class="num" data-label="Đã cập nhật" style="${r.n<members.length?'color:#F0A63A; font-weight:700;':''}">${r.n}/${members.length}</td><td class="num">${fmtMoney(r.tt)}</td><td class="num">${fmtMoney(r.fb)}</td><td class="num">${fmtMoney(r.zl)}</td><td class="num"><b>${fmtMoney(t)}</b></td><td class="num">${tr===null?'—':`<span style="color:${tr>=0?'var(--success)':'var(--danger)'}; font-weight:700;">${tr>=0?'↑':'↓'} ${Math.abs(tr)}%</span>`}</td></tr>`; }).join('') +
       `</tbody></table></div>`;
   }
+  if(mraTab==='posts') content = mpAdminHtml(members, dates);
   box.innerHTML = filters + stats + `<div class="card">${tabs}${content}</div>`;
 }
 
@@ -19002,7 +19079,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-19c';
+const APP_BUILD = '2026-12-21a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19252,6 +19329,10 @@ function setupRoleScopedListeners(user){
   attachScoped('mktWeekly', mrKey.startsWith('team:') ? 'mine:'+user.id : mrKey,
     mrKey==='none' ? null : (mrKey==='all' ? fbMktWeekly : fbMktWeekly.orderByChild('userId').equalTo(user.id)),
     setAndRender('mktWeekly'), false);
+  // 📝 21/12: bảng chấm bài đăng — MKT / Quản lý team MKT / Quản lý chung đều tải (MKT xem bài các bạn khác để rút kinh nghiệm)
+  const mpKey = !user ? 'none' : (['mkt','mkt_manager','general_manager'].includes(r) ? 'all:' + winStart : 'none');
+  attachScoped('mktPosts', mpKey, mpKey==='none' ? null : fbRoot.child('mktPosts').orderByChild('date').startAt(winStart),
+    (arr)=>{ state.mktPosts = arr.filter(p=>p && p.id && !p.deleted); if(!mpEditing()){ if(currentPageId==='mktReport') mpRenderMine(); if(currentPageId==='mktReportsAdmin' && mraTab==='posts') renderMktReportsAdmin(); } }, true);
 
   // Báo cáo in hình: Nhân viên in chỉ tải của mình; Quản lý chung tải hết
   const prKey = !user ? 'none' : (r==='printer' ? 'mine:'+user.id : ((r==='general_manager' || r==='warehouse') ? 'all' : 'none'));
