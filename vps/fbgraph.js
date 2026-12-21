@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path');
 const G = 'https://graph.facebook.com/v21.0/';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 let file = null, store = null, pages = [], users = [], connectedAt = 0, lastErr = null, syncAt = 0, timer = null; // users: mã người dùng (dài hạn) để mỗi ngày tự tìm Page MỚI
-const cache = {at: 0, items: [], busy: null}; // items: {keys:Set, id, kind:'post'|'video', token, page}
+const cache = {at: 0, items: [], busy: null}; const miss = new Map(); // miss: link không khớp → lần tải lại gần nhất // items: {keys:Set, id, kind:'post'|'video', token, page}
 const obj = v => (v && typeof v === 'object' ? v : {});
 const num = x => { const n = Number(x); return Number.isFinite(n) ? n : null; };
 
@@ -80,7 +80,9 @@ async function fetchPost(link) {
   if (!cache.at) await refreshCache().catch(() => {});
   let keys = keysOf(link); if (/\/share\/|fb\.watch|\/l\.php/i.test(link) || !keys.size) keys = keysOf(await expand(link));
   const find = () => cache.items.find(x => [...keys].some(k => x.keys.has(k)));
-  let it = find(); if (!it && Date.now() - cache.at > 2 * 3600000) { await refreshCache().catch(() => {}); it = find(); }
+  // link chưa có trong danh sách (thường là bài VỪA đăng) → tải lại danh sách, tối đa 10 phút/lần; cùng 1 link không khớp thì 2 giờ mới thử tải lại
+  let it = find(); const mk = [...keys].sort().join('|');
+  if (!it && Date.now() - cache.at > 10 * 60000 && Date.now() - (miss.get(mk) || 0) > 2 * 3600000) { miss.set(mk, Date.now()); await refreshCache().catch(() => {}); it = find(); }
   if (!it) return null;
   if (it.kind === 'video') {
     const v = await gget(it.id, it.token, {fields: 'description,title,picture,created_time,thumbnails{uri,is_preferred},likes.summary(true).limit(0),comments.summary(true).limit(0)'});
@@ -96,7 +98,7 @@ async function fetchPost(link) {
 module.exports = {
   init(dataDir, s) { store = s; file = path.join(dataDir, 'fb-pages.json');
     try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); pages = Array.isArray(j.pages) ? j.pages : []; users = Array.isArray(j.users) ? j.users : []; connectedAt = j.at || 0; syncAt = j.syncAt || 0; } catch (e) {}
-    setTimeout(publish, 3000);
+    setTimeout(publish, 3000); setTimeout(() => { if (pages.length) refreshCache().catch(() => {}); }, 20000); // ⚡ tải sẵn danh sách bài khi khởi động → bài FB đầu tiên khỏi phải chờ
     if (timer) clearInterval(timer); timer = setInterval(() => { if (users.length && Date.now() - syncAt >= 24 * 3600000) syncPages().catch(() => {}); }, 3600000); if (timer.unref) timer.unref(); },
   connect, syncPages, fetchPost, refreshCache, connectedAt: () => connectedAt, status: () => ({pages: pages.map(p => p.name), at: connectedAt, err: lastErr, items: cache.items.length}),
   _test: {keysOf, _users: () => users, _set: (p, items) => { pages = p; cache.items = items; cache.at = Date.now(); }}

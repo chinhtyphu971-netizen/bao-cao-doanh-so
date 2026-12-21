@@ -82,6 +82,32 @@ function duePosts(now, onlyNew) {
   return out.sort((a, b) => a.last - b.last);
 }
 
+// lấy + ghi 1 bài (dùng chung cho vòng tự động và "lấy ngay" khi bạn MKT vừa dán link)
+const inflight = new Set();
+async function processOne(id, p) {
+  if (inflight.has(id)) return null; inflight.add(id);
+  try {
+    let r; try { r = await fetchStats(p.link); } catch (e) { r = {err: String(e && e.message || e).slice(0, 120)}; }
+    const cur = obj(obj(store.get('mktPosts/' + id)).views), t = Date.now(), up = {};
+    const p2 = obj(store.get('mktPosts/' + id)), c = r && r.caption;
+    if (p2.link !== p.link) return null; // vừa đổi link trong lúc lấy → bỏ, lượt sau lấy link mới
+    if (c && (!String(p2.title || '').trim() || (p2.titleAuto && p2.title === p2.titleAuto && c !== p2.title))) { up['mktPosts/' + id + '/title'] = c; up['mktPosts/' + id + '/titleAuto'] = c; } // ô Tiêu đề trống (hoặc đang là tiêu đề tự điền của link cũ) → tự điền
+    if (r && r.n != null) {
+      const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, caption: c || (cur.link === p.link ? cur.caption : null) || null, postedAt: r.postedAt || (cur.link === p.link ? cur.postedAt : null) || null, coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
+      up['mktPosts/' + id + '/views'] = v; up[`mktPostViews/${id}/${hourKey(t)}`] = r.n; st.ok++; st.streak = 0;
+    } else {
+      /* FB: có ảnh nhưng chưa có lượt xem → vẫn hiện ảnh */
+      up['mktPosts/' + id + '/views'] = Object.assign({}, cur, {err: r.err, errAt: t, link: cur.link || p.link}, r.cover ? {cover: r.cover, coverAt: t, link: p.link} : {}, r.postedAt ? {postedAt: r.postedAt} : {});
+      st.fail++; st.lastErr = r.err;
+      if (r.block) { st.streak++; if (st.streak >= 3) { st.pausedUntil = t + 30 * 60000; st.streak = 0; } }
+    }
+    if (store.get('mktPosts/' + id)) store.update('/', up, 'views'); // bài đã bị xoá thì thôi
+    return r;
+  } finally { inflight.delete(id); }
+}
+// ⚡ 21/12: bạn MKT vừa dán link → app gọi /api/mp-fetch → lấy NGAY bài đó (không chờ vòng 30 giây / hàng đợi)
+async function fetchNow(id) { if (!store) return {err: 'chưa sẵn sàng'}; const p = obj(store.get('mktPosts/' + id)); if (!p.link || !chanOf(p.link)) return {err: 'Không phải link TikTok / Facebook'};
+  const r = await processOne(id, p); return r ? {ok: r.n != null, err: r.err || null} : {ok: false, err: 'đang lấy'}; }
 async function tick() {
   if (busy || !store) return; const now = Date.now(); if (now < st.pausedUntil) return;
   const full = now - (st.lastFull || 0) >= 115000; // 2 phút/lượt đầy đủ; giữa các lượt cứ 30s xem có link MỚI dán thì lấy ngay (để tự điền tiêu đề)
@@ -89,18 +115,7 @@ async function tick() {
   busy = true; st.runs++; st.lastAt = now; if (full) st.lastFull = now;
   try {
     for (const {id, p} of due) {
-      let r; try { r = await fetchStats(p.link); } catch (e) { r = {err: String(e && e.message || e).slice(0, 120)}; }
-      const cur = obj(obj(store.get('mktPosts/' + id)).views), t = Date.now(), up = {};
-      const p2 = obj(store.get('mktPosts/' + id)), c = r && r.caption;
-      if (c && p2.link === p.link && (!String(p2.title || '').trim() || (p2.titleAuto && p2.title === p2.titleAuto && c !== p2.title))) { up['mktPosts/' + id + '/title'] = c; up['mktPosts/' + id + '/titleAuto'] = c; } // ô Tiêu đề trống (hoặc đang là tiêu đề tự điền của link cũ) → tự điền
-      if (r && r.n != null) {
-        const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, caption: c || (cur.link === p.link ? cur.caption : null) || null, postedAt: r.postedAt || (cur.link === p.link ? cur.postedAt : null) || null, /* 🕒 giờ đăng bài (TikTok / Facebook tự lấy) */ coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
-        up['mktPosts/' + id + '/views'] = v; up[`mktPostViews/${id}/${hourKey(t)}`] = r.n; st.ok++; st.streak = 0;
-      } else {
-        up['mktPosts/' + id + '/views'] = Object.assign({}, cur, {err: r.err, errAt: t, link: cur.link || p.link}, r.cover ? {cover: r.cover, coverAt: t, link: p.link} : {}, r.postedAt ? {postedAt: r.postedAt} : {}); // FB: có ảnh nhưng chưa có lượt xem → vẫn hiện ảnh st.fail++; st.lastErr = r.err;
-        if (r.block) { st.streak++; if (st.streak >= 3) { st.pausedUntil = t + 30 * 60000; st.streak = 0; } }
-      }
-      if (store.get('mktPosts/' + id)) store.update('/', up, 'views'); // bài đã bị xoá thì thôi
+      const r = await processOne(id, p); if (!r) continue;
       if (Date.now() < st.pausedUntil) break;
       await sleep(3000 + Math.floor(Math.random() * 3000));
     }
@@ -111,5 +126,5 @@ async function tick() {
 
 module.exports = {
   init(s) { store = s; if (timer) clearInterval(timer); timer = setInterval(() => { tick().catch(() => {}); }, 30000); setTimeout(() => tick().catch(() => {}), 20000); },
-  tick, status: () => Object.assign({}, st), _test: {fbCaption, cap, parseTikTok, parseFacebook, intervalFor, chanOf, hourKey, duePosts, _setStore: x => { store = x; }, reset: () => { st.pausedUntil = 0; st.streak = 0; }}
+  tick, fetchNow, status: () => Object.assign({}, st), _test: {fbCaption, cap, parseTikTok, parseFacebook, intervalFor, chanOf, hourKey, duePosts, _setStore: x => { store = x; }, reset: () => { st.pausedUntil = 0; st.streak = 0; }}
 };
