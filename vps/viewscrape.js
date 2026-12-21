@@ -29,21 +29,28 @@ async function tikwm(link) {
   const r = await get('https://www.tikwm.com/api/?hd=0&url=' + encodeURIComponent(link));
   let j = null; try { j = JSON.parse(r.html); } catch (e) {}
   const d = j && j.code === 0 && j.data; if (!d || d.play_count == null) return {err: 'tikwm: ' + ((j && j.msg) || dbg(r))};
-  return {n: num(d.play_count), like: num(d.digg_count), cmt: num(d.comment_count), share: num(d.share_count), cover: d.cover || d.origin_cover || null, src: 'tikwm'};
+  return {n: num(d.play_count), like: num(d.digg_count), cmt: num(d.comment_count), share: num(d.share_count), cover: d.cover || d.origin_cover || null, caption: cap(d.title), src: 'tikwm'};
 }
 // TikTok: JSON trong thẻ __UNIVERSAL_DATA_FOR_REHYDRATION__ (itemStruct.stats) — dự phòng: tìm "playCount"
 function parseTikTok(html) {
   const m = html.match(/<script[^>]*id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
   if (m) { try { const j = JSON.parse(m[1]); const it = obj(obj(obj(obj(j.__DEFAULT_SCOPE__)['webapp.video-detail']).itemInfo).itemStruct);
     const s = Object.assign({}, obj(it.stats), obj(it.statsV2)); const n = num(s.playCount), vd = obj(it.video);
-    if (n != null) return {n, like: num(s.diggCount), cmt: num(s.commentCount), share: num(s.shareCount), cover: vd.cover || vd.originCover || null}; } catch (e) {} }
+    if (n != null) return {n, like: num(s.diggCount), cmt: num(s.commentCount), share: num(s.shareCount), cover: vd.cover || vd.originCover || null, caption: cap(it.desc)}; } catch (e) {} }
   const g = k => { const x = html.match(new RegExp('"' + k + '":"?(\\d+)')); return x ? Number(x[1]) : null; };
   const n = g('playCount'); return n == null ? null : {n, like: g('diggCount'), cmt: g('commentCount'), share: g('shareCount')};
 }
 function parseFacebook(html) {
   const g = re => { const x = html.match(re); return x ? num(x[1]) : null; };
   const n = g(/"video_view_count":(\d+)/) ?? g(/"play_count":(\d+)/) ?? g(/"view_count":(\d+)/);
-  return n == null ? null : {n, like: g(/"reaction_count":\{"count":(\d+)/), cmt: g(/"comment_count":\{"total_count":(\d+)/), share: g(/"share_count":\{"count":(\d+)/)};
+  return n == null ? null : {n, like: g(/"reaction_count":\{"count":(\d+)/), cmt: g(/"comment_count":\{"total_count":(\d+)/), share: g(/"share_count":\{"count":(\d+)/), caption: fbCaption(html)};
+}
+// 21/12: lấy tiêu đề + hashtag (caption) của bài để tự điền ô Tiêu đề
+function unesc(x) { return String(x).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&#x([\da-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); }
+function cap(x) { const t = unesc(String(x == null ? '' : x)).replace(/\s+/g, ' ').trim(); return t ? t.slice(0, 300) : null; }
+function fbCaption(html) {
+  const m = html.match(/"message":\{"text":"((?:[^"\\]|\\.){1,2000})"/); if (m) { try { return cap(JSON.parse('"' + m[1] + '"')); } catch (e) {} }
+  const o = html.match(/<meta[^>]+property="og:(?:description|title)"[^>]+content="([^"]{1,1000})"/); return o ? cap(o[1]) : null;
 }
 async function fetchStats(link) {
   const ch = chanOf(link); if (!ch) return {err: 'Không phải link TikTok / Facebook'};
@@ -58,13 +65,14 @@ async function fetchStats(link) {
   return {err: 'Chưa lấy được lượt xem — ' + tries.join(' | ').slice(0, 300), block};
 }
 
-function duePosts(now) {
+function duePosts(now, onlyNew) {
   const all = obj(store.get('mktPosts')), out = [];
   for (const [id, p] of Object.entries(all)) {
     if (!p || !p.link || !chanOf(p.link)) continue;
     const v = obj(p.views), born = Number(p.at) || Date.parse((p.date || '') + 'T12:00:00+07:00') || now;
     let wait = intervalFor(now - born); if (v.err && !v.n) wait = Math.max(wait, chanOf(p.link) === 'facebook' ? D : 3 * H); // lỗi / FB không có số → thử thưa hơn
-    if (v.link && v.link !== p.link) wait = 0; // vừa sửa link → lấy lại ngay
+    const fresh = (v.link && v.link !== p.link) || (!v.at && !v.errAt); if (fresh) wait = 0; // link mới dán / vừa sửa → lấy ngay
+    if (onlyNew && !fresh) continue;
     const last = Number(v.at || v.errAt) || 0;
     if (now - last >= wait) out.push({id, p, last});
   }
@@ -73,14 +81,17 @@ function duePosts(now) {
 
 async function tick() {
   if (busy || !store) return; const now = Date.now(); if (now < st.pausedUntil) return;
-  busy = true; st.runs++; st.lastAt = now;
+  const full = now - (st.lastFull || 0) >= 115000; // 2 phút/lượt đầy đủ; giữa các lượt cứ 30s xem có link MỚI dán thì lấy ngay (để tự điền tiêu đề)
+  const due = duePosts(now, !full).slice(0, 8); if (!full && !due.length) return;
+  busy = true; st.runs++; st.lastAt = now; if (full) st.lastFull = now;
   try {
-    const due = duePosts(now).slice(0, 8);
     for (const {id, p} of due) {
       let r; try { r = await fetchStats(p.link); } catch (e) { r = {err: String(e && e.message || e).slice(0, 120)}; }
       const cur = obj(obj(store.get('mktPosts/' + id)).views), t = Date.now(), up = {};
+      const p2 = obj(store.get('mktPosts/' + id)), c = r && r.caption;
+      if (c && p2.link === p.link && (!String(p2.title || '').trim() || (p2.titleAuto && p2.title === p2.titleAuto && c !== p2.title))) { up['mktPosts/' + id + '/title'] = c; up['mktPosts/' + id + '/titleAuto'] = c; } // ô Tiêu đề trống (hoặc đang là tiêu đề tự điền của link cũ) → tự điền
       if (r && r.n != null) {
-        const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
+        const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, caption: c || (cur.link === p.link ? cur.caption : null) || null, coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
         up['mktPosts/' + id + '/views'] = v; up[`mktPostViews/${id}/${hourKey(t)}`] = r.n; st.ok++; st.streak = 0;
       } else {
         up['mktPosts/' + id + '/views'] = Object.assign({}, cur, {err: r.err, errAt: t, link: cur.link || p.link}); st.fail++; st.lastErr = r.err;
@@ -96,6 +107,6 @@ async function tick() {
 }
 
 module.exports = {
-  init(s) { store = s; if (timer) clearInterval(timer); timer = setInterval(() => { tick().catch(() => {}); }, 120000); setTimeout(() => tick().catch(() => {}), 20000); },
-  tick, status: () => Object.assign({}, st), _test: {parseTikTok, parseFacebook, intervalFor, chanOf, hourKey, duePosts, _setStore: x => { store = x; }, reset: () => { st.pausedUntil = 0; st.streak = 0; }}
+  init(s) { store = s; if (timer) clearInterval(timer); timer = setInterval(() => { tick().catch(() => {}); }, 30000); setTimeout(() => tick().catch(() => {}), 20000); },
+  tick, status: () => Object.assign({}, st), _test: {fbCaption, cap, parseTikTok, parseFacebook, intervalFor, chanOf, hourKey, duePosts, _setStore: x => { store = x; }, reset: () => { st.pausedUntil = 0; st.streak = 0; }}
 };
