@@ -36,5 +36,8 @@ module.exports = async function (t) {
     global.fetch = async url => ({status: 200, url, text: async () => /tikwm/.test(url) ? JSON.stringify({code: 0, data: {play_count: 777, digg_count: 9, comment_count: 2, share_count: 1}}) : '<html><title>TikTok</title></html>'});
     await V.tick(); const y = st.get('mktPosts/y/views');
     t.ok(y && y.n === 777 && y.src === 'tikwm' && y.like === 9, 'trang TikTok giấu số → lấy dự phòng qua tikwm');
+    st.set('mktPosts', {z: {link: 'https://www.tiktok.com/@x/video/4', at: now}});
+    global.fetch = async url => ({status: 200, url, text: async () => /tikwm/.test(url) ? JSON.stringify({code: 0, data: {play_count: 183, digg_count: 3}}) : html(0)});
+    await V.tick(); t.eq(st.get('mktPosts/z/views/n'), 183, 'trang báo 0 lượt xem (số giả) → lấy số thật qua tikwm');
   } finally { global.fetch = realFetch; Date.now = realNow; global.setTimeout = realSet; }
 };

@@ -50,10 +50,11 @@ async function fetchStats(link) {
   const url = normUrl(link);
   if (ch === 'facebook') { const r = await get(url); const v = r.status < 400 && parseFacebook(r.html); return v ? Object.assign({ch, src: 'page'}, v) : {err: 'Facebook không cho xem số (' + dbg(r) + ')'}; }
   // TikTok: 1) trang video (máy tính) → 2) trang video (điện thoại) → 3) tikwm
-  const tries = []; let block = false;
-  for (const ua of [UA, UA_M]) { try { const r = await get(url, ua); const v = r.status < 400 && parseTikTok(r.html); if (v) return Object.assign({ch, src: ua === UA ? 'page' : 'mobile'}, v);
+  const tries = []; let block = false, zero = null; // trang trả 0 lượt xem thường là số giả (TikTok ẩn số) → thử cách khác trước, cùng lắm mới nhận 0
+  for (const ua of [UA, UA_M]) { try { const r = await get(url, ua); const v = r.status < 400 && parseTikTok(r.html); if (v && v.n > 0) return Object.assign({ch, src: ua === UA ? 'page' : 'mobile'}, v); if (v) { zero = zero || Object.assign({ch, src: ua === UA ? 'page' : 'mobile'}, v); tries.push('trang báo 0'); continue; }
     if (r.status === 403 || r.status === 429 || /captcha|verify/i.test(r.html.slice(0, 20000))) block = true; tries.push(dbg(r)); } catch (e) { tries.push(String(e && e.message || e).slice(0, 60)); } await sleep(1500); }
   try { const v = await tikwm(url); if (v.n != null) return Object.assign({ch}, v); tries.push(v.err); } catch (e) { tries.push('tikwm: ' + String(e && e.message || e).slice(0, 60)); }
+  if (zero) return zero;
   return {err: 'Chưa lấy được lượt xem — ' + tries.join(' | ').slice(0, 300), block};
 }
 
