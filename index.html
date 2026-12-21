@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21c';
+window.__APP_BUILD = '2026-12-21d';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -3045,15 +3045,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             <div class="field mr-chf"><label><span class="mr-dot" style="background:#FF4D7E;"></span>Bài đăng TikTok</label><input id="mr_tt" type="number" min="0" placeholder="0" oninput="mrUpdateStats()"></div>
             <div class="field mr-chf"><label><span class="mr-dot" style="background:#4F8CFF;"></span>Bài đăng Facebook</label><input id="mr_fb" type="number" min="0" placeholder="0" oninput="mrUpdateStats()"></div>
             <div class="field mr-chf"><label><span class="mr-dot" style="background:#2ECCB5;"></span>Bài đăng Zalo</label><input id="mr_zl" type="number" min="0" placeholder="0" oninput="mrUpdateStats()"></div>
-            <div class="field"><label>Video mới quay</label><input id="mr_video" type="number" min="0" placeholder="Không bắt buộc" title="Chỉ điền ngày đi quay" style="border-style:dashed;"></div>
-            <div class="field"><label>Số lời cảm ơn đã gửi</label><input id="mr_thanks" type="number" min="0" placeholder="0" oninput="mrUpdateStats()"></div>
+            <div class="field mr-xf"><label>Video mới quay</label><input id="mr_video" type="number" min="0" placeholder="Không bắt buộc" title="Chỉ điền ngày đi quay" style="border-style:dashed;"></div>
+            <div class="field mr-xf"><label>Số lời cảm ơn đã gửi</label><input id="mr_thanks" type="number" min="0" placeholder="0" oninput="mrUpdateStats()"></div>
           </div>
           <h3 class="mr-step" id="mrStep2"><span>2</span>Link bài đăng &amp; ghi chú</h3>
-          <div class="grid-3" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); margin-bottom:18px;">
+          <div class="grid-3" id="mrStep2Grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); margin-bottom:18px;">
             <div class="field" id="mrLinksField"><label>Link bài đăng — <b style="color:var(--ink);">bắt buộc với TikTok, Facebook</b> (mỗi link 1 dòng)</label><textarea id="mr_links" rows="4" placeholder="https://www.tiktok.com/@...&#10;https://www.facebook.com/share/..." oninput="mrUpdateLinks()"></textarea><div id="mrLinkSummary" style="margin-top:6px;"></div></div>
             <div class="field"><label>Ghi chú (nội dung hiệu quả, data ngoài app gồm những gì…)</label><textarea id="mr_note" rows="4" placeholder="VD: 6 mã QR, 2 số Lào"></textarea></div>
           </div>
-          <h3 class="mr-step"><span>3</span>Data theo Nguồn</h3>
+          <h3 class="mr-step" id="mrStep3"><span>3</span>Data theo Nguồn</h3>
           <div class="table-wrap"><table class="rtable" id="mrSourceTable"></table></div>
           <div style="font-size:12.5px; color:var(--ink-soft); margin:8px 0 16px; line-height:1.5;">🔒 <b style="color:var(--ink);">Trên app</b> hệ thống tự đếm theo data bạn đã nhập trong ngày (không sửa được). <b style="color:var(--ink);">Ngoài app</b> = mã QR, số nước ngoài nhập ở app khác — Sale chốt nhớ chọn đúng Nguồn.</div>
           <div id="mrStats" class="grid-3" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); margin-bottom:16px;"></div>
@@ -14547,7 +14547,7 @@ function mrUpdateStats(){
     box('Tổng bài đăng', posts, `TikTok ${mrNum('mr_tt')} · Facebook ${mrNum('mr_fb')} · Zalo ${mrNum('mr_zl')}`) +
     box('Tổng data', app+out, `${app} trên app + ${out} ngoài app`) +
     box('Data / bài đăng', posts ? ((app+out)/posts).toFixed(1).replace('.',',') : '—', 'Trung bình mỗi bài ra bao nhiêu data', 'var(--success)') +
-    box('Lời cảm ơn đã gửi', mrNum('mr_thanks'), ''));
+    (mpInlineOn ? '' : box('Lời cảm ơn đã gửi', mrNum('mr_thanks'), '')));
 }
 function mrLoadForDate(){ setTimeout(()=>{ try{ mpRenderMine(); }catch(e){ console.error(e); } }, 0);
   setTimeout(()=>{ try{ updateMktReportSubmitLock(); }catch(e){} }, 0);
@@ -14704,7 +14704,7 @@ function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me
     ${MP_PARTS.map(([f, k, lb])=>`<td data-label="${lb}">${ta(f, f==='body' ? 4 : 2, lb)}${scores(k)}</td>`).join('')}
     <td data-label="Ghi chú" style="min-width:190px;">${notes || '<span style="color:var(--ink-soft); font-size:12.5px;">—</span>'}</td></tr>`; }
 // 📝 Bắt buộc điền bảng bài đăng khi nộp báo cáo — CHỈ từ báo cáo ngày 21/12 trở đi (các ngày trước / nộp bù ngày cũ không bắt)
-const MP_REQUIRE_FROM = '2026-12-21';
+const MP_REQUIRE_FROM = '2026-12-21'; let mpInlineOn = false;
 function mpRequireProblem(u, date){ if(!u || !['mkt','mkt_manager'].includes(u.role) || !date || date < MP_REQUIRE_FROM) return '';
   const L = state.mktPosts.filter(p=>p.uid===u.id && p.date===date);
   if(!L.length) return 'điền ít nhất 1 bài vào bảng "📝 Bài đăng — chấm điểm" (bấm + Thêm bài).';
@@ -14717,8 +14717,11 @@ function mpSyncReport(){ const me = currentUser(); const box = document.getEleme
   const date = (document.getElementById('mr_date')||{}).value || todayStr(), on = ['mkt','mkt_manager'].includes(me.role) && date >= MP_REQUIRE_FROM;
   // bố cục gọn: bảng nằm ngay mục 1 (dưới bảng: video mới quay + lời cảm ơn) · ẩn ô số bài theo kênh + ô link (tự lấy từ bảng) · mục 2 chỉ còn ghi chú
   document.querySelectorAll('#page-mktReport .mr-chf').forEach(el=>{ el.style.display = on ? 'none' : ''; });
-  const lf = document.getElementById('mrLinksField'); if(lf) lf.style.display = on ? 'none' : '';
-  const st2 = document.getElementById('mrStep2'); if(st2) st2.innerHTML = on ? '<span>2</span>Ghi chú' : '<span>2</span>Link bài đăng &amp; ghi chú';
+  // 21/12: bỏ hẳn Video mới quay · Số lời cảm ơn · Ghi chú khỏi báo cáo (từ 21/12) → chỉ còn 1 Bảng bài đăng · 2 Data theo Nguồn
+  document.querySelectorAll('#page-mktReport .mr-xf').forEach(el=>{ el.style.display = on ? 'none' : ''; });
+  ['mrStep2', 'mrStep2Grid'].forEach(id=>{ const el = document.getElementById(id); if(el) el.style.display = on ? 'none' : ''; });
+  const st3 = document.getElementById('mrStep3'); if(st3) st3.innerHTML = on ? '<span>2</span>Data theo Nguồn' : '<span>3</span>Data theo Nguồn';
+  mpInlineOn = on;
   if(!on) return;
   box.value = state.mktPosts.filter(p=>p.uid===me.id && p.date===date).sort((a,b)=>(a.at||0)-(b.at||0)).map(p=>String(p.link||'').trim()).filter(Boolean).join('\n');
   const parsed = mrParseLinks(), set = (id, n)=>{ const el = document.getElementById(id); if(el) el.value = n; };
@@ -19109,7 +19112,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21c';
+const APP_BUILD = '2026-12-21d';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
