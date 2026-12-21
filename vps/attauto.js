@@ -17,7 +17,7 @@ const ATT_VIP_STREAK = 6, ATT_FROM = '2026-12-01', ATT_ROLES = ['staff', 'team_m
 const ATT_DUTY_EARLY = 15, ATT_ZLINK_FROM = '2026-12-05';
 const ATT_NOON = 12 * 60 + 30, ATT_PM_END = 16 * 60, ATT_DUP_MIN = 60, ATT_AO_FROM = 11 * 60, ATT_PO_FROM = 16 * 60 + 30; // 14/12: từ 11:00 / 16:30 luôn là RA
 const LUCKY_DEFAULT_ATT = {enabled: false, inTime: '08:00', outNoon: '11:30', inNoon: '13:30', outTime: '17:00', grace: 0, maxNeg: 3};
-const ATT_VKEY = {am: 'am', ao: 'amOut', pm: 'pm', po: 'pmOut'}, ATT_ORD = {am: 0, ao: 1, pm: 2, po: 3};
+const ATT_VKEY = {am: 'am', ao: 'amOut', pm: 'pm', po: 'pmOut'}, ATT_ORD = {am: 0, duty: 0.5, ao: 1, pm: 2, po: 3};
 function attMin(t) { const a = String(t).split(':'); return Number(a[0]) * 60 + Number(a[1]); }
 function attSplit(list) { const P = Array.from(new Set(list.filter(Boolean))).sort((x, y) => attMin(x) - attMin(y)), mn = P.map(attMin);
   let amI = mn.findIndex(x => x < ATT_NOON); const pmI = mn.findIndex(x => x >= ATT_NOON && x < ATT_PM_END);
@@ -81,6 +81,8 @@ function attCalc(S, today, hh) {
       if (!amS) { if (co.am) amS = 'off'; else if (v.am) amS = stf('am'); else if (past || aftStarted) amS = off ? 'off' : stf('am'); amNew = !!amS; }
       const duty = !!(v.am && S.duty[attWeekKey(d)] && S.duty[attWeekKey(d)] === attTeamKey(u) && attMin(v.am) <= attMin(c.inTime || '07:30') - ATT_DUTY_EARLY);
       if (amS) rows.push({d, ses: 'am', mid, u, v, s: amS, duty, done: !amNew});
+      // 🧹 21/12: Quản lý chọn team trực nhật SAU khi buổi sáng đã tính → vẫn cộng bù +1 cho người vào ≤ 07:15 (chỉ HÔM NAY, 1 lần — dutyD đánh dấu)
+      if (amS && !amNew && duty && !prev.dutyD && d === today) rows.push({d, ses: 'duty', mid, u, v, s: 'duty', duty: true, done: false});
       if (!amS) return;
       if (prev.aoS) rows.push({d, ses: 'ao', mid, u, v, s: prev.aoS, done: true});
       else if (co.am) rows.push({d, ses: 'ao', mid, u, v, s: 'off', done: false});
@@ -104,13 +106,14 @@ function attApply(S, todo, apply) {
     const uu = S.users.find(x => x.id === uid) || {}, toSale = uu.role !== 'general_manager';
     const cur = Object.assign({}, obj(store.get('attBal/' + uid))); let left = Number(cur.left) || 0, streak = Number(cur.streak) || 0, vip = Number(cur.vip) || 0, gained = 0;
     const left0 = left;
-    L.forEach(r => { if (r.s === 'absent') { streak = 0; return; } if (['off', 'skip', 'pass'].includes(r.s)) return; if (r.duty) left += 1;
+    L.forEach(r => { if (r.ses === 'duty') { left += 1; return; } // chỉ cộng bù trực nhật, không đổi chuỗi
+      if (r.s === 'absent') { streak = 0; return; } if (['off', 'skip', 'pass'].includes(r.s)) return; if (r.duty) left += 1;
       if (r.s === 'ok') { if (r.ses === 'am' || r.ses === 'pm') { left += 1; streak += 1; if (streak >= ATT_VIP_STREAK) { gained += 1; streak = 0; } } }
       else { left = Math.max(-maxNeg, left - 2); streak = 0; } });
     cur.left = left; cur.streak = streak; cur.vip = toSale ? vip : vip + gained;
     const up = {}; up['attBal/' + uid] = cur;
     if (gained && toSale) up[`luckyBonus/${uid}/left`] = (Number(store.get(`luckyBonus/${uid}/left`)) || 0) + gained;
-    L.forEach(r => { const k = `attDays/${r.d}/${uid}/`; up[k + r.ses] = r.v[ATT_VKEY[r.ses]] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = attPts(r); if (r.duty) up[k + 'dutyD'] = 1; if (r.early) up[k + r.ses + 'E'] = r.early;
+    L.forEach(r => { const k = `attDays/${r.d}/${uid}/`; if (r.ses === 'duty') { up[k + 'dutyD'] = 1; up[k + 'dutyAt'] = now; return; } up[k + r.ses] = r.v[ATT_VKEY[r.ses]] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = attPts(r); if (r.duty) up[k + 'dutyD'] = 1; if (r.early) up[k + r.ses + 'E'] = r.early;
       if (r.pass) { up[`earlyPasses/${uid}/${r.pass}/used`] = r.d; up[`earlyPasses/${uid}/${r.pass}/usedAt`] = now; } up[k + 'mid'] = r.mid; up[k + 'at'] = now; up[k + 'by'] = '🤖 VPS'; });
     if (apply) store.update('/', up, 'attauto');
     out.push({u: uu.name || uid, rows: L.map(r => `${r.d.slice(5)} ${r.ses}:${r.s}${r.duty ? '+trực' : ''}`).join(' '), left: `${left0}→${left}`, gained: gained || undefined});
