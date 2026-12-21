@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21p';
+window.__APP_BUILD = '2026-12-21q';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -16207,7 +16207,7 @@ function renderMktMyLeadsList(){
 function mktYesterday(){ const d = new Date(nowMs()); d.setDate(d.getDate()-1); return toLocalDateStr(d); }
 // Các ngày MKT PHẢI có báo cáo: từ ngày bắt đầu tính (01/10/2026, hoặc NGÀY TẠO TÀI KHOẢN nếu là người
 // mới vào sau) cho tới HÔM QUA. Thiếu bất kỳ ngày nào → khoá Nhập data.
-function mktMissingReportDates(user){
+function mktMissingReportDates(user, forTeam){ // forTeam: xét để khoá ĐỒNG ĐỘI → bỏ qua phần bảng bài đăng (21/12)
   if(!user || !['mkt','mkt_manager'].includes(user.role) || userNoReport(user)) return [];
   if(!mktReportsLoaded) return []; // chưa tải xong báo cáo → không khoá vội
   let start = MKT_REPORT_LOCK_FROM;
@@ -16217,7 +16217,8 @@ function mktMissingReportDates(user){
   if(start > y) return [];
   const done = new Set(state.mktReports.filter(r=>r.userId===user.id).map(r=>r.date));
   // 📝 21/12: báo cáo từ MP_REQUIRE_FROM (20/12) mà bảng bài đăng chưa điền đủ → coi như CHƯA NỘP (khoá nhập data đến khi bổ sung + cập nhật)
-  if(typeof mpPostsLoaded!=='undefined' && mpPostsLoaded) Array.from(done).forEach(d=>{ if(d >= MP_REQUIRE_FROM && mpRequireProblem(user, d)) done.delete(d); });
+  // 21/12 14:50: thiếu bảng bài đăng chỉ khoá CHÍNH NGƯỜI ĐÓ, không khoá đồng đội (đã nộp báo cáo thì team không bị ảnh hưởng khi bạn sửa / bổ sung bảng)
+  if(!forTeam && typeof mpPostsLoaded!=='undefined' && mpPostsLoaded) Array.from(done).forEach(d=>{ if(d >= MP_REQUIRE_FROM && mpRequireProblem(user, d)) done.delete(d); });
   Object.keys((mktPassUsed||{})[user.id] || {}).forEach(d=>done.add(d)); // 🛡️ ngày đã dùng thẻ miễn khoá → coi như đủ
   const out = []; const d = new Date(start+'T00:00:00'); let guard = 0;
   while(toLocalDateStr(d) <= y && guard++ < 800){ const ds = toLocalDateStr(d); if(!done.has(ds)) out.push(ds); d.setDate(d.getDate()+1); }
@@ -16231,7 +16232,7 @@ function mktTeamMembers(user){
   return state.users.filter(x=>x.id!==user.id && ['mkt','mkt_manager'].includes(x.role) && x.mktBranchId===user.mktBranchId && !userInactive(x));
 }
 function mktTeamLockInfo(user){
-  return mktTeamMembers(user).map(m=>({u:m, dates: mktMissingReportDates(m)})).filter(x=>x.dates.length)
+  return mktTeamMembers(user).map(m=>({u:m, dates: mktMissingReportDates(m, true)})).filter(x=>x.dates.length)
     .sort((a,b)=>b.dates.length-a.dates.length || a.u.name.localeCompare(b.u.name,'vi'));
 }
 // Lý do bị khoá (null = được nhập)
@@ -19214,7 +19215,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21p';
+const APP_BUILD = '2026-12-21q';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
