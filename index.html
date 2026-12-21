@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21n';
+window.__APP_BUILD = '2026-12-21o';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14792,7 +14792,7 @@ function mpRequireProblem(u, date){ if(!u || !['mkt','mkt_manager'].includes(u.r
   const L = state.mktPosts.filter(p=>p.uid===u.id && p.date===date);
   if(!L.length) return 'điền ít nhất 1 bài vào bảng "📝 Bài đăng — chấm điểm" (bấm + Thêm bài).';
   for(const [i, p] of L.entries()){ const miss = [];
-    if(!String(p.link||'').trim()) miss.push('link'); if(!(Number(((p.sc||{}).self||{}).m) >= 1)) miss.push('tự chấm thumbnail'); MP_PARTS.forEach(([f, k, lb])=>{ if(!String(p[f]||'').trim()) miss.push(lb.toLowerCase()); if(!(Number(((p.sc||{}).self||{})[k]) >= 1)) miss.push('tự chấm ' + lb.toLowerCase()); });
+    if(!String(p.link||'').trim()) miss.push('link'); if(!(Number(((p.sc||{}).self||{}).m) >= 1)) miss.push('tự chấm thumbnail'); MP_PARTS.forEach(([f, k, lb])=>{ if(f!=='title' && !String(p[f]||'').trim()) miss.push(lb.toLowerCase()); /* 21/12: tiêu đề máy chủ tự điền sau từ link → không bắt khi nộp */ if(!(Number(((p.sc||{}).self||{})[k]) >= 1)) miss.push('tự chấm ' + lb.toLowerCase()); });
     if(miss.length) return `bài ${i + 1} trong bảng bài đăng còn thiếu: ${miss.join(', ')}.`; }
   return ''; }
 // ✨ Bảng bài đăng là nguồn duy nhất: tự điền số bài theo kênh + ô link của báo cáo ngày (từ 21/12) → không phải điền 2 lần
@@ -19214,7 +19214,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21n';
+const APP_BUILD = '2026-12-21o';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
