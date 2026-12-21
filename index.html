@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21e';
+window.__APP_BUILD = '2026-12-21f';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14686,25 +14686,28 @@ function mpDel(id){ const p = state.mktPosts.find(x=>x.id===id); const me = curr
 function mpLinkHtml(url){ const u = String(url||'').trim(); if(!u) return ''; const href = /^https?:\/\//i.test(u) ? u : 'https://' + u;
   let host = ''; try{ host = new URL(href).hostname.replace(/^www\./, ''); }catch(e){ host = u.slice(0, 30); }
   return `<a href="${escHtml(href)}" target="_blank" rel="noopener" style="font-weight:700; word-break:break-all; color:#4F8CFF;">🔗 Xem bài · ${escHtml(host)}</a>`; }
-function mpAvgHtml(p){ return 'Điểm TB: ' + MP_WHO.map(([w, lb])=>`${lb} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
+function mpAvgHtml(p){ return 'TB: ' + MP_WHO.map(([w])=>`${({self:'Tự',team:'Team',gm:'Chung'})[w]} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
 function mpSelHtml(p, who, k){ const v = Number((((p.sc||{})[who])||{})[k]) || '';
   if(!mpCanScore(p, who)) return `<b style="min-width:18px; display:inline-block; text-align:center; ${v ? (v>=8 ? 'color:var(--success);' : v<=5 ? 'color:var(--danger);' : '') : 'color:var(--ink-soft);'}">${v || '—'}</b>`;
-  return `<select style="width:auto !important; min-height:0 !important; padding:2px 4px !important; font-size:13px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'sc/${who}/${k}', this.value ? Number(this.value) : null)"><option value="">–</option>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}</option>`).join('')}</select>`; }
+  return `<select style="width:auto !important; min-height:0 !important; height:24px !important; padding:0 2px !important; font-size:12px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'sc/${who}/${k}', this.value ? Number(this.value) : null)"><option value="">–</option>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}</option>`).join('')}</select>`; }
 function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me.id && !(opts && opts.readOnlyText));
-  const ta = (f, rows, ph)=> own ? `<textarea data-f="${f}" rows="${rows}" placeholder="Chép ${ph.toLowerCase()} bài đăng" style="width:100%; min-width:170px; font-size:13px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', '${f}', this.value.trim())">${escHtml(p[f]||'')}</textarea>`
-    : `<div style="white-space:pre-wrap; font-size:13px; min-width:150px; max-height:170px; overflow:auto;">${p[f] ? escHtml(p[f]) : '<span style="color:var(--ink-soft);">—</span>'}</div>`;
-  const scores = k=>`<div style="display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--ink-soft); margin-top:6px; align-items:center;">${MP_WHO.map(([w, lb])=>`<span style="white-space:nowrap;">${lb} ${mpSelHtml(p, w, k)}</span>`).join('')}</div>`;
+  const IN = 'width:100%; min-width:150px; height:34px !important; min-height:34px !important; padding:4px 8px !important; font-size:13px; box-sizing:border-box;';
+  const ta = (f, rows, ph)=> own ? `<input data-f="${f}" value="${escHtml(p[f]||'')}" placeholder="${ph}" title="${escHtml(p[f]||'')}" style="${IN}" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', '${f}', this.value.trim()); this.title = this.value">`
+    : `<div title="${escHtml(p[f]||'')}" style="font-size:13px; min-width:150px; max-width:260px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:34px; cursor:${p[f] ? 'help' : 'default'};" onclick="this.style.whiteSpace = this.style.whiteSpace==='normal' ? 'nowrap' : 'normal'; this.style.lineHeight = this.style.whiteSpace==='normal' ? '1.4' : '34px'">${p[f] ? escHtml(p[f]) : '<span style="color:var(--ink-soft);">—</span>'}</div>`;
+  const SL = {self: 'Tự', team: 'Team', gm: 'Chung'};
+  const scores = k=>`<div style="display:flex; gap:6px; flex-wrap:nowrap; font-size:11.5px; color:var(--ink-soft); margin-top:4px; align-items:center; white-space:nowrap;">${MP_WHO.map(([w])=>`<span>${SL[w]} ${mpSelHtml(p, w, k)}</span>`).join('')}</div>`;
   const lbOf = { self: escHtml((p.name || 'MKT')), team: 'QL team' + ((p.by||{}).team ? ` (${escHtml((p.by||{}).team)})` : ''), gm: 'QL chung' + ((p.by||{}).gm ? ` (${escHtml((p.by||{}).gm)})` : '') };
   const noteLine = w=>{ const v = (p.note||{})[w] || '';
-    if(mpCanScore(p, w)) return `<div style="display:flex; gap:4px; align-items:center; margin:3px 0;"><b style="font-size:12px; white-space:nowrap;">${w==='self' ? 'Tôi' : lbOf[w]}:</b><input value="${escHtml(v)}" placeholder="ghi chú…" style="min-width:140px; font-size:12.5px; padding:3px 6px !important; min-height:0 !important;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'note/${w}', this.value.trim())"></div>`;
+    if(mpCanScore(p, w)) return `<div style="display:flex; gap:4px; align-items:center; margin:3px 0;"><b style="font-size:12px; white-space:nowrap;">${w==='self' ? 'Tôi' : lbOf[w]}:</b><input value="${escHtml(v)}" placeholder="ghi chú…" style="min-width:140px; height:34px !important; min-height:34px !important; font-size:12.5px; padding:4px 8px !important;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'note/${w}', this.value.trim())"></div>`;
     return v ? `<div style="font-size:12.5px; margin:3px 0;"><b>${lbOf[w]}:</b> ${escHtml(v)}</div>` : ''; };
   const notes = MP_WHO.map(([w])=>noteLine(w)).join('');
   return `<tr data-mp="${p.id}" style="vertical-align:top;">
     ${opts && opts.showWho ? `<td data-label="Người" style="white-space:nowrap;"><b>${escHtml(p.name||'')}</b><div style="font-size:11.5px; color:var(--ink-soft);">${p.date ? fmtDate(p.date).slice(0,5) : ''}</div></td>` : ''}
-    <td data-label="Link bài">${own ? `<input data-f="link" value="${escHtml(p.link||'')}" placeholder="Dán link bài đăng" style="min-width:160px; font-size:13px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'link', this.value.trim()); this.parentNode.querySelector('.mp-open').innerHTML = mpLinkHtml(this.value)"><div class="mp-open" style="margin-top:4px;">${mpLinkHtml(p.link)}</div>` : (mpLinkHtml(p.link) || '<span style="color:var(--ink-soft);">—</span>')}
-      <div class="mp-avg" style="font-size:11.5px; color:var(--ink-soft); margin-top:6px;">${mpAvgHtml(p)}</div>${own ? `<button class="btn-ghost" style="margin-top:6px; font-size:12px; padding:3px 8px; color:var(--danger);" onclick="mpDel('${p.id}')">Xoá bài</button>` : ''}</td>
+    <td data-label="Link bài">${own ? `<input data-f="link" value="${escHtml(p.link||'')}" placeholder="Dán link bài đăng" style="${IN}" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'link', this.value.trim()); this.parentNode.querySelector('.mp-open').innerHTML = mpLinkHtml(this.value)"><div class="mp-open" style="margin-top:4px; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px;">${mpLinkHtml(p.link)}</div>` : `<div style="font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px;">${mpLinkHtml(p.link) || '<span style="color:var(--ink-soft);">—</span>'}</div>`}
+      <div class="mp-avg" style="font-size:11px; color:var(--ink-soft); margin-top:4px; white-space:nowrap;">${mpAvgHtml(p)}</div></td>
     ${MP_PARTS.map(([f, k, lb])=>`<td data-label="${lb}">${ta(f, f==='body' ? 4 : 2, lb)}${scores(k)}</td>`).join('')}
-    <td data-label="Ghi chú" style="min-width:190px;">${notes || '<span style="color:var(--ink-soft); font-size:12.5px;">—</span>'}</td></tr>`; }
+    <td data-label="Ghi chú" style="min-width:190px;">${notes || '<span style="color:var(--ink-soft); font-size:12.5px;">—</span>'}</td>
+    <td data-label="" style="width:1%; white-space:nowrap;">${own ? `<button class="btn-ghost" title="Xoá bài" style="height:34px; padding:0 10px; color:var(--danger);" onclick="mpDel('${p.id}')">✕</button>` : ''}</td></tr>`; }
 // 📝 Bắt buộc điền bảng bài đăng khi nộp báo cáo — CHỈ từ báo cáo ngày 21/12 trở đi (các ngày trước / nộp bù ngày cũ không bắt)
 const MP_REQUIRE_FROM = '2026-12-21'; let mpInlineOn = false;
 function mpRequireProblem(u, date){ if(!u || !['mkt','mkt_manager'].includes(u.role) || !date || date < MP_REQUIRE_FROM) return '';
@@ -14732,7 +14735,7 @@ function mpSyncReport(){ const me = currentUser(); const box = document.getEleme
   const sm = document.getElementById('mpChSum'); if(sm){ const n = parsed.byCh; const bad = parsed.invalid.length;
     sm.innerHTML = [['#FF4D7E','TikTok',n.tiktok.length],['#4F8CFF','Facebook',n.facebook.length],['#2ECCB5','Zalo',n.zalo.length]].map(([c,l,v])=>`<span class="mr-linkchip"><span class="mr-dot" style="background:${c}; margin-right:2px;"></span>${l} <b>${v}</b> bài</span>`).join('') + (bad ? `<span style="color:var(--danger); font-size:12.5px; margin-left:6px;">⛔ ${bad} link không phải TikTok / Facebook / Zalo</span>` : '') + `<span style="font-size:12px; color:var(--ink-soft); margin-left:6px;">— tự đếm theo link trong bảng</span>`; } }
 function mpTableHtml(list, opts){ if(!list.length) return `<div class="empty-note" style="padding:14px;">${(opts && opts.empty) || 'Chưa có bài nào.'}</div>`;
-  return `<div class="table-wrap mp-wrap"><table class="rtable"><thead><tr>${opts && opts.showWho ? '<th>Người</th>' : ''}<th>Link bài</th><th>Tiêu đề</th><th>Hook</th><th>Nội dung</th><th>Ghi chú</th></tr></thead><tbody>${list.map(p=>mpRowHtml(p, opts)).join('')}</tbody></table></div>`; }
+  return `<div class="table-wrap mp-wrap"><table class="rtable"><thead><tr>${opts && opts.showWho ? '<th>Người</th>' : ''}<th>Link bài</th><th>Tiêu đề</th><th>Hook</th><th>Nội dung</th><th>Ghi chú</th><th></th></tr></thead><tbody>${list.map(p=>mpRowHtml(p, opts)).join('')}</tbody></table></div>`; }
 function mpRenderMine(){ const me = currentUser(); if(!me) return;
   const date = (document.getElementById('mr_date')||{}).value || todayStr(), show = ['mkt','mkt_manager'].includes(me.role), inline = show && date >= MP_REQUIRE_FROM;
   const card = document.getElementById('mpMineCard'), inl = document.getElementById('mpInline');
@@ -19114,7 +19117,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21e';
+const APP_BUILD = '2026-12-21f';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
