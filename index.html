@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21x';
+window.__APP_BUILD = '2026-12-21y';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14682,7 +14682,7 @@ function mpTeamPendingCheck(){ const me = currentUser(); let pill = document.get
   if(!me || !(me.role==='mkt_manager' || mpGmReminder(me))){ if(pill) pill.remove(); return; }
   const L = mpTeamPending(); if(!L.length){ if(pill) pill.remove(); mpPendSeen = 0; return; }
   if(!pill){ pill = document.createElement('button'); pill.id = 'mpPendPill'; pill.className = 'urg-approve-pill'; pill.style.bottom = 'calc(72px + env(safe-area-inset-bottom, 0px))'; pill.style.borderColor = '#4F8CFF';
-    pill.onclick = ()=>{ const m = currentUser(); mpF = {range: '30', team: m && m.role==='mkt_manager' && m.mktBranchId ? m.mktBranchId : 'all', uid: 'all'}; mraTab = 'posts'; goPage('mktReportsAdmin'); }; document.body.appendChild(pill); }
+    pill.onclick = ()=>{ const m = currentUser(); mraFrom = toLocalDateStr(new Date(nowMs() - 29*86400000)); mraTo = todayStr(); mraTeam = m && m.role==='mkt_manager' && m.mktBranchId ? m.mktBranchId : ''; mraMember = ''; mraTab = 'posts'; goPage('mktReportsAdmin'); }; document.body.appendChild(pill); }
   const who = Array.from(new Set(L.map(p=>p.name).filter(Boolean)));
   pill.innerHTML = `📝 <b>${L.length}</b> bài chưa chấm${who.length ? ' — ' + escHtml(who.slice(0, 2).join(', ')) + (who.length > 2 ? '…' : '') : ''}`;
   if(L.length > mpPendSeen && mpPendSeen >= 0) showToast(`📝 Có ${L.length} bài đăng MKT chưa chấm — bấm nút góc màn hình để chấm`);
@@ -14868,20 +14868,10 @@ function mpRenderMine(){ const me = currentUser(); if(!me) return;
     ${others.length ? `<details style="margin-top:16px;"><summary style="cursor:pointer; font-weight:700;">👀 Bài của các bạn khác ngày này (${others.length}) — xem để rút kinh nghiệm</summary><div style="margin-top:8px;">${mpTableHtml(others, {showWho: true})}</div></details>` : ''}`;
   mpSyncReport(); mpAddBtnState(); }
 // 21/12: tab Chấm bài đăng hiện TOÀN BỘ bài của mọi team cho mọi vai trò (chỉ chấm được cột của mình) — bộ lọc riêng: khoảng ngày · team · người
-let mpF = {range: '7', team: 'all', uid: 'all'};
-function mpFSet(k, v){ mpF[k] = v; if(k==='team') mpF.uid = 'all'; renderMktReportsAdmin(); }
-function mpAdminHtml(){ const teams = (state.mktBranches||[]).slice().sort((a,b)=>(a.name||'').localeCompare(b.name||'','vi'));
-  const people = state.users.filter(u=>['mkt','mkt_manager'].includes(u.role) && !userInactive(u) && (mpF.team==='all' || u.mktBranchId===mpF.team)).sort((a,b)=>(a.name||'').localeCompare(b.name||'','vi'));
-  const today = todayStr(), from = mpF.range==='all' ? '0000' : mpF.range==='today' ? today : mpF.range==='yday' ? toLocalDateStr(new Date(nowMs() - 86400000)) : toLocalDateStr(new Date(nowMs() - (Number(mpF.range) - 1)*86400000));
-  const to = mpF.range==='yday' ? from : today;
-  const uTeam = id=>((state.users.find(u=>u.id===id)||{}).mktBranchId);
-  const members = state.users.filter(u=>['mkt','mkt_manager'].includes(u.role) && (mpF.team==='all' || u.mktBranchId===mpF.team) && (mpF.uid==='all' || u.id===mpF.uid));
-  const ids = new Set(members.map(u=>u.id)), dates = null;
-  const sel = (k, opts)=>`<select onchange="mpFSet('${k}', this.value)" style="width:auto !important; min-height:0 !important; height:32px !important; padding:2px 6px !important;">${opts.map(([v, l])=>`<option value="${escHtml(v)}" ${mpF[k]===v ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select>`;
-  const bar = `<div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0 4px; font-size:13px;">
-    <span>Ngày:</span>${sel('range', [['today','Hôm nay'],['yday','Hôm qua'],['7','7 ngày'],['30','30 ngày'],['all','Tất cả']])}
-    <span>Team:</span>${sel('team', [['all','Tất cả team']].concat(teams.map(t=>[t.id, t.name||t.id])))}
-    <span>Người:</span>${sel('uid', [['all','Tất cả']].concat(people.map(u=>[u.id, u.name||u.id])))}</div>`;
+// 21/12 16:31: tab Chấm bài đăng dùng CHUNG bộ lọc của trang (Từ ngày – Đến ngày · Team MKT · Thành viên) — không còn bộ lọc riêng
+function mpAdminHtml(){ mraDefault(); const today = todayStr(), from = mraFrom || today, to = mraTo || today;
+  const members = state.users.filter(u=>['mkt','mkt_manager'].includes(u.role) && (!mraTeam || u.mktBranchId===mraTeam) && (!mraMember || u.id===mraMember));
+  const ids = new Set(members.map(u=>u.id)), bar = '';
   const list = state.mktPosts.filter(p=>ids.has(p.uid) && p.date >= from && p.date <= to && (p.title || p.hook || p.body || p.link)).sort((a,b)=>(b.date||'').localeCompare(a.date||'') || (a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
   const me = currentUser(), mine = me && me.role==='mkt_manager' ? 'team' : 'gm';
   const todo = list.filter(p=>mpCanScore(p, mine) && mpAvg(p, mine)==null).length;
@@ -19251,7 +19241,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21x';
+const APP_BUILD = '2026-12-21y';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
