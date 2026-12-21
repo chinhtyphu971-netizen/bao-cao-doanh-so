@@ -76,11 +76,11 @@ const cnt = x => num(obj(obj(x).summary).total_count);
 // Trả {n, like, cmt, share, cover, caption, src:'fbapi', ch} · null = không phải bài của Page đã kết nối
 async function fetchPost(link) {
   if (!pages.length) return null;
-  // 21/12: tiết kiệm hạn mức Facebook (app dùng chung với FB-CRM): CHỈ tải lại danh sách bài khi có link chưa khớp, tối đa 30 phút/lần
+  // 21/12: tiết kiệm hạn mức Facebook (app dùng chung với FB-CRM): CHỈ tải lại danh sách bài khi có link chưa khớp, tối đa 2 giờ/lần
   if (!cache.at) await refreshCache().catch(() => {});
   let keys = keysOf(link); if (/\/share\/|fb\.watch|\/l\.php/i.test(link) || !keys.size) keys = keysOf(await expand(link));
   const find = () => cache.items.find(x => [...keys].some(k => x.keys.has(k)));
-  let it = find(); if (!it && Date.now() - cache.at > 30 * 60000) { await refreshCache().catch(() => {}); it = find(); }
+  let it = find(); if (!it && Date.now() - cache.at > 2 * 3600000) { await refreshCache().catch(() => {}); it = find(); }
   if (!it) return null;
   if (it.kind === 'video') {
     const v = await gget(it.id, it.token, {fields: 'description,title,picture,thumbnails{uri,is_preferred},likes.summary(true).limit(0),comments.summary(true).limit(0)'});
