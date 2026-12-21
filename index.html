@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-21u';
+window.__APP_BUILD = '2026-12-21v';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14736,7 +14736,9 @@ function mpDel(id){ const p = state.mktPosts.find(x=>x.id===id); const me = curr
   askConfirm('Xoá bài này khỏi bảng?', (p.title || p.link || 'Bài chưa điền') + '', ()=>{ state.mktPosts = state.mktPosts.filter(x=>x.id!==id); mpFocusAt = 0; mpRenderMine(); fbRoot.child('mktPosts/' + id).remove().catch(e=>showToast('Chưa xoá được: ' + (e && e.message || e))); }); }
 function mpLinkHtml(url){ const u = String(url||'').trim(); if(!u) return ''; const href = /^https?:\/\//i.test(u) ? u : 'https://' + u;
   let host = ''; try{ host = new URL(href).hostname.replace(/^www\./, ''); }catch(e){ host = u.slice(0, 30); }
-  return `<a href="${escHtml(href)}" title="${escHtml(href)}" target="_blank" rel="noopener" style="font-weight:700; color:#4F8CFF;">🔗 Xem bài · ${escHtml(host)}</a>`; }
+  // 21/12: mỗi nền tảng 1 màu (cùng màu chip kênh ở báo cáo): TikTok hồng · Facebook xanh dương · Zalo xanh ngọc · khác xám
+  const h = host.toLowerCase(), [c, lb] = /tiktok/.test(h) ? ['#FF4D7E', 'TikTok'] : /facebook|fb\.(watch|com|me)/.test(h) ? ['#4F8CFF', 'Facebook'] : /zalo/.test(h) ? ['#2ECCB5', 'Zalo'] : ['#9AA4B2', host];
+  return `<a href="${escHtml(href)}" title="${escHtml(href)}" target="_blank" rel="noopener" style="font-weight:700; color:${c};">🔗 Xem bài · ${escHtml(lb)}</a>`; }
 // 👁 lượt xem tự lấy (máy chủ, mỗi giờ với bài mới — xem vps/viewscrape.js)
 function mpViewsHtml(p){ const v = p.views || {}; if(v.n==null) return v.err && p.link ? `<span title="${escHtml(v.err)}" style="color:var(--ink-soft);">👁 chưa lấy được</span>` : (p.link ? '<span style="color:var(--ink-soft);">👁 đang chờ lấy…</span>' : '');
   const f = n=>Number(n||0).toLocaleString('vi-VN'); let rate = '';
@@ -19236,7 +19238,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-21u';
+const APP_BUILD = '2026-12-21v';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
