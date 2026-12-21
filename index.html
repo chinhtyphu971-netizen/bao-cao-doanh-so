@@ -14668,18 +14668,20 @@ function checkMpScoreNotice(){ try{ const u = currentUser(); const n = u && u.mp
   if(nowMs() - n.at > 3*86400000) return;
   breakBellShow('📝', 'Quản lý chung đã chấm bài của bạn', `Bài ${n.title ? '"' + n.title + '"' : ''}${n.date ? ' ngày ' + fmtDate(n.date).slice(0,5) : ''}: điểm trung bình ${n.avg==null ? '—' : String(n.avg).replace('.', ',')}/10.${n.note ? ' Nhận xét: ' + n.note + '.' : ''} Xem chi tiết ở Nộp báo cáo → bảng bài đăng ngày đó.`); }catch(e){ console.error(e); } }
 // 🔔 21/12: Quản lý team MKT — có bài của bạn trong team (14 ngày gần đây) chưa chấm → nút nhắc ở góc màn hình, bấm vào mở trang chấm
-function mpTeamPending(){ const me = currentUser(); if(!me || me.role!=='mkt_manager' || !me.mktBranchId) return [];
+// + Quản lý chung tên "chính" (anh Thiện 21/12): bài chưa có điểm QL chung → cũng hiện nút nhắc chấm
+function mpGmReminder(me){ return !!(me && me.role==='general_manager' && String(me.name||'').trim().toLowerCase()==='chính'); }
+function mpTeamPending(){ const me = currentUser(); if(!me) return []; const w = me.role==='mkt_manager' && me.mktBranchId ? 'team' : (mpGmReminder(me) ? 'gm' : null); if(!w) return [];
   const from = toLocalDateStr(new Date(nowMs() - 14*86400000));
-  return state.mktPosts.filter(p=>p.date >= from && p.date <= todayStr() && mpCanScore(p, 'team') && (p.title || p.hook || p.body) && mpAvg(p, 'team')==null); }
+  return state.mktPosts.filter(p=>p.date >= from && p.date <= todayStr() && mpCanScore(p, w) && (p.title || p.hook || p.body) && mpAvg(p, w)==null); }
 let mpPendSeen = -1;
 function mpTeamPendingCheck(){ const me = currentUser(); let pill = document.getElementById('mpPendPill');
-  if(!me || me.role!=='mkt_manager'){ if(pill) pill.remove(); return; }
+  if(!me || !(me.role==='mkt_manager' || mpGmReminder(me))){ if(pill) pill.remove(); return; }
   const L = mpTeamPending(); if(!L.length){ if(pill) pill.remove(); mpPendSeen = 0; return; }
   if(!pill){ pill = document.createElement('button'); pill.id = 'mpPendPill'; pill.className = 'urg-approve-pill'; pill.style.bottom = 'calc(72px + env(safe-area-inset-bottom, 0px))'; pill.style.borderColor = '#4F8CFF';
     pill.onclick = ()=>{ const ds = L.map(p=>p.date).sort(); mraFrom = ds[0]; mraTo = todayStr(); mraTab = 'posts'; goPage('mktReportsAdmin'); }; document.body.appendChild(pill); }
   const who = Array.from(new Set(L.map(p=>p.name).filter(Boolean)));
   pill.innerHTML = `📝 <b>${L.length}</b> bài chưa chấm${who.length ? ' — ' + escHtml(who.slice(0, 2).join(', ')) + (who.length > 2 ? '…' : '') : ''}`;
-  if(L.length > mpPendSeen && mpPendSeen >= 0) showToast(`📝 Team có ${L.length} bài đăng chưa chấm — bấm nút góc màn hình để chấm`);
+  if(L.length > mpPendSeen && mpPendSeen >= 0) showToast(`📝 Có ${L.length} bài đăng MKT chưa chấm — bấm nút góc màn hình để chấm`);
   mpPendSeen = L.length; }
 function mpRefreshSoon(){ if(mpRefreshTmr) clearTimeout(mpRefreshTmr); mpRefreshTmr = setTimeout(()=>{ mpRefreshTmr = null; if(mpEditing()) return mpRefreshSoon();
   if(currentPageId==='mktReport') mpRenderMine(); else if(currentPageId==='mktReportsAdmin' && mraTab==='posts'){ const sy = window.scrollY; renderMktReportsAdmin(); window.scrollTo(0, sy); } }, 600); }
@@ -14700,7 +14702,7 @@ function mpSave(id, path, val){ const me = currentUser(); if(!me || !fbRoot) ret
   const seg = path.split('/'); let o = p; for(let i=0;i<seg.length-1;i++){ o[seg[i]] = o[seg[i]] || {}; o = o[seg[i]]; } if(empty) delete o[seg[seg.length-1]]; else o[seg[seg.length-1]] = val;
   if(path==='link') mpSyncReport();
   if(me.role==='general_manager' && /^(sc|note)\/gm(\/|$)/.test(path) && p.uid!==me.id) mpNotifyOwnerSoon(p);
-  if(/^sc\/team\//.test(path)) try{ mpTeamPendingCheck(); }catch(e){}
+  if(/^sc\/(team|gm)\//.test(path)) try{ mpTeamPendingCheck(); }catch(e){}
   if(/^sc\//.test(path)){ const row = document.querySelector(`[data-mp="${id}"] .mp-avg`); if(row) row.innerHTML = mpAvgHtml(p); } }
 function mpAdd(){ const me = currentUser(); if(!me || !fbRoot) return; const date = (document.getElementById('mr_date')||{}).value || todayStr();
   const id = 'mp_' + uid(); const rec = {id, date, uid: me.id, name: me.name || '', mktBranchId: me.mktBranchId || null, at: nowMs()};
