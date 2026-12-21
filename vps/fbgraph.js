@@ -29,9 +29,9 @@ async function connect(userToken) {
     (j.data || []).forEach(p => { if (p && p.id && p.access_token) out.push({id: String(p.id), name: p.name || p.id, token: p.access_token}); });
     after = j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after; } while (after && ++guard < 10);
   if (!out.length) throw new Error('Mã này không quản trị Page nào (hoặc thiếu quyền pages_show_list).');
-  pages = out; connectedAt = Date.now(); lastErr = null; cache.at = 0; save(); publish();
+  const keep = pages.filter(p => !out.some(x => x.id === p.id)); pages = keep.concat(out); connectedAt = Date.now(); /* 21/12: GỘP với Page đã kết nối trước (nhiều tài khoản FB quản trị các Page khác nhau) */ lastErr = null; cache.at = 0; save(); publish();
   refreshCache().catch(() => {});
-  return {pages: pages.map(p => ({id: p.id, name: p.name}))};
+  return {pages: pages.map(p => ({id: p.id, name: p.name})), added: out.map(p => p.name)};
 }
 
 function keysOf(...xs) { const k = new Set(); xs.forEach(x => { const s = String(x || ''); (s.match(/\d{8,}/g) || []).forEach(n => k.add(n)); (s.match(/pfbid\w+/g) || []).forEach(n => k.add(n)); }); return k; }

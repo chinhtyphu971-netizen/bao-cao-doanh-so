@@ -18,9 +18,11 @@ module.exports = async function (t) {
     return {ok: false, status: 404, json: async () => ({error: {message: 'no ' + p}})}; };
   try {
     let e = null; try { await F.connect('ngắn'); } catch (x) { e = x.message; } t.ok(/không đúng dạng/.test(e), 'mã sai dạng → báo lỗi dễ hiểu');
+    F._test._set([{id: '111', name: 'Page cũ', token: 'OLD'}], []);
     const r = await F.connect('U'.repeat(50));
-    t.eq(r.pages.map(p => p.name), ['Kho Sỉ Trend Nữ'], 'dán mã người dùng → lấy được danh sách Page');
-    t.ok(!JSON.stringify(st.get('sysFb') || {}).includes('PT1') && JSON.parse(fs.readFileSync(path.join(dir, 'fb-pages.json'), 'utf8')).pages[0].token === 'PT1', 'mã Trang chỉ lưu file riêng trên VPS, không ghi vào dữ liệu app');
+    t.eq(r.pages.map(p => p.name), ['Page cũ', 'Kho Sỉ Trend Nữ'], 'kết nối thêm tài khoản FB khác → GỘP Page, không mất Page đã kết nối');
+    F._test._set(r.pages.filter(p => p.id !== '111').map(p => ({id: p.id, name: p.name, token: 'PT1'})), []);
+    t.ok(!JSON.stringify(st.get('sysFb') || {}).includes('PT1') && JSON.parse(fs.readFileSync(path.join(dir, 'fb-pages.json'), 'utf8')).pages.some(p => p.token === 'PT1'), 'mã Trang chỉ lưu file riêng trên VPS, không ghi vào dữ liệu app');
     await F.refreshCache();
     const a = await F.fetchPost('https://www.facebook.com/1228387243201757/posts/pfbid0abcXYZ?mibextid=x');
     t.ok(a && a.n === 321 && a.like === 15 && a.cmt === 4 && a.caption === 'Áo phao sỉ #xuongsi' && a.cover === 'https://scontent.x/a.jpg', 'link bài (pfbid) → tiêu đề + ảnh + lượt xem + tương tác');
