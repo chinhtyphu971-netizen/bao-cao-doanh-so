@@ -5,6 +5,7 @@
 // Ghi: mktPosts/{id}/views = {n, like, cmt, share, at, prevN, prevAt, ch} · lịch sử mktPostViews/{id}/{YYMMDDHH} = n
 // Lấy CHẬM (mỗi link cách nhau vài giây, mỗi lượt tối đa 8 link) — bị chặn liên tục thì tạm nghỉ 30 phút.
 'use strict';
+const fbgraph = require('./fbgraph'); // 🔗 21/12: bài Facebook trên Page đã kết nối → lấy qua API chính thức
 let store = null, busy = false, timer = null;
 const st = {runs: 0, ok: 0, fail: 0, lastErr: null, lastAt: 0, pausedUntil: 0, streak: 0};
 const H = 3600000, D = 24 * H;
@@ -55,7 +56,9 @@ function fbCaption(html) {
 async function fetchStats(link) {
   const ch = chanOf(link); if (!ch) return {err: 'Không phải link TikTok / Facebook'};
   const url = normUrl(link);
-  if (ch === 'facebook') { const r = await get(url); const v = r.status < 400 && parseFacebook(r.html); return v ? Object.assign({ch, src: 'page'}, v) : {err: 'Facebook không cho xem số (' + dbg(r) + ')'}; }
+  let fbErr = null;
+  if (ch === 'facebook') { try { const g = await fbgraph.fetchPost(url); if (g) return g.n != null ? g : Object.assign({err: 'Facebook chưa trả lượt xem (bài ' + (g.page || 'Page') + ')'}, g); } catch (e) { fbErr = 'Facebook API: ' + String(e && e.message || e).slice(0, 120); }
+    const r = await get(url); const v = r.status < 400 && parseFacebook(r.html); return v ? Object.assign({ch, src: 'page'}, v) : {err: (fbErr ? fbErr + ' · ' : '') + 'Facebook không cho xem số (' + dbg(r) + ')' + (fbErr ? '' : ' — bài không thuộc Page đã kết nối')}; }
   // TikTok: 1) trang video (máy tính) → 2) trang video (điện thoại) → 3) tikwm
   const tries = []; let block = false, zero = null; // trang trả 0 lượt xem thường là số giả (TikTok ẩn số) → thử cách khác trước, cùng lắm mới nhận 0
   for (const ua of [UA, UA_M]) { try { const r = await get(url, ua); const v = r.status < 400 && parseTikTok(r.html); if (v && v.n > 0) return Object.assign({ch, src: ua === UA ? 'page' : 'mobile'}, v); if (v) { zero = zero || Object.assign({ch, src: ua === UA ? 'page' : 'mobile'}, v); tries.push('trang báo 0'); continue; }
@@ -71,7 +74,7 @@ function duePosts(now, onlyNew) {
     if (!p || !p.link || !chanOf(p.link)) continue;
     const v = obj(p.views), born = Number(p.at) || Date.parse((p.date || '') + 'T12:00:00+07:00') || now;
     let wait = intervalFor(now - born); if (v.err && !v.n) wait = Math.max(wait, chanOf(p.link) === 'facebook' ? D : 3 * H); // lỗi / FB không có số → thử thưa hơn
-    const fresh = (v.link && v.link !== p.link) || (!v.at && !v.errAt); if (fresh) wait = 0; // link mới dán / vừa sửa → lấy ngay
+    const fresh = (v.link && v.link !== p.link) || (!v.at && !v.errAt) || (chanOf(p.link) === 'facebook' && fbgraph.connectedAt() > (Number(v.at || v.errAt) || 0)); if (fresh) wait = 0; // vừa kết nối Page Facebook → lấy lại ngay bài FB // link mới dán / vừa sửa → lấy ngay
     if (onlyNew && !fresh) continue;
     const last = Number(v.at || v.errAt) || 0;
     if (now - last >= wait) out.push({id, p, last});
@@ -94,7 +97,7 @@ async function tick() {
         const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, caption: c || (cur.link === p.link ? cur.caption : null) || null, coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
         up['mktPosts/' + id + '/views'] = v; up[`mktPostViews/${id}/${hourKey(t)}`] = r.n; st.ok++; st.streak = 0;
       } else {
-        up['mktPosts/' + id + '/views'] = Object.assign({}, cur, {err: r.err, errAt: t, link: cur.link || p.link}); st.fail++; st.lastErr = r.err;
+        up['mktPosts/' + id + '/views'] = Object.assign({}, cur, {err: r.err, errAt: t, link: cur.link || p.link}, r.cover ? {cover: r.cover, coverAt: t, link: p.link} : {}); // FB: có ảnh nhưng chưa có lượt xem → vẫn hiện ảnh st.fail++; st.lastErr = r.err;
         if (r.block) { st.streak++; if (st.streak >= 3) { st.pausedUntil = t + 30 * 60000; st.streak = 0; } }
       }
       if (store.get('mktPosts/' + id)) store.update('/', up, 'views'); // bài đã bị xoá thì thôi

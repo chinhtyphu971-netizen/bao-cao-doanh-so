@@ -1,0 +1,85 @@
+// 🔗 21/12: Lấy tiêu đề / thumbnail / lượt xem bài FACEBOOK qua API chính thức (Graph API) của app "thao xuong si CRM".
+// Anh Thiện dán "mã người dùng dài hạn" (Graph API Explorer → Gia hạn) vào app báo cáo (chỉ quản lý chung) → VPS đổi ra
+// "mã Trang" (không hết hạn) cho từng Page anh quản trị, lưu file DATA_DIR/fb-pages.json (chỉ root đọc) — KHÔNG lưu mã vào dữ liệu app.
+// Khớp link bài MKT dán vào bảng với bài / video / reels của các Page đó (theo số ID hoặc mã pfbid trong link).
+// Bài không thuộc Page nào đã kết nối → trả null để viewscrape thử cách cũ (đọc trang công khai).
+'use strict';
+const fs = require('fs'), path = require('path');
+const G = 'https://graph.facebook.com/v21.0/';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+let file = null, store = null, pages = [], connectedAt = 0, lastErr = null;
+const cache = {at: 0, items: [], busy: null}; // items: {keys:Set, id, kind:'post'|'video', token, page}
+const obj = v => (v && typeof v === 'object' ? v : {});
+const num = x => { const n = Number(x); return Number.isFinite(n) ? n : null; };
+
+async function gget(p, token, params) {
+  const u = new URL(G + p); Object.entries(params || {}).forEach(([k, v]) => u.searchParams.set(k, v)); u.searchParams.set('access_token', token);
+  const r = await fetch(u, {signal: AbortSignal.timeout(20000)}); let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok || j.error) { const e = new Error((j.error && j.error.message) || ('HTTP ' + r.status)); e.code = j.error && j.error.code; throw e; }
+  return j;
+}
+function publish() { if (store) store.update('/', {sysFb: {pages: pages.map(p => ({id: p.id, name: p.name})), at: connectedAt || null, err: lastErr, items: cache.items.length, cacheAt: cache.at || null}}, 'fbgraph'); }
+function save() { try { fs.writeFileSync(file + '.tmp', JSON.stringify({at: connectedAt, pages}), {mode: 0o600}); fs.renameSync(file + '.tmp', file); } catch (e) { lastErr = 'Không lưu được: ' + e.message; } }
+
+// Anh dán mã người dùng → lấy mã Trang của mọi Page anh quản trị
+async function connect(userToken) {
+  userToken = String(userToken || '').trim(); if (!/^[A-Za-z0-9]{40,}$/.test(userToken)) throw new Error('Mã không đúng dạng — chép nguyên mã từ Facebook (dãy chữ số dài, không dấu cách).');
+  const out = []; let after = null, guard = 0;
+  do { const j = await gget('me/accounts', userToken, Object.assign({fields: 'id,name,access_token', limit: '100'}, after ? {after} : {}));
+    (j.data || []).forEach(p => { if (p && p.id && p.access_token) out.push({id: String(p.id), name: p.name || p.id, token: p.access_token}); });
+    after = j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after; } while (after && ++guard < 10);
+  if (!out.length) throw new Error('Mã này không quản trị Page nào (hoặc thiếu quyền pages_show_list).');
+  pages = out; connectedAt = Date.now(); lastErr = null; cache.at = 0; save(); publish();
+  refreshCache().catch(() => {});
+  return {pages: pages.map(p => ({id: p.id, name: p.name}))};
+}
+
+function keysOf(...xs) { const k = new Set(); xs.forEach(x => { const s = String(x || ''); (s.match(/\d{8,}/g) || []).forEach(n => k.add(n)); (s.match(/pfbid\w+/g) || []).forEach(n => k.add(n)); }); return k; }
+async function listAll(p, token, fields, max) { const out = []; let after = null, guard = 0;
+  do { const j = await gget(p, token, Object.assign({fields, limit: '100'}, after ? {after} : {})); (j.data || []).forEach(x => out.push(x));
+    after = j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after; } while (after && out.length < max && ++guard < 5);
+  return out; }
+// Danh sách bài / video / reels gần đây của từng Page (làm mới 15 phút/lần) để khớp link
+async function refreshCache() {
+  if (cache.busy) return cache.busy;
+  cache.busy = (async () => { const items = []; const errs = [];
+    for (const pg of pages) {
+      try { (await listAll(pg.id + '/published_posts', pg.token, 'id,permalink_url,attachments{target{id},url}', 300)).forEach(x => {
+          const att = obj(obj(x.attachments).data && x.attachments.data[0]); items.push({id: x.id, kind: 'post', token: pg.token, page: pg.name, keys: keysOf(x.id, String(x.id).split('_')[1], x.permalink_url, obj(att.target).id, att.url)}); }); } catch (e) { errs.push(pg.name + ': ' + e.message); }
+      for (const ep of ['videos', 'video_reels']) { try { (await listAll(pg.id + '/' + ep, pg.token, 'id,permalink_url', 300)).forEach(x => items.push({id: x.id, kind: 'video', token: pg.token, page: pg.name, keys: keysOf(x.id, x.permalink_url)})); } catch (e) { if (ep === 'videos') errs.push(pg.name + ' (video): ' + e.message); } }
+    }
+    cache.items = items; cache.at = Date.now(); lastErr = errs.length && !items.length ? errs.join(' | ').slice(0, 300) : null; publish(); })().finally(() => { cache.busy = null; });
+  return cache.busy;
+}
+// link rút gọn (facebook.com/share/…, fb.watch) → thử lấy link thật qua chuyển hướng
+async function expand(link) { let u = link, all = [link];
+  for (let i = 0; i < 3; i++) { try { const r = await fetch(u, {redirect: 'manual', headers: {'User-Agent': UA}, signal: AbortSignal.timeout(10000)}); const loc = r.headers.get('location'); if (!loc) break; u = new URL(loc, u).href; all.push(decodeURIComponent(u)); } catch (e) { break; } }
+  return all.join(' '); }
+async function insight(p, token, metrics) { for (const m of metrics) { try { const j = await gget(p, token, {metric: m}); const v = obj(obj(j.data && j.data[0]).values && j.data[0].values[0]).value; const n = typeof v === 'object' ? Object.values(obj(v)).reduce((a, b) => a + (Number(b) || 0), 0) : num(v); if (n != null) return n; } catch (e) {} } return null; }
+const cnt = x => num(obj(obj(x).summary).total_count);
+
+// Trả {n, like, cmt, share, cover, caption, src:'fbapi', ch} · null = không phải bài của Page đã kết nối
+async function fetchPost(link) {
+  if (!pages.length) return null;
+  if (!cache.at || Date.now() - cache.at > 15 * 60000) await refreshCache().catch(() => {});
+  let keys = keysOf(link); if (/\/share\/|fb\.watch|\/l\.php/i.test(link) || !keys.size) keys = keysOf(await expand(link));
+  const it = cache.items.find(x => [...keys].some(k => x.keys.has(k)));
+  if (!it) return null;
+  if (it.kind === 'video') {
+    const v = await gget(it.id, it.token, {fields: 'description,title,picture,thumbnails{uri,is_preferred},likes.summary(true).limit(0),comments.summary(true).limit(0)'});
+    const th = (obj(v.thumbnails).data || []); const cover = (th.find(t => t.is_preferred) || th[th.length - 1] || {}).uri || v.picture || null;
+    const n = await insight(it.id + '/video_insights', it.token, ['total_video_views', 'fb_reels_total_plays', 'blue_reels_play_count']);
+    return {ch: 'facebook', src: 'fbapi', n, like: cnt(v.likes), cmt: cnt(v.comments), share: null, cover, caption: v.description || v.title || null, page: it.page};
+  }
+  const p = await gget(it.id, it.token, {fields: 'message,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)'});
+  const n = await insight(it.id + '/insights', it.token, ['post_media_view', 'post_impressions_unique', 'post_impressions']);
+  return {ch: 'facebook', src: 'fbapi', n, like: cnt(p.reactions), cmt: cnt(p.comments), share: num(obj(p.shares).count) || 0, cover: p.full_picture || null, caption: p.message || null, page: it.page};
+}
+
+module.exports = {
+  init(dataDir, s) { store = s; file = path.join(dataDir, 'fb-pages.json');
+    try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); pages = Array.isArray(j.pages) ? j.pages : []; connectedAt = j.at || 0; } catch (e) {}
+    setTimeout(publish, 3000); },
+  connect, fetchPost, refreshCache, connectedAt: () => connectedAt, status: () => ({pages: pages.map(p => p.name), at: connectedAt, err: lastErr, items: cache.items.length}),
+  _test: {keysOf, _set: (p, items) => { pages = p; cache.items = items; cache.at = Date.now(); }}
+};
