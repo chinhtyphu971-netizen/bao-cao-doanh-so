@@ -97,6 +97,7 @@ class Store {
     const line = JSON.stringify({s: this.seq, t: now, w: resolved}) + '\n';
     fs.writeSync(this.wal, line); this.walBytes += line.length;
     if (this.walBytes > 64 * 1024 * 1024 && !this._snapBusy) this.snapshotAsync().catch(e => console.error('snapshot', e));
+    this.idxTouch(resolved.map(x => x[0]));
     this.notify(resolved.map(x => x[0]));
     if (this.onWrite) { try { this.onWrite(resolved, origin); } catch (e) { console.error('onWrite', e); } }
     if (auditCtx) { try { this.audit.after(this, auditCtx, origin); } catch (e) { console.error('audit', e); } }
@@ -127,6 +128,27 @@ class Store {
     this.listeners.add(L);
   }
   removeListener(L) { this.listeners.delete(L); }
+  // ⚡ 22/12: CHỈ MỤC cho truy vấn "bằng" (orderByChild(x).equalTo(v)) — vd MKT nhập data kiểm tra trùng SĐT: trước đây mỗi SĐT quét toàn bộ kho data
+  // (~45ms/lần, 100 SĐT × 3 truy vấn = vài chục giây và làm nghẽn cả máy chủ). Nay tra chỉ mục ~0,1ms; tự cập nhật theo từng data thay đổi.
+  eqQuery(path, q) {
+    const parts = C.splitPath(path), p = C.joinPath(parts), id = p + '|' + q.child; this.eqIdx = this.eqIdx || new Map();
+    let X = this.eqIdx.get(id);
+    if (!X) { X = {path: p, depth: parts.length, q: {by: 'child', child: q.child}, by: new Map(), kv: new Map()}; const base = C.getAt(this.root, parts);
+      if (base && typeof base === 'object') for (const k of Object.keys(base)) this._idxSet(X, k, base[k]);
+      this.eqIdx.set(id, X); }
+    const tag = v => typeof v + ':' + String(v); const keys = X.by.get(tag(q.sv)); if (!keys || !keys.size) return null;
+    const base = C.getAt(this.root, parts) || {}; const out = {};
+    for (const k of [...keys].sort(C.cmpKey)) if (base[k] !== undefined) out[k] = base[k];
+    return Object.keys(out).length ? out : null;
+  }
+  _idxSet(X, k, v) { const tag = x => typeof x + ':' + String(x); const old = X.kv.get(k);
+    if (old !== undefined) { const s = X.by.get(old); if (s) { s.delete(k); if (!s.size) X.by.delete(old); } X.kv.delete(k); }
+    if (v === undefined || v === null) return; const sv = C.sortKeyOf(X.q, k, v); if (sv === null || sv === undefined) return;
+    const t = tag(sv); X.kv.set(k, t); let s = X.by.get(t); if (!s) X.by.set(t, s = new Set()); s.add(k); }
+  idxTouch(paths) { if (!this.eqIdx || !this.eqIdx.size) return;
+    for (const [id, X] of this.eqIdx) for (const p of paths) {
+      if (C.isAncestorOrSelf(p, X.path)) { this.eqIdx.delete(id); break; } // ghi đè cả nhánh → bỏ chỉ mục, lần sau dựng lại
+      if (C.isAncestorOrSelf(X.path, p)) { const k = C.splitPath(p)[X.depth]; const base = C.getAt(this.root, C.splitPath(X.path)); this._idxSet(X, k, base && typeof base === 'object' ? base[k] : undefined); } } }
   notify(paths) {
     for (const L of this.listeners) {
       let hit = false; for (const p of paths) { if (C.isAncestorOrSelf(p, L.path) || C.isAncestorOrSelf(L.path, p)) { hit = true; break; } }
