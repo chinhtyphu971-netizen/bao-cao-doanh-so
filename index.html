@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22g';
+window.__APP_BUILD = '2026-12-22h';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -4062,6 +4062,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <label class="field" id="editUserCanInvoiceRow" style="display:none; flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
       <input type="checkbox" id="editUserCanInvoice" style="width:auto; min-height:0;">
       <span>🧾 <b>Được lên hoá đơn (như Sale)</b> <span style="color:var(--ink-soft); font-size:12px;">(MKT kiêm bán: có mục Hoá đơn, đơn đứng tên mình, kho báo thiếu / vận đơn về mình — các phần khác vẫn là MKT)</span></span>
+    </label>
+    <label class="field" id="editUserGoalOnRow" style="display:none; flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+      <input type="checkbox" id="editUserGoalOn" style="width:auto; min-height:0;">
+      <span>🎯 <b>Có mục tiêu doanh số (như Sale)</b> <span style="color:var(--ink-soft); font-size:12px;">(MKT kiêm bán: có trang Mục tiêu, tự đặt mục tiêu tháng, tính doanh số từ hoá đơn mình lên, có trong bảng xếp hạng của Quản lý chung)</span></span>
     </label>
     <label class="field" id="editUserCanPackersRow" style="display:none; flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
       <input type="checkbox" id="editUserCanPackers" style="width:auto; min-height:0;">
@@ -19261,7 +19265,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22g';
+const APP_BUILD = '2026-12-22h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19711,7 +19715,7 @@ function enterApp(){
   document.getElementById('navPersonalToggleLabel').textContent = '🗂️ Data của tôi ▸';
   document.getElementById('navManager').style.display = (isManagerRole && !isMkt && !isMktManager) ? 'block' : 'none';
   // 🎯 Mục tiêu: Sale + Quản lý team tự đặt mục tiêu; Quản lý chung xem tất cả + chọn lịch nghỉ CN
-  document.getElementById('navGoals').style.display = ['staff','team_manager','general_manager'].includes(user.role) ? 'block' : 'none';
+  document.getElementById('navGoals').style.display = (goalHasOwn(user) || user.role==='general_manager') ? 'block' : 'none';
   { const sb = document.getElementById('selfBulkOpenBtn'); if(sb) sb.style.display = user.role==='general_manager' ? '' : 'none'; } // 🔒 nhập hàng loạt Data tự tìm: chỉ Quản lý chung
   { const na = document.getElementById('navAttMine'); if(na) na.style.display = ['staff','team_manager','mkt','mkt_manager','general_manager'].includes(user.role) ? 'block' : 'none'; const nt = document.getElementById('navTimeClock'); if(nt) nt.style.display = user.role==='general_manager' ? 'block' : 'none'; } // ⏰ xem công của mình
   { const ri = document.getElementById('navItem_mgrRecare'); if(ri) ri.style.display = ['general_manager','data_manager'].includes(user.role) ? 'flex' : 'none'; } // ♻️ nhập data chăm sóc lại
@@ -21555,7 +21559,8 @@ function goalTasksOf(g){
     .sort((a,b)=>(a.order||0)-(b.order||0) || (a.createdAt||0)-(b.createdAt||0));
 }
 function goalIsCommitted(g){ return !!(g && Number(g.amount)>0 && g.committedAt); }
-function goalHasOwn(u){ return !!u && (u.role==='staff' || u.role==='team_manager'); }
+function goalHasOwn(u){ return !!u && (u.role==='staff' || u.role==='team_manager' || ((u.role==='mkt' || u.role==='mkt_manager') && !!u.goalOn)); } // 🎯 22/12: + MKT được tick "Có mục tiêu"
+function goalPeople(){ return reportableUsersInBranch(null).concat(state.users.filter(u=>(u.role==='mkt' || u.role==='mkt_manager') && u.goalOn)); }
 
 // Người vào làm giữa tháng: tính từ ngày tạo tài khoản (nếu rơi vào chính tháng đó)
 function goalStartDate(uid, m, g){
@@ -22402,7 +22407,7 @@ function goalGmHtml(m, dep){
   const period = goalRankPeriod;
   if(!goalRankDate || goalRankDate.slice(0,7)!==m) goalRankDate = goalRankDefaultDate(m);
   const d = goalRankDate;
-  const all = reportableUsersInBranch(null).filter(u=>!userInactive(u) || ((goalsByMonth[m]||{})[u.id])).map(u=>{
+  const all = goalPeople().filter(u=>!userInactive(u) || ((goalsByMonth[m]||{})[u.id])).map(u=>{
     const c = goalCalc(u.id, m, dep, d), v = goalPeriodOf(c, period);
     let pct = c.amount ? goalPctNum(v.a, v.t) : null;
     if(c.amount && pct===null && !v.off && c.achieved >= c.amount) pct = 100; // đã đủ mục tiêu tháng → kỳ này coi như đạt
@@ -25141,6 +25146,8 @@ function openEditUserModal(userId){
   document.getElementById('editUserNoReport').checked = !!u.noReport;
   document.getElementById('editUserCanInvoiceRow').style.display = (me0 && me0.role==='general_manager' && ['mkt','mkt_manager'].includes(u.role)) ? 'flex' : 'none';
   document.getElementById('editUserCanInvoice').checked = !!u.canInvoice;
+  document.getElementById('editUserGoalOnRow').style.display = document.getElementById('editUserCanInvoiceRow').style.display; // 🎯 22/12: MKT kiêm bán có mục tiêu
+  document.getElementById('editUserGoalOn').checked = !!u.goalOn;
   document.getElementById('editUserCanPackersRow').style.display = (me0 && me0.role==='general_manager' && u.role==='warehouse') ? 'flex' : 'none';
   document.getElementById('editUserCanPackers').checked = !!u.canManagePackers;
   document.getElementById('editUserCanDepositsRow').style.display = document.getElementById('editUserCanPackersRow').style.display;
@@ -25187,6 +25194,7 @@ function saveEditUser(){
     u.abitAccount = newAbit; patch.abitAccount = newAbit || null;
   }
   if(document.getElementById('editUserCanInvoiceRow').style.display!=='none'){ u.canInvoice = !!document.getElementById('editUserCanInvoice').checked; patch.canInvoice = u.canInvoice || null; }
+  if(document.getElementById('editUserGoalOnRow').style.display!=='none'){ u.goalOn = !!document.getElementById('editUserGoalOn').checked; patch.goalOn = u.goalOn || null; }
   if(document.getElementById('editUserNoReportRow').style.display!=='none'){
     u.noReport = !!document.getElementById('editUserNoReport').checked; patch.noReport = u.noReport || null;
   }
