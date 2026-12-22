@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22m';
+window.__APP_BUILD = '2026-12-22n';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14835,7 +14835,8 @@ function mpScored(p, who){ const sc = ((p.sc||{})[who])||{}; return ['m','t','h'
 function mpAvgHtml(p){ return 'TB: ' + MP_WHO.map(([w])=>`${({self:'Tự',team:'Team',gm:'Chung'})[w]} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
 function mpSelHtml(p, who, k){ const v = Number((((p.sc||{})[who])||{})[k]) || '';
   if(!mpCanScore(p, who)) return `<b style="min-width:18px; display:inline-block; text-align:center; ${v ? (v>=8 ? 'color:var(--success);' : v<=5 ? 'color:var(--danger);' : '') : 'color:var(--ink-soft);'}">${v || '—'}</b>`;
-  return `<select style="width:38px !important; min-width:0 !important; min-height:0 !important; height:22px !important; padding:0 1px !important; font-size:12px;" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'sc/${who}/${k}', this.value ? Number(this.value) : null)"><option value="">–</option>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}</option>`).join('')}</select>`; }
+  const miss = !v && (()=>{ const c = mpScored(p, who); return c>0 && c<4; })(); /* 22/12: chấm dở → ô còn thiếu tô cam để biết điền */
+  return `<select ${miss ? 'class="mp-miss" title="Chưa chấm mục này"' : ''} style="width:38px !important; min-width:0 !important; min-height:0 !important; height:22px !important; padding:0 1px !important; font-size:12px;${miss ? ' border:2px solid #FF9F1C !important; background:rgba(255,159,28,.22) !important; color:#FFB347;' : ''}" onfocus="mpFocusAt=nowMs()" onchange="mpSave('${p.id}', 'sc/${who}/${k}', this.value ? Number(this.value) : null)"><option value="">–</option>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}</option>`).join('')}</select>`; }
 function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me.id && !(opts && opts.readOnlyText));
   const IN = 'width:100%; min-width:0; height:34px !important; min-height:34px !important; padding:4px 8px !important; font-size:13px; box-sizing:border-box;';
   const ta = (f, rows, ph)=> own ? `<input data-f="${f}" value="${escHtml(p[f]||'')}" placeholder="${ph}" title="${escHtml(p[f]||'')}" style="${IN}" onfocus="mpFocusAt=nowMs()" oninput="mpFieldSoon(this, '${p.id}', '${f}')" onchange="mpField(this, '${p.id}', '${f}')">`
@@ -19314,7 +19315,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22m';
+const APP_BUILD = '2026-12-22n';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
