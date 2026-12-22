@@ -49,14 +49,14 @@ async function tick() {
     const users = Object.entries(obj(store.get('users'))).map(([id, u]) => Object.assign({}, u, {id: (u && u.id) || id})).filter(u => (u.role === 'mkt' || u.role === 'mkt_manager') && !u.loginBlocked && u.active !== false);
     const posts = Object.values(obj(store.get('mktPosts')));
     const have = new Set(posts.map(p => linkKey(p.link)).filter(Boolean));
-    const fbNames = new Set(fbgraph.pageNames().map(n => String(n).trim().toLowerCase()));
+    const nm = x => String(x || '').normalize('NFC').trim().toLowerCase(); const fbNames = new Set(fbgraph.pageNames().map(nm));
     let channels = 0, found = 0; const errs = [], detail = [];
     for (const u of users) {
       const sug = obj(store.get('mktPostSuggest/' + u.id)), up = {};
       const add = (it, ch, src) => { const k = linkKey(it.link); if (!k || have.has(k)) return; const fk = fbKey(k); if (sug[fk]) return; have.add(k);
         up[`mktPostSuggest/${u.id}/${fk}`] = {link: it.link, ch, src, title: it.title || null, cover: it.cover || null, postedAt: it.postedAt, date: vnDate(it.postedAt), n: it.n == null ? null : it.n, at: now}; found++; };
       for (const tt of ttChannelsOf(u, posts)) { channels++; try { const L = await tiktokRecent(tt, since); L.forEach(v => add(v, 'tiktok', '@' + tt)); detail.push('@' + tt + ':' + L.length); } catch (e) { errs.push(String(e.message).slice(0, 100)); detail.push('@' + tt + ':lỗi'); } await sleep(1500); }
-      for (const s of (Array.isArray(u.assignedSources) ? u.assignedSources : [])) { if (!fbNames.has(String(s).trim().toLowerCase())) continue; channels++;
+      for (const s of (Array.isArray(u.assignedSources) ? u.assignedSources : Object.values(obj(u.assignedSources)))) { // máy chủ lưu mảng dạng {0:…,1:…} if (!fbNames.has(nm(s))) continue; channels++;
         try { const r = await fbgraph.recentOf(s, since); if (r) r.items.forEach(v => add(v, 'facebook', r.page)); detail.push('FB ' + s + ':' + (r ? r.items.length : 'không thấy Page')); } catch (e) { errs.push('FB ' + s + ': ' + String(e.message).slice(0, 80)); detail.push('FB ' + s + ':lỗi'); } }
       // dọn gợi ý cũ hơn 7 ngày
       Object.entries(sug).forEach(([k, v]) => { const ts = Number(obj(v).postedAt) || Number(obj(v).at) || 0; if (ts && now - ts > 7 * 86400000) up[`mktPostSuggest/${u.id}/${k}`] = null; });

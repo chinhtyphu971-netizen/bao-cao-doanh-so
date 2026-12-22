@@ -108,7 +108,7 @@ async function fetchPost(link) {
 
 // 📥 22/12: bài MỚI của 1 Page (bài viết + reels + video) từ sau mốc `since` — để gợi ý bài cho MKT phụ trách Page đó
 async function recentOf(pageName, since) {
-  const pg = pages.find(p => String(p.name || '').trim().toLowerCase() === String(pageName || '').trim().toLowerCase()); if (!pg) return null;
+  const nm = x => String(x || '').normalize('NFC').trim().toLowerCase(); const pg = pages.find(p => nm(p.name) === nm(pageName)); if (!pg) return null;
   const out = [], seen = new Set(); const S = Math.floor(since / 1000);
   const push = (id, link, text, pic, ct, kind) => { const t = Date.parse(ct) || 0; if (!id || !link || t < since || seen.has(id)) return; seen.add(id); out.push({id: String(id), link, title: cap(text), cover: pic || null, postedAt: t, kind}); };
   // 22/12: CHỈ lấy VIDEO (reels + video), không lấy bài viết ảnh/chữ

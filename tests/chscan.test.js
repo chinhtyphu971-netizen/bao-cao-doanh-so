@@ -3,7 +3,7 @@ const S = require('../vps/channelscan.js'), F = require('../vps/fbgraph.js'), mo
 module.exports = async function (t) {
   const now = Date.now(), H = 3600000;
   const st = mockStore({system: {viewsOn: true}, users: {
-      u1: {name: 'Thu Huyền', role: 'mkt', assignedSources: ['Bình Xưởng Sỉ 1x', 'Trùm Sỉ Ba Vì']},
+      u1: {name: 'Thu Huyền', role: 'mkt', assignedSources: {0: 'Bình Xưởng Sỉ 1x', 1: 'Trùm Sỉ Ba Vì'}},
       u2: {name: 'Đạt', role: 'mkt', ttChannels: ['@thaoxuongsi']},
       u3: {name: 'Nghỉ', role: 'mkt', loginBlocked: true, ttChannels: ['x']} },
     mktPosts: {a: {uid: 'u1', date: '2026-12-21', link: 'https://www.tiktok.com/@binhxuongsi1.x/video/7000000000000000001?x=1'}}});
@@ -18,17 +18,20 @@ module.exports = async function (t) {
         {video_id: who === 'thaoxuongsi' ? '7000000000000000009' : '7000000000000000002', title: 'Video mới #sile', cover: 'https://c/1.jpg', create_time: Math.floor((now - 3 * H) / 1000), play_count: 120},
         {video_id: '7000000000000000004', title: 'ảnh trượt', images: ['a.jpg'], create_time: Math.floor((now - 1 * H) / 1000), play_count: 3},
         {video_id: '7000000000000000003', title: 'cũ quá', create_time: Math.floor((now - 10 * 86400000) / 1000), play_count: 9}]}}); }
+    if (/graph\.facebook\.com\/v21\.0\/P1\/video_reels/.test(url)) return J({data: [{id: '555666777888', description: 'Reel mới #sỉ', picture: 'https://p/r.jpg', created_time: new Date(now - 2 * H).toISOString(), permalink_url: '/reel/555666777888/'}]});
+    if (/graph\.facebook\.com/.test(url)) return J({data: []});
     return {ok: false, status: 404, json: async () => ({})}; };
-  F._test._set([], []); // chưa có Page FB nào
+  F._test._set([{id: 'P1', name: 'Bình Xưởng Sỉ 1x', token: 'T'}], []); // Page FB đã kết nối, trùng Nguồn phụ trách của Thu Huyền
   try {
     await S.tick();
     const s1 = st.get('mktPostSuggest/u1') || {}, s2 = st.get('mktPostSuggest/u2') || {};
-    const v1 = Object.values(s1), v2 = Object.values(s2);
+    const v1 = Object.values(s1).filter(x => x.ch === 'tiktok'), v2 = Object.values(s2), f1 = Object.values(s1).filter(x => x.ch === 'facebook');
+    t.ok(f1.length === 1 && f1[0].link === 'https://www.facebook.com/reel/555666777888/' && f1[0].title === 'Reel mới #sỉ' && f1[0].src === 'Bình Xưởng Sỉ 1x', 'Facebook: reels mới trên Page trùng Nguồn phụ trách → gợi ý');
     t.ok(v1.length === 1 && /7000000000000000002/.test(v1[0].link) && v1[0].title === 'Video mới #sile' && v1[0].n === 120 && v1[0].ch === 'tiktok', 'gợi ý đúng video MỚI của kênh, bỏ video đã có trong bảng, video quá cũ và bài ẢNH trượt');
     t.ok(v2.length === 1 && /@thaoxuongsi\/video\/7000000000000000009/.test(v2[0].link), 'kênh TikTok anh nhập tay trong Sửa tài khoản được dùng');
     t.ok(!st.get('mktPostSuggest/u3') && !calls.some(c => /unique_id=x\b|unique_id=x&/.test(c)), 'bạn đã nghỉ việc → không quét');
     const k = Object.keys(s1)[0]; st.set(`mktPostSuggest/u1/${k}`, {dismissed: true}); await S.tick();
-    t.ok(st.get(`mktPostSuggest/u1/${k}/dismissed`) === true && Object.keys(st.get('mktPostSuggest/u1')).length === 1, 'bài đã bỏ qua → không gợi ý lại');
+    t.ok(st.get(`mktPostSuggest/u1/${k}/dismissed`) === true && Object.keys(st.get('mktPostSuggest/u1')).length === 2, 'bài đã bỏ qua → không gợi ý lại');
     st.set('system/viewsOn', false); const n = calls.length; await S.tick(); t.ok(calls.length === n, 'tắt lấy số liệu (system/viewsOn) → không quét kênh');
   } finally { global.fetch = realFetch; }
 };
