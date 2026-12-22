@@ -15,23 +15,32 @@ class Store {
     this.walBytes = fs.statSync(this.walFile).size;
   }
   load() {
-    const t0 = Date.now();
-    if (fs.existsSync(this.snapFile)) { const j = JSON.parse(zlib.gunzipSync(fs.readFileSync(this.snapFile)).toString('utf8')); this.root = j.root || null; this.seq = j.seq || 0; }
+    const t0 = Date.now(); const B = this.boot = {at: t0, pid: process.pid, dir: this.dir, files: {}}; // 🩺 22/12: chẩn đoán lúc nạp (xem sysBoot)
+    for (const [k, f] of [['snap', this.snapFile], ['walPrev', this.walPrev], ['wal', this.walFile], ['shutdown', path.join(this.dir, 'shutdown.json')]]) { try { const s = fs.statSync(f); B.files[k] = {size: s.size, mtime: s.mtimeMs}; } catch (e) {} }
+    try { B.lastShutdown = JSON.parse(fs.readFileSync(path.join(this.dir, 'shutdown.json'), 'utf8')); } catch (e) {}
+    try { const op = Number(fs.readFileSync(path.join(this.dir, 'pid'), 'utf8')); if (op && op !== process.pid) { B.prevPid = op; try { process.kill(op, 0); B.prevAlive = true; } catch (e) { B.prevAlive = false; } } } catch (e) {} // tiến trình cũ còn sống lúc tiến trình mới nạp? (2 tiến trình cùng ghi → mất dữ liệu)
+    try { fs.writeFileSync(path.join(this.dir, 'pid'), String(process.pid)); } catch (e) {}
+    if (fs.existsSync(this.snapFile)) { const j = JSON.parse(zlib.gunzipSync(fs.readFileSync(this.snapFile)).toString('utf8')); this.root = j.root || null; this.seq = j.seq || 0; B.snapSeq = this.seq; B.snapAt = j.at || null; }
     let n = 0; // WAL cũ (đang chụp dở lúc tắt) rồi WAL hiện tại — ghi lại theo thứ tự, bỏ qua thao tác đã có trong ảnh chụp
     for (const f of [this.walPrev, this.walFile]) {
       if (!fs.existsSync(f)) continue;
-      for (const ln of fs.readFileSync(f, 'utf8').split('\n')) { if (!ln) continue; let op; try { op = JSON.parse(ln); } catch (e) { continue; } if (op.s <= this.seq) continue; this.applyRaw(op.w); this.seq = op.s; n++; }
+      const key = f === this.walPrev ? 'walPrev' : 'wal', R = B[key] = {lines: 0, applied: 0, skipped: 0, bad: 0, minS: null, maxS: null, lastT: null};
+      for (const ln of fs.readFileSync(f, 'utf8').split('\n')) { if (!ln) continue; R.lines++; let op; try { op = JSON.parse(ln); } catch (e) { R.bad++; continue; } if (R.minS == null) R.minS = op.s; R.maxS = op.s; R.lastT = op.t || R.lastT; if (op.s <= this.seq) { R.skipped++; continue; } this.applyRaw(op.w); this.seq = op.s; n++; R.applied++; }
     }
     console.log(`[store] replay ${n} thao tác từ WAL`);
+    B.seq = this.seq; B.ms = Date.now() - t0;
     console.log(`[store] nạp xong trong ${Date.now() - t0}ms, seq=${this.seq}`);
   }
   // ghi ảnh chụp toàn bộ + làm rỗng WAL — bản CHẶN (chỉ dùng khi tắt máy chủ / lệnh quản trị)
   snapshot() {
+    const t0 = Date.now(); const mark = o => { try { fs.writeFileSync(path.join(this.dir, 'shutdown.json'), JSON.stringify(Object.assign({pid: process.pid, seq: this.seq, startAt: t0}, o))); } catch (e) {} };
+    mark({stage: 'start'});
     const tmp = this.snapFile + '.tmp';
     fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify({seq: this.seq, at: Date.now(), root: this.root}), {level: 6}));
     fs.renameSync(tmp, this.snapFile);
     fs.closeSync(this.wal); fs.writeFileSync(this.walFile, ''); this.wal = fs.openSync(this.walFile, 'a'); this.walBytes = 0;
     try { fs.unlinkSync(this.walPrev); } catch (e) {}
+    mark({stage: 'done', ms: Date.now() - t0});
   }
   // ⏱ ảnh chụp KHÔNG CHẶN (chạy định kỳ 15 phút): trước đây chụp cả kho 1 lèo → máy chủ đứng ~10 giây mỗi 15 phút
   // Cách làm: chuyển WAL hiện tại sang wal.prev, ghi ảnh chụp từng phần nhỏ (nhường lượt giữa các phần), nén ở luồng nền.

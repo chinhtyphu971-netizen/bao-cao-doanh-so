@@ -275,8 +275,10 @@ setInterval(() => { try { const f = fbsync.status(), e = relayenv.status();
 let iclLast = ''; const CODE_VER = (() => { try { const g = path.join(__dirname, '..', '.git'); let h = fs.readFileSync(path.join(g, 'HEAD'), 'utf8').trim(); if (h.startsWith('ref: ')) h = fs.readFileSync(path.join(g, h.slice(5)), 'utf8').trim(); return h.slice(0, 7); } catch (e) { return '?'; } })();
 setInterval(() => { try { const s = iclock.status(); const v = {ver: CODE_VER, startedAt: STARTED_AT, lastErr: s.lastErr || null, proto: s.proto || {}, pull: s.pull || null, rejected: s.rejected, cmdRes: (s.cmdRes || []).slice(-5)};
   const j = JSON.stringify(v); if (j !== iclLast) { iclLast = j; store.update('/', {sysIclock: Object.assign(v, {at: Date.now()})}, 'sys'); } } catch (err) { console.error('sysIclock', err.message); } }, 60000);
-const shutdown = () => { try { store.snapshot(); } catch (e) {} process.exit(0); };
-process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
+const shutdown = sig => { console.log('[server] nhận', sig, '→ chụp dữ liệu rồi tắt'); try { store.snapshot(); } catch (e) { console.error('[server] chụp lúc tắt lỗi', e && e.message); try { fs.writeFileSync(path.join(DATA_DIR, 'db', 'shutdown.json'), JSON.stringify({pid: process.pid, stage: 'error', err: String(e && e.message || e).slice(0, 300), at: Date.now()})); } catch (_) {} } process.exit(0); };
+process.on('SIGTERM', () => shutdown('SIGTERM')); process.on('SIGINT', () => shutdown('SIGINT'));
+// 🩺 22/12: chẩn đoán khởi động (sysBoot): ảnh chụp / WAL nạp được bao nhiêu thao tác, lần tắt trước có chụp xong không — để tìm nguyên nhân mất 4 hoá đơn sáng 22/12
+setTimeout(() => { try { const prev = store.get('sysBoot/hist') || []; const hist = (Array.isArray(prev) ? prev : Object.values(prev)).slice(-9).concat([Object.assign({}, store.boot, {ver: CODE_VER})]); store.update('/', {sysBoot: {last: Object.assign({}, store.boot, {ver: CODE_VER}), hist}}, 'sys'); } catch (e) { console.error('sysBoot', e.message); } }, 5000);
 
 // ⏰ Cổng riêng cho MÁY CHẤM CÔNG (HTTP thường, mở ra ngoài): máy chỉ gõ được IP + cổng → 14.225.27.58:8081 · CHỈ nhận đường /iclock/ (máy lạ bị chặn theo số SN)
 const ICLOCK_PORT = +process.env.ICLOCK_PORT || 8081;
