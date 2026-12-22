@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22y';
+window.__APP_BUILD = '2026-12-22z';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14877,7 +14877,7 @@ function mcStatsHtml(){ mraDefault(); const today = todayStr(), from = mraFrom |
   h += `<div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">${tile('🎵 TikTok', tot.tiktok)}${tile('📘 Facebook', tot.facebook)}</div>`;
   // theo kênh
   const chs = Object.values(byCh).sort((a,b)=>(a.pl===b.pl ? b.view - a.view : a.pl.localeCompare(b.pl)));
-  const chanInfo = c=>{ const M = mcChan || {}; const nk = s=>String(s||'').normalize('NFC').trim().toLowerCase(); return Object.values(M).find(x=>x && (nk(x.key)===nk(c.k) || (c.pl==='facebook' && nk(x.name)===nk(c.k)))) || null; };
+  const chanInfo = c=>{ const M = mcChan || {}; const nk = s=>String(s||'').normalize('NFC').trim().toLowerCase(); return Object.values(M).find(x=>x && (x.plat||'')===c.pl && (nk(x.key)===nk(c.k) || (c.pl==='facebook' && nk(x.name)===nk(c.k)))) || null; }; /* 22/12: chỉ khớp cùng nền tảng (Trang FB trùng tên kênh TikTok) */
   h += `<h3 style="margin:14px 0 6px;">📺 Theo kênh</h3><div class="table-wrap"><table class="rtable"><thead><tr><th>Kênh</th><th>Phụ trách</th><th ${th}>Theo dõi</th><th ${th} title="Tổng số video cả kênh · TikTok thêm tổng lượt thích">Cả kênh</th><th ${th} title="TikTok: TB lượt xem ~13 video gần nhất của kênh">View TB video gần đây</th><th ${th}>Bài BC</th><th ${th}>Tổng view</th><th ${th}>TB/bài</th><th ${th}>View sau 24h (TB)</th><th ${th}>❤</th><th ${th}>💬</th><th ${th}>↗</th><th ${th}>Tương tác</th><th ${th}>Bài tốt nhất</th></tr></thead><tbody>`;
   h += chs.map(c=>{ const I = chanInfo(c), rec = I && Array.isArray(I.recent) ? I.recent.filter(x=>x && x.n!=null) : (I && I.recent ? Object.values(I.recent).filter(x=>x && x.n!=null) : []);
     const whole = !I ? '—' : (I.plat==='tiktok' ? ([I.videos!=null ? mcFmt(I.videos) + ' video' : '', I.hearts!=null ? mcFmt(I.hearts) + ' ❤' : ''].filter(Boolean).join(' · ') || '—') : (I.videos!=null ? mcFmt(I.videos) + (I.videosCap ? '+' : '') + ' video' : '—'));
@@ -19394,7 +19394,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22y';
+const APP_BUILD = '2026-12-22z';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
