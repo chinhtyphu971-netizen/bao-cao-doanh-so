@@ -252,6 +252,15 @@
     const pending = new Map(), listens = new Map(), queue = [];
     const sendRaw = m => { const s = JSON.stringify(m); if (ws && open && (authed || m.t === 'auth' || m.t === 'ping')) { ws.send(s); return true; } return false; };
     const request = m => new Promise((ok, bad) => { m.id = ++rid; pending.set(m.id, {ok, bad, m}); if (!sendRaw(m)) queue.push(m); });
+    // 📴 22/12: HỘP THƯ CHỜ GỬI — mọi thay đổi (nhập data, sửa, chấm…) được lưu vào máy (localStorage) cho tới khi máy chủ xác nhận.
+    // Mất mạng → vẫn hiện ngay trên app; có mạng lại → tự gửi. Lỡ tải lại / tắt app lúc mất mạng → mở lại vẫn gửi tiếp (giữ tối đa 24 giờ).
+    const OB_KEY = 'vps_outbox_v1', OB_MAX = 300000;
+    const obLoad = () => { try { const a = JSON.parse(localStorage.getItem(OB_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+    const obSave = () => { try { if (outbox.length) localStorage.setItem(OB_KEY, JSON.stringify(outbox)); else localStorage.removeItem(OB_KEY); } catch (e) {} };
+    let outbox = obLoad().filter(x => x && Array.isArray(x.w) && Date.now() - (x.at || 0) < 24 * 3600000), obSeq = Date.now();
+    const obDone = k => { const n = outbox.length; outbox = outbox.filter(x => x.k !== k); if (outbox.length !== n) obSave(); };
+    const sendWrite = (w, k) => request({t: 'w', w}).then(r => { obDone(k); return r; }, e => { if (e && e.code) obDone(k); throw e; }); // máy chủ từ chối hẳn (quyền, khoá…) → bỏ; mất mạng thì giữ lại
+    if (outbox.length) setTimeout(() => { for (const x of outbox.slice()) sendWrite(x.w, x.k).catch(() => {}); }, 0); // gửi nốt các thay đổi còn treo từ lần mở trước
     function flush() { while (queue.length && authed) { const m = queue.shift(); if (!pending.has(m.id) && m.id) continue; sendRaw(m); } }
     function connect() {
       closedByUser = false; if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
@@ -281,7 +290,8 @@
     t.listen = (q, p, o) => { listens.set(q, {p, o}); sendRaw({t: 'l', q, p, o}); };
     t.unlisten = q => { listens.delete(q); sendRaw({t: 'u', q}); };
     t.get = (p, o) => request({t: 'g', p, o}).then(r => r.v === undefined ? null : r.v);
-    t.write = w => request({t: 'w', w}).then(() => undefined);
+    t.write = w => { const k = ++obSeq; let big = false; try { big = JSON.stringify(w).length > OB_MAX; } catch (e) {} if (!big) { outbox.push({k, w, at: Date.now()}); obSave(); } return sendWrite(w, k).then(() => undefined); };
+    t.outboxCount = () => outbox.length;
     t.cas = (p, h, v) => request({t: 'x', p, h, v}).then(r => ({committed: !!r.committed, v: r.v}));
     setInterval(() => { if (ws && open) try { ws.send('{"t":"ping"}'); } catch (e) {} }, 25000);
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden && (!ws || ws.readyState > 1)) connect(); });
