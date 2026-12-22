@@ -111,7 +111,7 @@ async function recentOf(pageName, since) {
   const pg = pages.find(p => String(p.name || '').trim().toLowerCase() === String(pageName || '').trim().toLowerCase()); if (!pg) return null;
   const out = [], seen = new Set(); const S = Math.floor(since / 1000);
   const push = (id, link, text, pic, ct, kind) => { const t = Date.parse(ct) || 0; if (!id || !link || t < since || seen.has(id)) return; seen.add(id); out.push({id: String(id), link, title: cap(text), cover: pic || null, postedAt: t, kind}); };
-  try { const j = await gget(pg.id + '/published_posts', pg.token, {fields: 'id,message,full_picture,created_time,permalink_url', since: String(S), limit: '50'}); (j.data || []).forEach(x => push(x.id, x.permalink_url, x.message, x.full_picture, x.created_time, 'post')); } catch (e) {}
+  // 22/12: CHỈ lấy VIDEO (reels + video), không lấy bài viết ảnh/chữ
   for (const ep of ['video_reels', 'videos']) { try { const j = await gget(pg.id + '/' + ep, pg.token, {fields: 'id,description,title,picture,created_time,permalink_url', since: String(S), limit: '50'});
     (j.data || []).forEach(x => push(x.id, x.permalink_url ? (/^https?:/.test(x.permalink_url) ? x.permalink_url : 'https://www.facebook.com' + x.permalink_url) : null, x.description || x.title, x.picture, x.created_time, 'video')); } catch (e) {} }
   return {page: pg.name, items: out};
