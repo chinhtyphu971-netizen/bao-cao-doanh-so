@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22w';
+window.__APP_BUILD = '2026-12-22x';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14930,7 +14930,7 @@ function mpRowHtml(p, opts){ const me = currentUser(), own = !!(me && p.uid===me
   const postedHtml = (p.views||{}).postedAt ? (()=>{ const d = new Date(p.views.postedAt), pd = toLocalDateStr(d), hm = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} ${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}`, src = (p.views||{}).ch==='facebook' ? 'Facebook' : 'TikTok';
     const off = p.date && pd !== p.date; // ⚠ 21/12: ngày đăng bài ≠ ngày báo cáo → tô cam + cảnh báo cho quản lý
     return off ? `<div style="font-size:11px; color:#F0A63A; font-weight:700; margin-top:2px; white-space:nowrap;" title="Bài đăng ngày ${fmtDate(pd).slice(0,5)} nhưng nằm trong báo cáo ngày ${fmtDate(p.date).slice(0,5)} (giờ đăng tự lấy từ ${src})">🕒 ${hm}</div><div style="font-size:10.5px; color:#F0A63A; white-space:nowrap;">⚠ khác ngày báo cáo</div>`
-      : `<div style="font-size:11px; color:var(--ink-soft); margin-top:2px; white-space:nowrap;" title="Giờ đăng bài (tự lấy từ ${src})">🕒 ${hm}</div>`; })() : '';
+      : `<div style="font-size:11px; color:var(--ink-soft); margin-top:2px; white-space:nowrap;" title="Giờ đăng bài (tự lấy từ ${src})">🕒 ${hm}</div>${p.dateFrom && p.dateFrom!==p.date ? `<div style="font-size:10.5px; color:#2ECCB5; white-space:nowrap;" title="Bạn dán vào báo cáo ngày ${fmtDate(p.dateFrom).slice(0,5)} nhưng bài đăng ngày ${fmtDate(p.date).slice(0,5)} → máy tự chuyển sang đúng ngày">↪ chuyển từ BC ${fmtDate(p.dateFrom).slice(0,5)}</div>` : ''}`; })() : '';
   return `<tr data-mp="${p.id}" style="vertical-align:top;">
     ${opts && opts.showWho ? `<td data-label="Người"><b class="mp-ell" title="${escHtml(p.name||'')}" style="display:block;">${escHtml(p.name||'')}</b><div style="font-size:11.5px; color:var(--ink-soft);" title="Ngày báo cáo">${p.date ? fmtDate(p.date).slice(0,5) : ''}</div>${postedHtml}</td>` : ''}
     <td data-label="Link bài">${own ? `<input data-f="link" value="${escHtml(p.link||'')}" title="${escHtml(p.link||'')}" placeholder="Dán link bài đăng" style="${IN}" onfocus="mpFocusAt=nowMs()" oninput="mpFieldSoon(this, '${p.id}', 'link')" onchange="mpField(this, '${p.id}', 'link')"><div class="mp-open" style="margin-top:4px; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">${mpLinkHtml(p.link)}</div>` : `<div style="font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">${mpLinkHtml(p.link) || '<span style="color:var(--ink-soft);">—</span>'}</div>`}
@@ -19394,7 +19394,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22w';
+const APP_BUILD = '2026-12-22x';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

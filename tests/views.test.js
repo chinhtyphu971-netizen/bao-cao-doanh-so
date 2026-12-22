@@ -48,6 +48,11 @@ module.exports = async function (t) {
     st.set('mktPosts/e/link', 'https://www.tiktok.com/@x/video/33'); global.fetch = tw('Bài khác #moi'); await V.tick();
     t.eq(st.get('mktPosts/e/title'), 'Bài khác #moi', 'đổi sang link khác → tiêu đề tự điền đổi theo; lấy ngay không chờ lượt 2 phút');
     t.eq(st.get('mktPosts/e/views/postedAt'), 1797840000000, 'lưu giờ đăng bài (TikTok) để hiện trong bảng');
+    // 22/12: dán nhầm ngày báo cáo → tự chuyển sang đúng ngày đăng (lệch ≤ 2 ngày); bài cũ đăng lại (lệch xa) giữ nguyên
+    const ct = Math.floor(Date.parse('2026-12-21T20:16:00Z') / 1000); /* = 03:16 22/12 giờ VN */
+    st.set('mktPosts', {m1: {link: 'https://www.tiktok.com/@x/video/41', at: now, date: '2026-12-21'}, m2: {link: 'https://www.tiktok.com/@x/video/42', at: now, date: '2026-12-28'}});
+    global.fetch = async url => ({status: 200, url, text: async () => /tikwm/.test(url) ? JSON.stringify({code: 0, data: {play_count: 10, create_time: ct}}) : html(0)}); await V.tick();
+    t.ok(st.get('mktPosts/m1/date') === '2026-12-22' && st.get('mktPosts/m1/dateFrom') === '2026-12-21' && st.get('mktPosts/m2/date') === '2026-12-28', 'bài đăng 03:16 22/12 dán vào báo cáo 21/12 → tự chuyển sang 22/12; lệch xa (bài cũ) thì giữ nguyên');
     t.eq(T.fbCaption('<meta property="og:description" content="Sale s&#7889;c #xa">'), 'Sale sốc #xa', 'Facebook: đọc tiêu đề từ thẻ og (giải mã ký tự tiếng Việt)');
   } finally { global.fetch = realFetch; Date.now = realNow; global.setTimeout = realSet; }
 };

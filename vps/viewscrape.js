@@ -95,6 +95,9 @@ async function processOne(id, p) {
     if (r && r.n != null) {
       const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, page: r.page || (cur.link === p.link ? cur.page : null) || null, /* 22/12: tên kênh (Trang FB / @TikTok) cho trang Thống kê kênh */ cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, caption: c || (cur.link === p.link ? cur.caption : null) || null, postedAt: r.postedAt || (cur.link === p.link ? cur.postedAt : null) || null, coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
       up['mktPosts/' + id + '/views'] = v; up[`mktPostViews/${id}/${hourKey(t)}`] = r.n; st.ok++; st.streak = 0;
+      { /* 📅 22/12: bài dán vào NHẦM NGÀY báo cáo (giờ đăng thật khác ngày) → tự chuyển sang đúng ngày đăng — chỉ khi lệch ≤ 2 ngày (bài cũ đăng lại thì giữ nguyên) */
+        const pd = v.postedAt ? new Date(Number(v.postedAt) + 7 * H).toISOString().slice(0, 10) : null, cd = String(p2.date || '');
+        if (pd && cd && pd !== cd && pd >= '2026-12-20' && Math.abs(Date.parse(pd) - Date.parse(cd)) <= 2 * 86400000 && !p2.dateKeep) { up['mktPosts/' + id + '/date'] = pd; up['mktPosts/' + id + '/dateFrom'] = cd; up['mktPosts/' + id + '/dateMovedAt'] = t; } }
     } else {
       /* FB: có ảnh nhưng chưa có lượt xem → vẫn hiện ảnh */
       up['mktPosts/' + id + '/views'] = Object.assign({}, cur, {err: r.err, errAt: t, link: cur.link || p.link}, r.cover ? {cover: r.cover, coverAt: t, link: p.link} : {}, r.postedAt ? {postedAt: r.postedAt} : {});
