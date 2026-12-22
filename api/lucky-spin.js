@@ -71,7 +71,7 @@ module.exports = async (req, res) => {
     const pool = u && ['mkt', 'mkt_manager'].includes(u.role) ? 'mkt' : 'sale';
     if (pool === 'sale' && u) { const cg = await crmCheck(D, uid, u.role, vnDay(Date.now())); // 🔒 9/12: khoá CRM chặn HẾT các vòng (cả vòng Sale / lượt tặng / lượt thêm) — lượt vẫn giữ
       if (cg && cg.block) return res.status(403).json({error: `Hôm qua bạn dùng CRM ${cg.pct}% (cần ≥ ${cg.min}%) — hôm nay chưa quay được vòng nào. Lượt vẫn giữ nguyên; hôm nay nhắn khách bằng CRM ≥ ${cg.min}% để mai quay bù.`}); }
-    if (!u || !['staff', 'team_manager', 'mkt', 'mkt_manager'].includes(u.role) || u.active === false || u.loginBlocked)
+    if (!u || !['staff', 'team_manager', 'general_manager', 'mkt', 'mkt_manager'] /* 22/12: Quản lý chung mặc định là Sale */.includes(u.role) || u.active === false || u.loginBlocked)
       return res.status(403).json({error: 'Tài khoản này không tham gia vòng quay. Nếu bạn là Sale / MKT: đăng xuất rồi đăng nhập lại.'});
     const cv = (await D.ref(pool === 'mkt' ? 'luckyCfgMkt' : 'luckyCfg').once('value')).val() || {};
     const threshold = Number(cv.threshold) || (pool === 'mkt' ? 500 : 10000000), maxPerDay = Number(cv.maxPerDay) || (pool === 'mkt' ? 3 : 5);
@@ -178,7 +178,7 @@ const SELF_OK_STATUS = ['đã liên hệ', 'đã nhắn tin', 'nhắn tin chưa 
 const CARRY_FROM = '2026-12-04';
 async function carrySpins(D, uid, u, res) {
   const pool = u && ['mkt', 'mkt_manager'].includes(u.role) ? 'mkt' : 'sale';
-  if (!u || !['staff', 'team_manager', 'mkt', 'mkt_manager'].includes(u.role) || u.active === false || u.loginBlocked) return res.json({ok: true, carried: 0});
+  if (!u || !['staff', 'team_manager', 'general_manager', 'mkt', 'mkt_manager'].includes(u.role) || u.active === false || u.loginBlocked) return res.json({ok: true, carried: 0});
   const cv = (await D.ref(pool === 'mkt' ? 'luckyCfgMkt' : 'luckyCfg').once('value')).val() || {};
   const threshold = Number(cv.threshold) || (pool === 'mkt' ? 500 : 10000000), thrRev = Number(cv.thrRev) || 10000000;
   const tierOf = x => (x.extra || x.bonus) ? 0 : (Number(x.tier) || 1);
@@ -275,7 +275,7 @@ async function attSpin(D, uid, u, pool, res) {
   if (Object.keys(up).length) await D.ref().update(up);
   // 🎁 Lượt chuyên cần (kể cả lượt từ Data tự tìm) cũng ĐẾM GỘP vào "5 lượt tặng 1 lượt đặc biệt" (luckyBonus — quay ở vòng Sale / MKT của mình)
   let gift = false;
-  if (pool === 'att' && u.role !== 'general_manager' && !fromGift) { try { await D.ref('luckyBonus/' + uid).transaction(cur => { const r = bonusStep(cur); gift = r.gift; return r.val; }); } catch (e) {} }
+  if (pool === 'att' && !fromGift) { /* 22/12: Quản lý chung cũng được 6 lượt tặng 1 như Sale */ try { await D.ref('luckyBonus/' + uid).transaction(cur => { const r = bonusStep(cur); gift = r.gift; return r.val; }); } catch (e) {} }
   return res.json({ok: true, prize, pool, gift});
 }
 

@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22n';
+window.__APP_BUILD = '2026-12-22o';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -12663,7 +12663,7 @@ function selfSpinInfo(uid){ const rows = (state.selfLeads||[]).filter(l=>l && l.
   let cum = 0; const earned = Object.entries(perDay).reduce((a,[d,n])=>{ if(d >= SELF_SPIN_CUM_FROM){ cum += n; return a; } return a + Math.min(SELF_SPIN_MAX_DAY, Math.floor(n / selfPerOf(d))); }, 0) + Math.floor(cum / SELF_SPIN_PER2), spun = Number(attBalMe.selfSpun)||0, today = perDay[todayStr()] || 0, per = selfPerOf(todayStr());
   const maxed = false; // 9/12: CỘNG DỒN từ SELF_SPIN_CUM_FROM — số lẻ không mất khi qua ngày
   return {today, cum, earned, spun, left: Math.max(0, earned - spun), need: per - (cum % per), maxed, per}; }
-function luckyPoolOf(u){ return !u ? null : (['mkt','mkt_manager'].includes(u.role) ? 'mkt' : (isLeadEligibleRole(u) ? 'sale' : null)); }
+function luckyPoolOf(u){ return !u ? null : (['mkt','mkt_manager'].includes(u.role) ? 'mkt' : ((isLeadEligibleRole(u) || (u.role==='general_manager' && u.active !== false)) ? 'sale' : null)); } /* 22/12: Quản lý chung mặc định là Sale (vòng Sale + lượt tặng 6 lượt tặng 1) */
 function luckyMktCountOf(uid, day){ let n = 0; (state.leads||[]).forEach(l=>{ if(l && l.createdBy===uid && l.importedAt && toLocalDateStr(new Date(Number(l.importedAt)))===day) n++; }); return n; } // số SĐT hợp lệ MKT nhập trong ngày
 // 💵 Doanh thu Sale chốt trong ngày từ các Nguồn MKT đang phụ trách (giống trang Doanh thu Nguồn)
 function luckyMktRevOf(uid, day){ const u = state.users.find(x=>x.id===uid); try{ return closedStatsForSources((u && u.assignedSources) || [], day, day).revenue || 0; }catch(e){ return 0; } }
@@ -19315,7 +19315,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22n';
+const APP_BUILD = '2026-12-22o';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
