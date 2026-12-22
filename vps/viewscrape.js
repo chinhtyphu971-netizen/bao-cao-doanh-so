@@ -106,10 +106,12 @@ async function processOne(id, p) {
   } finally { inflight.delete(id); }
 }
 // ⚡ 21/12: bạn MKT vừa dán link → app gọi /api/mp-fetch → lấy NGAY bài đó (không chờ vòng 30 giây / hàng đợi)
-async function fetchNow(id) { if (!store) return {err: 'chưa sẵn sàng'}; const p = obj(store.get('mktPosts/' + id)); if (!p.link || !chanOf(p.link)) return {err: 'Không phải link TikTok / Facebook'};
+// ⏸ 22/12 08:41: TẠM TẮT lấy số liệu link (anh Thiện yêu cầu khi máy chủ quá tải) — bật lại: ghi system/viewsOn = true (không cần khởi động lại)
+const viewsOn = () => !!(store && store.get('system/viewsOn') === true);
+async function fetchNow(id) { if (!store) return {err: 'chưa sẵn sàng'}; if (!viewsOn()) return {ok: false, err: 'Tạm tắt lấy số liệu'}; const p = obj(store.get('mktPosts/' + id)); if (!p.link || !chanOf(p.link)) return {err: 'Không phải link TikTok / Facebook'};
   const r = await processOne(id, p); return r ? {ok: r.n != null, err: r.err || null} : {ok: false, err: 'đang lấy'}; }
 async function tick() {
-  if (busy || !store) return; const now = Date.now(); if (now < st.pausedUntil) return;
+  if (busy || !store || !viewsOn()) return; const now = Date.now(); if (now < st.pausedUntil) return;
   const full = now - (st.lastFull || 0) >= 115000; // 2 phút/lượt đầy đủ; giữa các lượt cứ 30s xem có link MỚI dán thì lấy ngay (để tự điền tiêu đề)
   const due = duePosts(now, !full).slice(0, 8); if (!full && !due.length) return;
   busy = true; st.runs++; st.lastAt = now; if (full) st.lastFull = now;

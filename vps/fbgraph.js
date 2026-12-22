@@ -98,8 +98,8 @@ async function fetchPost(link) {
 module.exports = {
   init(dataDir, s) { store = s; file = path.join(dataDir, 'fb-pages.json');
     try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); pages = Array.isArray(j.pages) ? j.pages : []; users = Array.isArray(j.users) ? j.users : []; connectedAt = j.at || 0; syncAt = j.syncAt || 0; } catch (e) {}
-    setTimeout(publish, 3000); setTimeout(() => { if (pages.length) refreshCache().catch(() => {}); }, 20000); // ⚡ tải sẵn danh sách bài khi khởi động → bài FB đầu tiên khỏi phải chờ
-    if (timer) clearInterval(timer); timer = setInterval(() => { if (users.length && Date.now() - syncAt >= 24 * 3600000) syncPages().catch(() => {}); }, 3600000); if (timer.unref) timer.unref(); },
+    setTimeout(publish, 3000); setTimeout(() => { if (pages.length && store.get('system/viewsOn') === true) refreshCache().catch(() => {}); }, 20000); // ⚡ tải sẵn danh sách bài khi khởi động → bài FB đầu tiên khỏi phải chờ
+    if (timer) clearInterval(timer); timer = setInterval(() => { if (store.get('system/viewsOn') === true && users.length && Date.now() - syncAt >= 24 * 3600000) syncPages().catch(() => {}); }, 3600000); if (timer.unref) timer.unref(); },
   connect, syncPages, fetchPost, refreshCache, connectedAt: () => connectedAt, status: () => ({pages: pages.map(p => p.name), at: connectedAt, err: lastErr, items: cache.items.length}),
   _test: {keysOf, _users: () => users, _set: (p, items) => { pages = p; cache.items = items; cache.at = Date.now(); }}
 };

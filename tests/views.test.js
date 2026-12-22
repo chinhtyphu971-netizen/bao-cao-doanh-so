@@ -10,7 +10,7 @@ module.exports = async function (t) {
   t.eq([T.intervalFor(H), T.intervalFor(5 * D), T.intervalFor(20 * D), T.intervalFor(90 * D)], [H, 6 * H, D, 7 * D], 'bài càng cũ lấy càng thưa: 1 giờ · 6 giờ · 1 ngày · 1 tuần');
   t.eq(T.hourKey(Date.UTC(2026, 11, 21, 4, 30)), '26122111', 'khoá giờ theo giờ Việt Nam (11h ngày 21/12)');
   const now = Date.UTC(2026, 11, 21, 5, 0);
-  const st = mockStore({mktPosts: {
+  const st = mockStore({system: {viewsOn: true}, mktPosts: {
     a: {link: 'https://www.tiktok.com/@x/video/1', at: now - 2 * H, views: {n: 10, at: now - 2 * H, link: 'https://www.tiktok.com/@x/video/1'}}, // mới, 2 giờ chưa lấy → đến lượt
     b: {link: 'https://www.tiktok.com/@x/video/2', at: now - 10 * D, views: {n: 10, at: now - 2 * H, link: 'https://www.tiktok.com/@x/video/2'}}, // 10 ngày, mới lấy 2 giờ → chưa (6 giờ)
     c: {link: 'https://zalo.me/abc', at: now}, d: {at: now}}});
