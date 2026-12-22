@@ -2,7 +2,7 @@
 const S = require('../vps/channelscan.js'), F = require('../vps/fbgraph.js'), mockStore = require('./mockstore');
 module.exports = async function (t) {
   const now = Date.now(), H = 3600000;
-  const st = mockStore({system: {viewsOn: true}, users: {
+  const st = mockStore({system: {viewsOn: true, ttScanOn: true}, users: {
       u1: {name: 'Thu Huyền', role: 'mkt', assignedSources: {0: 'Bình Xưởng Sỉ 1x', 1: 'Trùm Sỉ Ba Vì'}},
       u2: {name: 'Đạt', role: 'mkt', ttChannels: ['@thaoxuongsi']},
       u3: {name: 'Nghỉ', role: 'mkt', loginBlocked: true, ttChannels: ['x']} },
