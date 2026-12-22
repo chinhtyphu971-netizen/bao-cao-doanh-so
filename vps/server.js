@@ -232,6 +232,19 @@ setInterval(() => { try { const mu = process.memoryUsage(), P = store.perf || ne
   const topCpu = [...P.entries()].sort((a, b) => b[1].ms - a[1].ms).slice(0, 8).map(([k, x]) => ({p: k, ms: Math.round(x.ms), n: x.n}));
   const topNet = [...PERF.byPath.entries()].sort((a, b) => b[1].b - a[1].b).slice(0, 8).map(([k, x]) => ({p: k, kb: Math.round(x.b / 1024), n: x.n}));
   store.update('/', {sysPerf: {at: Date.now(), win: 60, clients: wss.clients.size, listeners: store.listeners.size, lagAvg: PERF.lagN ? Math.round(PERF.lagSum / PERF.lagN) : 0, lagMax: PERF.lagMax, rssMB: Math.round(mu.rss / 1048576), heapMB: Math.round(mu.heapUsed / 1048576), outKB: Math.round(PERF.bytes / 1024), outMsgs: PERF.msgs, inMsgs: PERF.inMsgs, inBy: PERF.inBy, topCpu, topNet}}, 'sys');
+  { /* 📈 22/12: lịch sử 24h (5 phút/điểm) + cảnh báo sớm cho Quản lý chung: chậm (độ trễ TB > 500ms) hoặc bộ nhớ cao (> 2200MB / giới hạn 3072) */
+    const nowT = Date.now(), lagAvg = PERF.lagN ? Math.round(PERF.lagSum / PERF.lagN) : 0, heapMB = Math.round(mu.heapUsed / 1048576);
+    PERF.hist = PERF.hist || []; PERF.acc = PERF.acc || {n: 0, lag: 0, lagMax: 0, heap: 0, cl: 0};
+    const A = PERF.acc; A.n++; A.lag += lagAvg; A.lagMax = Math.max(A.lagMax, PERF.lagMax); A.heap = Math.max(A.heap, heapMB); A.cl = Math.max(A.cl, wss.clients.size);
+    if (A.n >= 5) { PERF.hist.push({t: nowT, lag: Math.round(A.lag / A.n), lagMax: A.lagMax, heap: A.heap, cl: A.cl}); PERF.hist = PERF.hist.slice(-288); PERF.acc = {n: 0, lag: 0, lagMax: 0, heap: 0, cl: 0}; store.update('/', {sysPerfHist: PERF.hist}, 'sys'); }
+    const why = []; if (lagAvg > 500) why.push('Máy chủ phản hồi chậm (trễ TB ' + lagAvg + 'ms)'); if (heapMB > 2200) why.push('Bộ nhớ máy chủ cao (' + heapMB + 'MB / 3072MB)');
+    const cur = store.get('sysAlert'); if (why.length) { if (!cur || !cur.on || cur.why !== why.join(' · ')) store.update('/', {sysAlert: {on: true, why: why.join(' · '), at: nowT, since: (cur && cur.on && cur.since) || nowT}}, 'sys'); }
+    else if (cur && cur.on) store.update('/', {sysAlert: {on: false, at: nowT, lastWhy: cur.why, lastSince: cur.since}}, 'sys');
+  }
+  if (!PERF.nodesAt || Date.now() - PERF.nodesAt > 30 * 60000) { PERF.nodesAt = Date.now(); /* 📦 22/12: mỗi 30 phút: nhánh dữ liệu nào lớn nhất (số mục + ước lượng dung lượng qua mẫu 40 mục) — để biết cắt bớt chỗ nào */
+    try { const R = store.root || {}, out = {}; for (const k of Object.keys(R)) { const v = R[k]; if (!v || typeof v !== 'object') continue; const ks = Object.keys(v), n = ks.length; if (!n) continue; let smp = 0; const m = Math.min(40, n);
+      for (let i = 0; i < m; i++) { const c = v[ks[Math.floor(i * n / m)]]; try { smp += (JSON.stringify(c) || '').length; } catch (e) {} } out[k] = {n, mb: Math.round(smp / m * n / 1048576 * 10) / 10}; }
+      const top = Object.entries(out).sort((a, b) => b[1].mb - a[1].mb).slice(0, 25); store.update('/', {sysNodes: {at: Date.now(), top: top.map(([k, x]) => ({k, n: x.n, mb: x.mb}))}}, 'sys'); } catch (e) { console.error('sysNodes', e.message); } }
   PERF.bytes = 0; PERF.msgs = 0; PERF.inMsgs = 0; PERF.inBy = {}; PERF.byPath = new Map(); PERF.lagMax = 0; PERF.lagSum = 0; PERF.lagN = 0; store.perf = new Map(); } catch (e) { console.error('sysPerf', e.message); } }, 60000).unref();
 // 🩺 22/12: nén mức 1 (nhanh, ít tốn CPU — dữ liệu gửi ~100MB/phút lúc đầu giờ, nén mức mặc định làm nghẽn máy chủ)
 const wss = new WebSocketServer({server, path: '/ws', perMessageDeflate: {threshold: 1024, zlibDeflateOptions: {level: 1, memLevel: 8}, concurrencyLimit: 4}, maxPayload: 64 * 1024 * 1024});
@@ -275,7 +288,12 @@ setInterval(() => { try { const f = fbsync.status(), e = relayenv.status();
 let iclLast = ''; const CODE_VER = (() => { try { const g = path.join(__dirname, '..', '.git'); let h = fs.readFileSync(path.join(g, 'HEAD'), 'utf8').trim(); if (h.startsWith('ref: ')) h = fs.readFileSync(path.join(g, h.slice(5)), 'utf8').trim(); return h.slice(0, 7); } catch (e) { return '?'; } })();
 setInterval(() => { try { const s = iclock.status(); const v = {ver: CODE_VER, startedAt: STARTED_AT, lastErr: s.lastErr || null, proto: s.proto || {}, pull: s.pull || null, rejected: s.rejected, cmdRes: (s.cmdRes || []).slice(-5)};
   const j = JSON.stringify(v); if (j !== iclLast) { iclLast = j; store.update('/', {sysIclock: Object.assign(v, {at: Date.now()})}, 'sys'); } } catch (err) { console.error('sysIclock', err.message); } }, 60000);
-const shutdown = sig => { console.log('[server] nhận', sig, '→ chụp dữ liệu rồi tắt'); try { store.snapshot(); } catch (e) { console.error('[server] chụp lúc tắt lỗi', e && e.message); try { fs.writeFileSync(path.join(DATA_DIR, 'db', 'shutdown.json'), JSON.stringify({pid: process.pid, stage: 'error', err: String(e && e.message || e).slice(0, 300), at: Date.now()})); } catch (_) {} } process.exit(0); };
+// ⚡ 22/12: tắt NHANH — KHÔNG chụp toàn bộ lúc tắt nữa (mất ~60 giây, hay bị hệ thống buộc tắt giữa chừng → máy chủ "chết" lâu mỗi lần cập nhật).
+//   Mỗi thao tác đã ghi ngay xuống sổ WAL (writeSync) → chỉ cần đẩy sổ xuống đĩa (fsync) rồi tắt; lúc bật lên nạp ảnh chụp + sổ WAL là đủ (đã kiểm chứng 13:35 22/12: 569/569 thao tác).
+const shutdown = sig => { console.log('[server] nhận', sig, '→ lưu sổ WAL rồi tắt nhanh'); const t0 = Date.now();
+  try { fs.fsyncSync(store.wal); fs.writeFileSync(path.join(DATA_DIR, 'db', 'shutdown.json'), JSON.stringify({pid: process.pid, seq: store.seq, startAt: t0, stage: 'wal', ms: Date.now() - t0})); process.exit(0); }
+  catch (e) { console.error('[server] lưu WAL lúc tắt lỗi → chụp đầy đủ', e && e.message); }
+  try { store.snapshot(); } catch (e) { console.error('[server] chụp lúc tắt lỗi', e && e.message); try { fs.writeFileSync(path.join(DATA_DIR, 'db', 'shutdown.json'), JSON.stringify({pid: process.pid, stage: 'error', err: String(e && e.message || e).slice(0, 300), at: Date.now()})); } catch (_) {} } process.exit(0); };
 process.on('SIGTERM', () => shutdown('SIGTERM')); process.on('SIGINT', () => shutdown('SIGINT'));
 // 🩺 22/12: chẩn đoán khởi động (sysBoot): ảnh chụp / WAL nạp được bao nhiêu thao tác, lần tắt trước có chụp xong không — để tìm nguyên nhân mất 4 hoá đơn sáng 22/12
 setTimeout(() => { try { const prev = store.get('sysBoot/hist') || []; const hist = (Array.isArray(prev) ? prev : Object.values(prev)).slice(-9).concat([Object.assign({}, store.boot, {ver: CODE_VER})]); store.update('/', {sysBoot: {last: Object.assign({}, store.boot, {ver: CODE_VER}), hist}}, 'sys'); } catch (e) { console.error('sysBoot', e.message); } }, 5000);

@@ -177,14 +177,15 @@ async function start() {
       const admin = require('firebase-admin');
       app = admin.apps.find(a => a && a.name === 'sync') || admin.initializeApp({credential: admin.credential.cert(typeof cfg.sa === 'string' ? JSON.parse(cfg.sa) : cfg.sa), databaseURL: cfg.dbUrl}, 'sync');
       db = app.database();
-      const extra = !relayenv.ready();
-      st.mode = 'backup'; st.enabled = true; st.readyNodes = 0; st.startedAt = Date.now(); st.nodes = BACKUP_DELTA.length + BACKUP_SMALL.length + 1 + (extra ? EXTRA_DELTA.length + EXTRA_SMALL.length : 0);
+      /* (bỏ: nghe dự phòng Abit lúc khởi động) */
+      st.mode = 'backup'; st.enabled = true; st.readyNodes = 0; st.startedAt = Date.now(); st.nodes = BACKUP_DELTA.length + BACKUP_SMALL.length + 1;
       store.casImpl = null; // giao dịch chạy ngay trên VPS (cả nhóm đều ở VPS)
       const last = aliveAt(); // lần cuối máy chủ còn chạy & đang nghe Firebase
       const since = (last && last > Date.now() - 30 * 86400000 ? Math.min(last, Date.now()) : Date.now() - 6 * 3600000) - 10 * 60000; st.since = since;
       aliveTick(); if (aliveTimer) clearInterval(aliveTimer); aliveTimer = setInterval(aliveTick, 30000);
       BACKUP_DELTA.forEach(n => attachDelta(n, since)); BACKUP_SMALL.forEach(attachSmall); attachQueue();
-      if (extra) { st.extra = true; EXTRA_DELTA.forEach(n => attachDelta(n, since)); EXTRA_SMALL.forEach(attachSmall); }
+      /* 💸 22/12: Abit / CRM đã chạy HẲN trên VPS → bỏ hẳn phần nghe dự phòng nhánh Abit/CRM/hoá đơn trên Firebase lúc khởi động
+         (trước đây mỗi lần khởi động lại, 15 giây đầu chưa có cấu hình Abit → nghe Firebase → tải về ~150MB nhật ký Abit/CRM). */
       st.ready = true; st.readyAt = Date.now();
       console.log('[fbsync] chế độ dự phòng: VPS → Firebase, chỉ nghe phần Abit + CRM, từ', new Date(since).toISOString());
     } catch (e) { st.lastErr = 'start: ' + (e && e.message || e); console.error('[fbsync] lỗi khởi động', e); }

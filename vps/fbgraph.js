@@ -117,7 +117,17 @@ async function recentOf(pageName, since) {
   return {page: pg.name, items: out};
 }
 function pageNames() { return pages.map(p => p.name); }
-module.exports = {
+// 📊 22/12: số liệu KÊNH Facebook cho trang Thống kê kênh — người theo dõi + số video/reels (đếm trong bộ nhớ đệm, tối đa ~100 mỗi loại) · gọi 1 lần / Page / 6 giờ
+const pstCache = new Map();
+async function pageStats(pageName) {
+  const nm = x => String(x || '').normalize('NFC').trim().toLowerCase(); const pg = pages.find(p => nm(p.name) === nm(pageName)); if (!pg) return null;
+  const c = pstCache.get(pg.id); if (c && Date.now() - c.at < 6 * 3600000) return Object.assign({}, c.v);
+  let f = {}; try { f = await gget(pg.id, pg.token, {fields: 'followers_count,fan_count,name'}); } catch (e) {}
+  const vids = cache.items.filter(x => x.page === pg.name && x.kind === 'video').length;
+  const v = {plat: 'facebook', key: pg.name, name: f.name || pg.name, followers: Number(f.followers_count || f.fan_count) || null, videos: vids || null, videosCap: vids >= 100};
+  pstCache.set(pg.id, {at: Date.now(), v}); return Object.assign({}, v);
+}
+module.exports = { pageStats,
   init(dataDir, s) { store = s; file = path.join(dataDir, 'fb-pages.json');
     try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); pages = Array.isArray(j.pages) ? j.pages : []; users = Array.isArray(j.users) ? j.users : []; connectedAt = j.at || 0; syncAt = j.syncAt || 0; } catch (e) {}
     setTimeout(publish, 3000); setTimeout(() => { if (pages.length && store.get('system/viewsOn') === true) refreshCache().catch(() => {}); }, 20000); // ⚡ tải sẵn danh sách bài khi khởi động → bài FB đầu tiên khỏi phải chờ

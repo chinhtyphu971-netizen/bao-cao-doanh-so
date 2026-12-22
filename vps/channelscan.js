@@ -38,9 +38,13 @@ async function tiktokEmbed(user, since) {
   const r = await fetch('https://www.tiktok.com/embed/@' + encodeURIComponent(user), {headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8'}, signal: AbortSignal.timeout(20000)});
   const h = await r.text(); const m = h.match(/<script[^>]+id="__FRONTITY_CONNECT_STATE__"[^>]*>([\s\S]*?)<\/script>/);
   if (!r.ok || !m) throw new Error('embed @' + user + ': HTTP ' + r.status + (m ? '' : ' (không có dữ liệu)'));
-  const j = JSON.parse(m[1]); const data = obj(obj(j.source).data); const key = Object.keys(data).find(k => /\/embed\/@/i.test(k)); const L = (obj(data[key]).videoList) || [];
-  return L.filter(v => v && v.id && !v.privateItem).map(v => ({id: String(v.id), link: 'https://www.tiktok.com/@' + (v.authorUniqueId || user) + '/video/' + v.id, title: cap(v.desc), cover: v.originCoverUrl || v.coverUrl || null,
-    postedAt: ttTime(v.id), n: num(v.playCount)})).filter(v => v.postedAt >= since);
+  const j = JSON.parse(m[1]); const data = obj(obj(j.source).data); const key = Object.keys(data).find(k => /\/embed\/@/i.test(k)); const L = (obj(data[key]).videoList) || [], U = obj(obj(data[key]).userInfo);
+  const all = L.filter(v => v && v.id && !v.privateItem).map(v => ({id: String(v.id), link: 'https://www.tiktok.com/@' + (v.authorUniqueId || user) + '/video/' + v.id, title: cap(v.desc), cover: v.originCoverUrl || v.coverUrl || null,
+    postedAt: ttTime(v.id), n: num(v.playCount)}));
+  const out = all.filter(v => v.postedAt >= since);
+  /* 📊 22/12: số liệu KÊNH (trang Thống kê kênh): người theo dõi, tổng lượt thích, ~13 video gần nhất + lượt xem */
+  out.chan = {plat: 'tiktok', key: '@' + (U.uniqueId || user), name: U.nickname || ('@' + user), followers: num(U.followerCount), hearts: num(U.heartCount), recent: all.map(v => ({id: v.id, n: v.n, t: v.postedAt}))};
+  return out;
 }
 async function tiktokRecent(user, since) {
   try { return await tiktokEmbed(user, since); } catch (e) { /* dự phòng: tikwm (hay bị chặn với máy chủ) */ }
@@ -65,19 +69,20 @@ async function tick() {
     const posts = Object.values(obj(store.get('mktPosts')));
     const have = new Set(posts.map(p => linkKey(p.link)).filter(Boolean));
     const nm = x => String(x || '').normalize('NFC').trim().toLowerCase(); const fbNames = new Set(fbgraph.pageNames().map(nm));
-    let channels = 0, found = 0; const errs = [], detail = [];
+    let channels = 0, found = 0; const errs = [], detail = [], chanUp = {};
     for (const u of users) {
       const sug = obj(store.get('mktPostSuggest/' + u.id)), up = {};
       const add = (it, ch, src) => { const k = linkKey(it.link); if (!k || have.has(k)) return; const fk = fbKey(k); if (sug[fk]) return; have.add(k);
         up[`mktPostSuggest/${u.id}/${fk}`] = {link: it.link, ch, src, title: it.title || null, cover: it.cover || null, postedAt: it.postedAt, date: vnDate(it.postedAt), n: it.n == null ? null : it.n, at: now}; found++; };
       // ⏸ 22/12 10:45: TẠM KHÔNG quét TikTok (tikwm chặn máy chủ đọc danh sách video → lỗi 403; gọi nhiều dễ bị chặn luôn phần đọc số liệu từng video). Bật lại: ghi system/ttScanOn = true
-      if (store.get('system/ttScanOn') !== false) for (const tt of ttChannelsOf(u, posts)) { /* 22/12 11:1x: bật lại — lấy qua trang nhúng TikTok (tắt: system/ttScanOn = false) */ channels++; try { const L = await tiktokRecent(tt, since); L.forEach(v => add(v, 'tiktok', '@' + tt)); detail.push('@' + tt + ':' + L.length); } catch (e) { errs.push(String(e.message).slice(0, 100)); detail.push('@' + tt + ':lỗi'); } await sleep(1500); }
+      if (store.get('system/ttScanOn') !== false) for (const tt of ttChannelsOf(u, posts)) { /* 22/12 11:1x: bật lại — lấy qua trang nhúng TikTok (tắt: system/ttScanOn = false) */ channels++; try { const L = await tiktokRecent(tt, since); L.forEach(v => add(v, 'tiktok', '@' + tt)); if (L.chan) { const ck = fbKey('tt_' + tt); if (chanUp[ck]) chanUp[ck].owners.push(u.id); else chanUp[ck] = Object.assign(L.chan, {owners: [u.id], at: now}); } detail.push('@' + tt + ':' + L.length); } catch (e) { errs.push(String(e.message).slice(0, 100)); detail.push('@' + tt + ':lỗi'); } await sleep(1500); }
       for (const s of (Array.isArray(u.assignedSources) ? u.assignedSources : Object.values(obj(u.assignedSources)))) { /* máy chủ lưu mảng dạng {0:…,1:…} */ if (!fbNames.has(nm(s))) continue; channels++;
-        try { const r = await fbgraph.recentOf(s, since); if (r) r.items.forEach(v => add(v, 'facebook', r.page)); detail.push('FB ' + s + ':' + (r ? r.items.length : 'không thấy Page')); } catch (e) { errs.push('FB ' + s + ': ' + String(e.message).slice(0, 80)); detail.push('FB ' + s + ':lỗi'); } }
+        try { const r = await fbgraph.recentOf(s, since); if (r) r.items.forEach(v => add(v, 'facebook', r.page)); if (r && fbgraph.pageStats) { const ck = fbKey('fb_' + nm(s)); if (!chanUp[ck]) { const ps = await fbgraph.pageStats(s).catch(() => null); if (ps) chanUp[ck] = Object.assign(ps, {owners: [u.id], at: now}); } else chanUp[ck].owners.push(u.id); } detail.push('FB ' + s + ':' + (r ? r.items.length : 'không thấy Page')); } catch (e) { errs.push('FB ' + s + ': ' + String(e.message).slice(0, 80)); detail.push('FB ' + s + ':lỗi'); } }
       // dọn gợi ý cũ hơn 7 ngày
       Object.entries(sug).forEach(([k, v]) => { const ts = Number(obj(v).postedAt) || Number(obj(v).at) || 0; if (ts && now - ts > 7 * 86400000) up[`mktPostSuggest/${u.id}/${k}`] = null; });
       if (Object.keys(up).length) store.update('/', up, 'chscan');
     }
+    if (Object.keys(chanUp).length) store.update('/', Object.fromEntries(Object.entries(chanUp).map(([k, v]) => ['mktChannels/' + k, v])), 'chscan'); /* 📊 22/12 */
     st.channels = channels; st.found += found; st.detail = detail.slice(0, 40); st.lastErr = errs.length ? errs.slice(0, 3).join(' | ') : null;
     store.update('/', {sysChScan: Object.assign({}, st, {at: Date.now()})}, 'chscan');
   } catch (e) { st.lastErr = String(e && e.message || e).slice(0, 200); }

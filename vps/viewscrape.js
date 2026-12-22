@@ -30,14 +30,14 @@ async function tikwm(link) {
   const r = await get('https://www.tikwm.com/api/?hd=0&url=' + encodeURIComponent(link));
   let j = null; try { j = JSON.parse(r.html); } catch (e) {}
   const d = j && j.code === 0 && j.data; if (!d || d.play_count == null) return {err: 'tikwm: ' + ((j && j.msg) || dbg(r))};
-  return {n: num(d.play_count), like: num(d.digg_count), cmt: num(d.comment_count), share: num(d.share_count), cover: d.cover || d.origin_cover || null, caption: cap(d.title), postedAt: Number(d.create_time) > 0 ? Number(d.create_time) * 1000 : null, src: 'tikwm'};
+  return {n: num(d.play_count), like: num(d.digg_count), cmt: num(d.comment_count), share: num(d.share_count), cover: d.cover || d.origin_cover || null, caption: cap(d.title), postedAt: Number(d.create_time) > 0 ? Number(d.create_time) * 1000 : null, src: 'tikwm', page: obj(d.author).unique_id ? '@' + obj(d.author).unique_id : null};
 }
 // TikTok: JSON trong thẻ __UNIVERSAL_DATA_FOR_REHYDRATION__ (itemStruct.stats) — dự phòng: tìm "playCount"
 function parseTikTok(html) {
   const m = html.match(/<script[^>]*id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
   if (m) { try { const j = JSON.parse(m[1]); const it = obj(obj(obj(obj(j.__DEFAULT_SCOPE__)['webapp.video-detail']).itemInfo).itemStruct);
     const s = Object.assign({}, obj(it.stats), obj(it.statsV2)); const n = num(s.playCount), vd = obj(it.video);
-    if (n != null) return {n, like: num(s.diggCount), cmt: num(s.commentCount), share: num(s.shareCount), cover: vd.cover || vd.originCover || null, caption: cap(it.desc), postedAt: Number(it.createTime) > 0 ? Number(it.createTime) * 1000 : null}; } catch (e) {} }
+    if (n != null) return {n, like: num(s.diggCount), cmt: num(s.commentCount), share: num(s.shareCount), cover: vd.cover || vd.originCover || null, caption: cap(it.desc), postedAt: Number(it.createTime) > 0 ? Number(it.createTime) * 1000 : null, page: obj(it.author).uniqueId ? '@' + obj(it.author).uniqueId : null}; } catch (e) {} }
   const g = k => { const x = html.match(new RegExp('"' + k + '":"?(\\d+)')); return x ? Number(x[1]) : null; };
   const n = g('playCount'); return n == null ? null : {n, like: g('diggCount'), cmt: g('commentCount'), share: g('shareCount')};
 }
@@ -93,7 +93,7 @@ async function processOne(id, p) {
     if (p2.link !== p.link) return null; // vừa đổi link trong lúc lấy → bỏ, lượt sau lấy link mới
     if (c && (!String(p2.title || '').trim() || (p2.titleAuto && p2.title === p2.titleAuto && c !== p2.title))) { up['mktPosts/' + id + '/title'] = c; up['mktPosts/' + id + '/titleAuto'] = c; } // ô Tiêu đề trống (hoặc đang là tiêu đề tự điền của link cũ) → tự điền
     if (r && r.n != null) {
-      const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, caption: c || (cur.link === p.link ? cur.caption : null) || null, postedAt: r.postedAt || (cur.link === p.link ? cur.postedAt : null) || null, coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
+      const v = {n: r.n, like: r.like, cmt: r.cmt, share: r.share, at: t, ch: r.ch, src: r.src || null, link: p.link, page: r.page || (cur.link === p.link ? cur.page : null) || null, /* 22/12: tên kênh (Trang FB / @TikTok) cho trang Thống kê kênh */ cover: r.cover || (cur.link === p.link ? cur.cover : null) || null, caption: c || (cur.link === p.link ? cur.caption : null) || null, postedAt: r.postedAt || (cur.link === p.link ? cur.postedAt : null) || null, coverAt: r.cover ? t : (cur.coverAt || null), prevN: cur.n != null && cur.link === p.link ? cur.n : null, prevAt: cur.n != null && cur.link === p.link ? cur.at : null};
       up['mktPosts/' + id + '/views'] = v; up[`mktPostViews/${id}/${hourKey(t)}`] = r.n; st.ok++; st.streak = 0;
     } else {
       /* FB: có ảnh nhưng chưa có lượt xem → vẫn hiện ảnh */

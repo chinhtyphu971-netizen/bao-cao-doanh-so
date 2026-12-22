@@ -11,10 +11,11 @@ module.exports = async function (t) {
   // trang nhúng TikTok (cách chính): danh sách video + lượt xem; giờ đăng suy ra từ mã video
   { const mkId = ms => ((BigInt(Math.floor(ms / 1000)) << 32n) + 12345n).toString();
     const idNew = mkId(Date.now() - 2 * 3600000), idOld = mkId(Date.now() - 20 * 86400000);
-    const state = {source: {data: {'/embed/@abc': {videoList: [{id: idOld, desc: 'ghim cũ', playCount: 999, authorUniqueId: 'abc'}, {id: idNew, desc: 'Video mới nhúng #sỉ', originCoverUrl: 'https://c/x.jpg', playCount: 321, authorUniqueId: 'abc'}, {id: mkId(Date.now() - 3600000), desc: 'riêng tư', privateItem: true}]}}}};
+    const state = {source: {data: {'/embed/@abc': {userInfo: {uniqueId: 'abc', nickname: 'Kênh ABC', followerCount: 8767, heartCount: 53600}, videoList: [{id: idOld, desc: 'ghim cũ', playCount: 999, authorUniqueId: 'abc'}, {id: idNew, desc: 'Video mới nhúng #sỉ', originCoverUrl: 'https://c/x.jpg', playCount: 321, authorUniqueId: 'abc'}, {id: mkId(Date.now() - 3600000), desc: 'riêng tư', privateItem: true}]}}}};
     const real = global.fetch; global.fetch = async () => ({ok: true, status: 200, text: async () => '<html><script id="__FRONTITY_CONNECT_STATE__" type="application/json">' + JSON.stringify(state) + '</script></html>'});
     try { const L = await S._test.tiktokEmbed('abc', Date.now() - 3 * 86400000);
       t.ok(L.length === 1 && L[0].title === 'Video mới nhúng #sỉ' && L[0].n === 321 && Math.abs(L[0].postedAt - (Date.now() - 2 * 3600000)) < 2000 && L[0].link === 'https://www.tiktok.com/@abc/video/' + idNew, 'TikTok qua trang nhúng: lấy video mới (bỏ video ghim cũ, video riêng tư), giờ đăng từ mã video');
+      t.ok(L.chan && L.chan.key === '@abc' && L.chan.name === 'Kênh ABC' && L.chan.followers === 8767 && L.chan.hearts === 53600 && L.chan.recent.length === 2, 'số liệu kênh TikTok: người theo dõi, tổng thích, video gần nhất (cả video cũ)');
     } finally { global.fetch = real; } }
 
   t.eq(S._test.ttChannelsOf({id: 'u1'}, Object.values(st.get('mktPosts'))), ['binhxuongsi1.x'], 'chưa nhập kênh TikTok → tự học từ link bạn từng dán');
