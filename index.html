@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22r';
+window.__APP_BUILD = '2026-12-22t';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14831,6 +14831,71 @@ function mpZoom(src){ // 21/12: bấm thumbnail → phóng to ảnh (không mở
   const close = ()=>{ box.remove(); document.removeEventListener('keydown', esc); }; const esc = e=>{ if(e.key==='Escape') close(); };
   box.onclick = close; document.addEventListener('keydown', esc);
   box.append(img, x); document.body.appendChild(box); }
+// 🚨 22/12: CẢNH BÁO SỚM cho Quản lý chung — máy chủ chậm / bộ nhớ cao (máy chủ ghi sysAlert mỗi phút) → dải đỏ trên đầu trang trước khi các bạn kêu chậm
+let sysAlertOn = false; setInterval(()=>{ try{ const me = currentUser(); if(sysAlertOn || !me || me.role!=='general_manager' || !fbRoot) return; sysAlertOn = true;
+  fbRoot.child('sysAlert').on('value', sn=>{ const a = sn.val() || {}; let el = document.getElementById('sysAlertBar');
+    if(!a.on){ if(el) el.remove(); return; }
+    if(!el){ el = document.createElement('div'); el.id = 'sysAlertBar'; el.style.cssText = 'position:fixed; top:0; left:50%; transform:translateX(-50%); z-index:9800; background:#C62828; color:#fff; padding:6px 14px; border-radius:0 0 10px 10px; font-size:13px; font-weight:600; box-shadow:0 4px 14px #0007; max-width:90vw; text-align:center;'; document.body.appendChild(el); }
+    const mins = Math.max(1, Math.round((nowMs() - (a.since || a.at || nowMs())) / 60000));
+    el.textContent = '🚨 ' + (a.why || 'Máy chủ bất thường') + ' — ' + mins + ' phút · báo Claude kiểm tra'; }); }catch(e){} }, 5000);
+// 📊 22/12: THỐNG KÊ KÊNH — lượt xem / thích / bình luận / chia sẻ theo kênh, theo người, top bài, theo ngày (chỉ đọc số đã có, không gọi thêm gì ra ngoài)
+let mcChan = null, mcChanSub = false, mcHist = {}, mcHistLoading = false;
+function mcPlat(p){ const l = String(p.link||''); return /tiktok\.com/i.test(l) ? 'tiktok' : (/facebook\.com|fb\.watch|fb\.com/i.test(l) ? 'facebook' : 'khac'); }
+function mcChanOf(p){ const v = p.views || {}, pl = mcPlat(p); if(v.page) return {pl, k: v.page};
+  if(pl==='tiktok'){ const m = String(p.link||'').match(/tiktok\.com\/(@[^/?#]+)/i); return {pl, k: m ? m[1].toLowerCase() : 'TikTok (link rút gọn)'}; }
+  return {pl, k: pl==='facebook' ? 'Facebook (chưa rõ Trang)' : 'Khác'}; }
+function mcScore(p){ const sc = p.sc || {}; for(const w of ['gm','team','self']){ const x = sc[w] || {}, L = ['m','t','h','b'].map(k=>Number(x[k])).filter(n=>n>=1 && n<=10); if(L.length) return L.reduce((a,b)=>a+b,0)/L.length; } return null; }
+function mc24(p){ const h = mcHist[p.id], t0 = Number((p.views||{}).postedAt) || Number(p.at) || 0; if(!h || !t0 || Date.now() - t0 < 24*3600000) return null;
+  const tgt = t0 + 24*3600000, key = new Date(tgt + 7*3600000).toISOString().slice(2,13).replace(/[-T]/g,''); const ks = Object.keys(h).sort(); const k = ks.find(x=>x >= key && Number(h[x]) > 0); return k ? Number(h[k]) : null; } /* bỏ số 0 (lần lấy hỏng) */
+function mcLoadHist(list){ if(mcHistLoading || !fbRoot) return; const need = list.filter(p=>!(p.id in mcHist)).slice(0, 300); if(!need.length) return; mcHistLoading = true;
+  Promise.all(need.map(p=>fbRoot.child('mktPostViews/' + p.id).once('value').then(sn=>{ mcHist[p.id] = sn.val() || {}; }).catch(()=>{ mcHist[p.id] = {}; }))).finally(()=>{ mcHistLoading = false; if(currentPageId==='mktReportsAdmin' && mraTab==='stats') renderMktReportsAdmin(); }); }
+function mcFmt(n){ return n==null || isNaN(n) ? '—' : Math.round(n).toLocaleString('vi-VN'); }
+function mcPct(a, b){ return b > 0 ? (Math.round(a / b * 1000) / 10).toLocaleString('vi-VN') + '%' : '—'; }
+function mcStatsHtml(){ mraDefault(); const today = todayStr(), from = mraFrom || today, to = mraTo || today;
+  if(!mcChanSub && fbRoot){ mcChanSub = true; fbRoot.child('mktChannels').on('value', sn=>{ mcChan = sn.val() || {}; if(currentPageId==='mktReportsAdmin' && mraTab==='stats') renderMktReportsAdmin(); }); }
+  const me0 = currentUser(), tm = me0 && me0.role==='mkt_manager' ? (me0.mktBranchId || '__none') : mraTeam;
+  const members = state.users.filter(u=>['mkt','mkt_manager'].includes(u.role) && (!tm || u.mktBranchId===tm)), ids = new Set(members.map(u=>u.id));
+  const list = state.mktPosts.filter(p=>ids.has(p.uid) && p.date >= from && p.date <= to && p.link && (!mraMember || p.uid===mraMember));
+  mcLoadHist(list);
+  const nameOf = id=>(state.users.find(u=>u.id===id)||{}).name || '—';
+  const agg = ()=>({n:0, view:0, like:0, cmt:0, share:0, v24:0, n24:0, sc:0, nsc:0, best:null, who:new Set()});
+  const addTo = (a, p)=>{ const v = p.views || {}; a.n++; a.view += Number(v.n)||0; a.like += Number(v.like)||0; a.cmt += Number(v.cmt)||0; a.share += Number(v.share)||0; a.who.add(p.uid);
+    const x = mc24(p); if(x!=null){ a.v24 += x; a.n24++; } const s = mcScore(p); if(s!=null){ a.sc += s; a.nsc++; } if(!a.best || (Number(v.n)||0) > (Number((a.best.views||{}).n)||0)) a.best = p; };
+  const tot = {tiktok: agg(), facebook: agg(), khac: agg()}, byCh = {}, byU = {}, byDay = {};
+  list.forEach(p=>{ const c = mcChanOf(p), key = c.pl + '|' + c.k; addTo(tot[c.pl], p); (byCh[key] = byCh[key] || Object.assign(agg(), {pl: c.pl, k: c.k})); addTo(byCh[key], p);
+    addTo(byU[p.uid] = byU[p.uid] || agg(), p); const d = byDay[p.date] = byDay[p.date] || {tiktok: 0, facebook: 0, khac: 0}; d[c.pl] += Number((p.views||{}).n)||0; });
+  const eng = a=>mcPct(a.like + a.cmt + a.share, a.view), avg = (s, n)=>n ? s / n : null;
+  const icon = pl=>pl==='tiktok' ? '<b style="color:#FF4D7E">TikTok</b>' : (pl==='facebook' ? '<b style="color:#4F8CFF">Facebook</b>' : 'Khác');
+  const th = 'style="text-align:right"', td = 'style="text-align:right; white-space:nowrap"';
+  const link = p=>p ? `<a href="${escHtml(p.link)}" target="_blank" rel="noopener" title="${escHtml(p.title||'')}">${mcFmt((p.views||{}).n)} 👁</a>` : '—';
+  // ô tổng
+  const tile = (lb, a)=>`<div class="card" style="flex:1 1 200px; padding:10px 12px; margin:0;"><div style="font-size:12.5px; color:var(--ink-soft);">${lb}</div><div style="font-size:20px; font-weight:800;">${mcFmt(a.view)} 👁</div><div style="font-size:12px; color:var(--ink-soft);">${a.n} bài · TB ${mcFmt(avg(a.view, a.n))}/bài · tương tác ${eng(a)}<br>❤ ${mcFmt(a.like)} · 💬 ${mcFmt(a.cmt)} · ↗ ${mcFmt(a.share)}</div></div>`;
+  let h = `<div style="font-size:12.5px; color:var(--ink-soft); margin:8px 0;">Số liệu các bài đã báo cáo từ <b>${from.split('-').reverse().join('/')}</b> đến <b>${to.split('-').reverse().join('/')}</b> (theo bộ lọc phía trên). Lượt xem là số mới nhất máy lấy được — bài càng cũ càng nhiều view, nên so bằng cột <b>View sau 24h</b> cho công bằng. TikTok và Facebook đếm lượt xem khác nhau → xem riêng từng nhóm.</div>`;
+  h += `<div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">${tile('🎵 TikTok', tot.tiktok)}${tile('📘 Facebook', tot.facebook)}</div>`;
+  // theo kênh
+  const chs = Object.values(byCh).sort((a,b)=>(a.pl===b.pl ? b.view - a.view : a.pl.localeCompare(b.pl)));
+  const chanInfo = c=>{ const M = mcChan || {}; const nk = s=>String(s||'').normalize('NFC').trim().toLowerCase(); return Object.values(M).find(x=>x && (nk(x.key)===nk(c.k) || (c.pl==='facebook' && nk(x.name)===nk(c.k)))) || null; };
+  h += `<h3 style="margin:14px 0 6px;">📺 Theo kênh</h3><div class="table-wrap"><table class="rtable"><thead><tr><th>Kênh</th><th>Phụ trách</th><th ${th}>Theo dõi</th><th ${th} title="TikTok: tổng lượt thích cả kênh · Facebook: số video/reels của Trang">Cả kênh</th><th ${th} title="TikTok: TB lượt xem ~13 video gần nhất của kênh">View TB video gần đây</th><th ${th}>Bài BC</th><th ${th}>Tổng view</th><th ${th}>TB/bài</th><th ${th}>View sau 24h (TB)</th><th ${th}>❤</th><th ${th}>💬</th><th ${th}>↗</th><th ${th}>Tương tác</th><th ${th}>Bài tốt nhất</th></tr></thead><tbody>`;
+  h += chs.map(c=>{ const I = chanInfo(c), rec = I && Array.isArray(I.recent) ? I.recent.filter(x=>x && x.n!=null) : (I && I.recent ? Object.values(I.recent).filter(x=>x && x.n!=null) : []);
+    const whole = !I ? '—' : (I.plat==='tiktok' ? (I.hearts!=null ? mcFmt(I.hearts) + ' ❤' : '—') : (I.videos!=null ? mcFmt(I.videos) + (I.videosCap ? '+' : '') + ' video' : '—'));
+    const recAvg = rec.length ? mcFmt(rec.reduce((a,x)=>a+Number(x.n||0),0) / rec.length) + ` <span style="color:var(--ink-soft); font-size:11px;">(${rec.length} video)</span>` : '—';
+    return `<tr><td>${icon(c.pl)} ${escHtml(I && I.name && I.name!==c.k ? I.name + ' · ' + c.k : c.k)}</td><td>${[...c.who].map(nameOf).map(escHtml).join(', ')}</td><td ${td}>${I ? mcFmt(I.followers) : '—'}</td><td ${td}>${whole}</td><td ${td}>${recAvg}</td><td ${td}>${c.n}</td><td ${td}><b>${mcFmt(c.view)}</b></td><td ${td}>${mcFmt(avg(c.view, c.n))}</td><td ${td}>${c.n24 ? mcFmt(avg(c.v24, c.n24)) + ` <span style="color:var(--ink-soft); font-size:11px;">(${c.n24})</span>` : '—'}</td><td ${td}>${mcFmt(c.like)}</td><td ${td}>${mcFmt(c.cmt)}</td><td ${td}>${mcFmt(c.share)}</td><td ${td}>${eng(c)}</td><td ${td}>${link(c.best)}</td></tr>`; }).join('') || `<tr><td colspan="14" style="color:var(--ink-soft)">Chưa có bài nào trong khoảng ngày này.</td></tr>`;
+  h += `</tbody></table></div><div style="font-size:11.5px; color:var(--ink-soft); margin-top:4px;">Theo dõi / cả kênh / view video gần đây: máy cập nhật 30 phút/lần (TikTok lấy từ trang nhúng của kênh, Facebook từ Trang đã kết nối). Facebook không cho xem tổng lượt xem cả Trang nếu chưa cấp quyền thống kê.</div>`;
+  // theo người
+  const us = Object.entries(byU).sort((a,b)=>b[1].view - a[1].view);
+  h += `<h3 style="margin:16px 0 6px;">👤 Theo người</h3><div class="table-wrap"><table class="rtable"><thead><tr><th>MKT</th><th ${th}>Bài</th><th ${th}>Tổng view</th><th ${th}>TB/bài</th><th ${th}>View sau 24h (TB)</th><th ${th}>❤</th><th ${th}>💬</th><th ${th}>↗</th><th ${th}>Tương tác</th><th ${th} title="Điểm chấm TB 4 mục (ưu tiên QL chung → QL team → tự chấm)">Điểm chấm TB</th><th ${th}>Bài tốt nhất</th></tr></thead><tbody>`;
+  h += us.map(([id, a])=>`<tr><td><a href="javascript:void 0" onclick="mraSet('member', mraMember==='${id}' ? '' : '${id}')">${escHtml(nameOf(id))}</a></td><td ${td}>${a.n}</td><td ${td}><b>${mcFmt(a.view)}</b></td><td ${td}>${mcFmt(avg(a.view, a.n))}</td><td ${td}>${a.n24 ? mcFmt(avg(a.v24, a.n24)) : '—'}</td><td ${td}>${mcFmt(a.like)}</td><td ${td}>${mcFmt(a.cmt)}</td><td ${td}>${mcFmt(a.share)}</td><td ${td}>${eng(a)}</td><td ${td}>${a.nsc ? (Math.round(a.sc / a.nsc * 10) / 10).toLocaleString('vi-VN') : '—'}</td><td ${td}>${link(a.best)}</td></tr>`).join('') || `<tr><td colspan="11" style="color:var(--ink-soft)">—</td></tr>`;
+  h += `</tbody></table></div>`;
+  // top bài
+  const growth = p=>{ const v = p.views || {}; return v.prevAt && v.at > v.prevAt ? ((Number(v.n)||0) - (Number(v.prevN)||0)) / ((v.at - v.prevAt) / 3600000) : 0; };
+  const topBy = (fn, lb)=>{ const L = list.slice().sort((a,b)=>fn(b) - fn(a)).filter(p=>fn(p) > 0).slice(0, 8);
+    return `<div class="card" style="flex:1 1 300px; margin:0; padding:10px;"><div style="font-weight:700; margin-bottom:6px;">${lb}</div>${L.map((p,i)=>{ const c = mcChanOf(p); return `<div style="display:flex; gap:6px; font-size:12.5px; padding:3px 0; border-bottom:1px solid var(--line);"><b style="width:16px;">${i+1}</b><a href="${escHtml(p.link)}" target="_blank" rel="noopener" style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escHtml(p.title||'')}">${escHtml(p.title || p.link)}</a><span style="color:var(--ink-soft); white-space:nowrap;">${escHtml(nameOf(p.uid))} · ${escHtml(c.k)}</span><b style="white-space:nowrap;">${fn===growth ? '+' + mcFmt(fn(p)) + '/giờ' : (fn===engOf ? (Math.round(fn(p)*1000)/10).toLocaleString('vi-VN') + '%' : mcFmt(fn(p)))}</b></div>`; }).join('') || '<div style="color:var(--ink-soft); font-size:12.5px;">—</div>'}</div>`; };
+  const engOf = p=>{ const v = p.views || {}, n = Number(v.n)||0; return n >= 100 ? ((Number(v.like)||0) + (Number(v.cmt)||0) + (Number(v.share)||0)) / n : 0; };
+  h += `<h3 style="margin:16px 0 6px;">🏆 Top bài</h3><div style="display:flex; gap:10px; flex-wrap:wrap;">${topBy(p=>Number((p.views||{}).n)||0, '👁 Nhiều view nhất')}${topBy(engOf, '💬 Tương tác cao nhất (bài ≥ 100 view)')}${topBy(growth, '🚀 Đang tăng nhanh')}</div>`;
+  // theo ngày
+  const days = Object.keys(byDay).sort(), mx = Math.max(1, ...days.map(d=>byDay[d].tiktok + byDay[d].facebook + byDay[d].khac));
+  h += `<h3 style="margin:16px 0 6px;">📅 Tổng view các bài theo ngày đăng</h3><div style="display:flex; flex-direction:column; gap:4px;">${days.map(d=>{ const x = byDay[d]; return `<div style="display:flex; align-items:center; gap:8px; font-size:12.5px;"><span style="width:44px;">${d.slice(8)}/${d.slice(5,7)}</span><div style="flex:1; display:flex; height:16px; background:rgba(255,255,255,.04); border-radius:4px; overflow:hidden;"><div title="TikTok ${mcFmt(x.tiktok)}" style="width:${x.tiktok/mx*100}%; background:#FF4D7E;"></div><div title="Facebook ${mcFmt(x.facebook)}" style="width:${x.facebook/mx*100}%; background:#4F8CFF;"></div></div><span style="width:150px; text-align:right;">🎵 ${mcFmt(x.tiktok)} · 📘 ${mcFmt(x.facebook)}</span></div>`; }).join('') || '<div style="color:var(--ink-soft)">—</div>'}</div>`;
+  return h; }
 function mpPostedTs(p){ const v = (p && p.views) || {}; return Number(v.postedAt) || Number(p && p.at) || (p && p.date ? Date.parse(p.date + 'T12:00:00+07:00') : 0) || 0; }
 function mpScored(p, who){ const sc = ((p.sc||{})[who])||{}; return ['m','t','h','b'].filter(k=>{ const x = Number(sc[k]); return x>=1 && x<=10; }).length; } // 22/12: số mục đã chấm (0–4)
 function mpAvgHtml(p){ return 'TB: ' + MP_WHO.map(([w])=>`${({self:'Tự',team:'Team',gm:'Chung'})[w]} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
@@ -15093,7 +15158,7 @@ function renderMktReportsAdmin(){
     <div class="stat-box"><div class="stat-label">Data: trên app + ngoài app</div><div class="stat-value">${appTotal} + ${outTotal}</div><div style="font-size:12px; color:var(--ink-soft); margin-top:4px;">Trên app hệ thống tự đếm · ngoài app MKT tự khai</div></div>
     <div class="stat-box" style="cursor:pointer; ${needCheck?'border-color:#FF6B6B;':''}" onclick="mraSet('only', ${!mraOnlyIssues})"><div class="stat-label">Cần xem</div><div class="stat-value" style="color:${needCheck?'var(--danger)':'var(--success)'};">${needCheck} người</div><div style="font-size:12px; color:var(--ink-soft); margin-top:4px;">${mraOnlyIssues?'Đang lọc — bấm để hiện tất cả':'Bấm để chỉ hiện những người này'}</div></div>
   </div>`;
-  const tabs = `<div class="po-tabs">${[['people','Theo người'],['days','Theo ngày'],['weeks','Theo tuần (tiếp cận)'],['posts','📝 Chấm bài đăng']].map(([k,v])=>`<button class="btn-ghost" style="border:none; border-radius:0; border-bottom:2px solid ${mraTab===k?'var(--accent)':'transparent'}; font-weight:${mraTab===k?700:500}; color:${mraTab===k?'var(--ink)':'var(--ink-soft)'};" onclick="mraSet('tab','${k}')">${v}</button>`).join('')}</div>`;
+  const tabs = `<div class="po-tabs">${[['people','Theo người'],['days','Theo ngày'],['weeks','Theo tuần (tiếp cận)'],['posts','📝 Chấm bài đăng'],['stats','📊 Thống kê kênh']].map(([k,v])=>`<button class="btn-ghost" style="border:none; border-radius:0; border-bottom:2px solid ${mraTab===k?'var(--accent)':'transparent'}; font-weight:${mraTab===k?700:500}; color:${mraTab===k?'var(--ink)':'var(--ink-soft)'};" onclick="mraSet('tab','${k}')">${v}</button>`).join('')}</div>`;
   let content = '';
   const statusHtml = issues => {
     if(!issues.length) return `<span style="color:var(--success); font-weight:700;">● Ổn</span>`;
@@ -15178,6 +15243,7 @@ function renderMktReportsAdmin(){
       `</tbody></table></div>`;
   }
   if(mraTab==='posts') content = mpAdminHtml();
+  if(mraTab==='stats') content = mcStatsHtml();
   box.innerHTML = filters + stats + `<div class="card">${tabs}${content}</div>`;
 }
 
@@ -19316,7 +19382,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22r';
+const APP_BUILD = '2026-12-22t';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
