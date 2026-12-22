@@ -225,14 +225,22 @@ const server = http.createServer(async (req, res) => {
 // ---------- WebSocket: giao thức đọc/ghi/lắng nghe ----------
 // app → máy chủ: {t:'auth',token} {t:'l',q,p,o} {t:'u',q} {t:'g',id,p,o} {t:'w',id,w:[[p,v]]} {t:'x',id,p,h,v} {t:'ping'}
 // máy chủ → app: {t:'hello',now} {t:'auth',ok,uid} {t:'d',q,v} {t:'c',q,c:[[k,v]]} {t:'r',id,ok,v,err}
+// 🩺 22/12: đo tải máy chủ (xem trên app: sysPerf) — độ trễ vòng xử lý, bộ nhớ, số máy kết nối, đường dữ liệu tốn CPU / băng thông nhất
+const PERF = {bytes: 0, msgs: 0, inMsgs: 0, inBy: {}, byPath: new Map(), lagMax: 0, lagSum: 0, lagN: 0};
+{ let last = Date.now(); setInterval(() => { const now = Date.now(), lag = Math.max(0, now - last - 1000); last = now; PERF.lagMax = Math.max(PERF.lagMax, lag); PERF.lagSum += lag; PERF.lagN++; }, 1000).unref(); }
+setInterval(() => { try { const mu = process.memoryUsage(), P = store.perf || new Map(); let lis = 0; for (const c of wss.clients) lis += 0;
+  const topCpu = [...P.entries()].sort((a, b) => b[1].ms - a[1].ms).slice(0, 8).map(([k, x]) => ({p: k, ms: Math.round(x.ms), n: x.n}));
+  const topNet = [...PERF.byPath.entries()].sort((a, b) => b[1].b - a[1].b).slice(0, 8).map(([k, x]) => ({p: k, kb: Math.round(x.b / 1024), n: x.n}));
+  store.update('/', {sysPerf: {at: Date.now(), win: 60, clients: wss.clients.size, listeners: store.listeners.size, lagAvg: PERF.lagN ? Math.round(PERF.lagSum / PERF.lagN) : 0, lagMax: PERF.lagMax, rssMB: Math.round(mu.rss / 1048576), heapMB: Math.round(mu.heapUsed / 1048576), outKB: Math.round(PERF.bytes / 1024), outMsgs: PERF.msgs, inMsgs: PERF.inMsgs, inBy: PERF.inBy, topCpu, topNet}}, 'sys');
+  PERF.bytes = 0; PERF.msgs = 0; PERF.inMsgs = 0; PERF.inBy = {}; PERF.byPath = new Map(); PERF.lagMax = 0; PERF.lagSum = 0; PERF.lagN = 0; store.perf = new Map(); } catch (e) { console.error('sysPerf', e.message); } }, 60000).unref();
 const wss = new WebSocketServer({server, path: '/ws', perMessageDeflate: {threshold: 1024}, maxPayload: 64 * 1024 * 1024});
 wss.on('connection', (ws, req) => {
   const sess = {uid: null, role: null, L: new Map()}; ws.isAlive = true;
-  const out = m => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
+  const out = m => { if (ws.readyState === 1) { const j = JSON.stringify(m); PERF.bytes += j.length; PERF.msgs++; if (m.t === 'd' || m.t === 'c') { const k = (sess.L.get(m.q) || {}).path || '?'; const x = PERF.byPath.get(k) || {b: 0, n: 0}; x.b += j.length; x.n++; PERF.byPath.set(k, x); } ws.send(j); } };
   out({t: 'hello', now: Date.now()});
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', raw => {
-    let m; try { m = JSON.parse(raw); } catch (e) { return; }
+    let m; try { m = JSON.parse(raw); } catch (e) { return; } PERF.inMsgs++; PERF.inBy[m.t] = (PERF.inBy[m.t] || 0) + 1;
     try {
       if (m.t === 'ping') return out({t: 'pong', now: Date.now()});
       if (m.t === 'auth') { const a = verifyToken(m.token); if (a) { sess.uid = a.uid; sess.role = a.r; } sess.build = typeof m.b === 'string' ? m.b.slice(0, 20) : ''; return out({t: 'auth', ok: !!a, uid: a ? a.uid : null, id: m.id}); }

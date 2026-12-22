@@ -129,7 +129,9 @@ class Store {
     for (const L of this.listeners) {
       let hit = false; for (const p of paths) { if (C.isAncestorOrSelf(p, L.path) || C.isAncestorOrSelf(L.path, p)) { hit = true; break; } }
       if (!hit) continue;
+      const t0 = process.hrtime.bigint();
       try { this.diffListener(L, paths); } catch (e) { console.error('notify', e); }
+      try { const k = L.path + (L.q ? '?' : ''), P = this.perf || (this.perf = new Map()), x = P.get(k) || {ms: 0, n: 0}; x.ms += Number(process.hrtime.bigint() - t0) / 1e6; x.n++; P.set(k, x); } catch (e) {} // 🩺 22/12: đo thời gian tính lại theo từng đường lắng nghe
     }
   }
   diffListener(L, paths) {
