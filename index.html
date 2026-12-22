@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22u';
+window.__APP_BUILD = '2026-12-22v';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14896,6 +14896,15 @@ function mcStatsHtml(){ mraDefault(); const today = todayStr(), from = mraFrom |
   const days = Object.keys(byDay).sort(), mx = Math.max(1, ...days.map(d=>byDay[d].tiktok + byDay[d].facebook + byDay[d].khac));
   h += `<h3 style="margin:16px 0 6px;">📅 Tổng view các bài theo ngày đăng</h3><div style="display:flex; flex-direction:column; gap:4px;">${days.map(d=>{ const x = byDay[d]; return `<div style="display:flex; align-items:center; gap:8px; font-size:12.5px;"><span style="width:44px;">${d.slice(8)}/${d.slice(5,7)}</span><div style="flex:1; display:flex; height:16px; background:rgba(255,255,255,.04); border-radius:4px; overflow:hidden;"><div title="TikTok ${mcFmt(x.tiktok)}" style="width:${x.tiktok/mx*100}%; background:#FF4D7E;"></div><div title="Facebook ${mcFmt(x.facebook)}" style="width:${x.facebook/mx*100}%; background:#4F8CFF;"></div></div><span style="width:150px; text-align:right;">🎵 ${mcFmt(x.tiktok)} · 📘 ${mcFmt(x.facebook)}</span></div>`; }).join('') || '<div style="color:var(--ink-soft)">—</div>'}</div>`;
   return h; }
+// ▶️ 22/12: bấm link video TikTok trong app → mở TRÌNH PHÁT NHÚNG ngay trong app (trang video tiktok.com đang báo 403 "Quyền truy cập bị từ chối" với máy văn phòng, trang nhúng thì vẫn xem được)
+function ttVidId(href){ const m = String(href||'').match(/tiktok\.com\/@[^/?#]+\/(?:video|photo)\/(\d{8,})/i); return m ? m[1] : null; }
+function ttPlay(href){ const id = ttVidId(href); if(!id) return false; let el = document.getElementById('ttPlayBox'); if(el) el.remove();
+  el = document.createElement('div'); el.id = 'ttPlayBox'; el.style.cssText = 'position:fixed; inset:0; z-index:9700; background:rgba(0,0,0,.72); display:flex; align-items:center; justify-content:center;';
+  el.innerHTML = `<div style="position:relative; width:min(360px,92vw); height:min(700px,88vh); background:#000; border-radius:12px; overflow:hidden; box-shadow:0 10px 40px #000a;"><iframe src="https://www.tiktok.com/embed/v2/${id}" style="width:100%; height:100%; border:0;" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe></div>
+    <div style="position:absolute; top:14px; right:14px; display:flex; gap:8px;"><a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer" class="btn-ghost" style="background:#222; color:#fff; padding:6px 12px; border-radius:8px; text-decoration:none; font-size:13px;">Mở trên TikTok ↗</a><button class="btn-ghost" style="background:#222; color:#fff; padding:6px 12px; border-radius:8px; font-size:13px;" onclick="document.getElementById('ttPlayBox').remove()">✕ Đóng</button></div>`;
+  el.addEventListener('click', e=>{ if(e.target===el) el.remove(); }); document.body.appendChild(el); return true; }
+document.addEventListener('click', e=>{ const a = e.target && e.target.closest && e.target.closest('a[href*="tiktok.com"]'); if(!a || a.closest('#ttPlayBox') || e.ctrlKey || e.metaKey || e.shiftKey) return; if(ttVidId(a.href)){ e.preventDefault(); ttPlay(a.href); } }, true);
+document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ const b = document.getElementById('ttPlayBox'); if(b) b.remove(); } });
 function mpPostedTs(p){ const v = (p && p.views) || {}; return Number(v.postedAt) || Number(p && p.at) || (p && p.date ? Date.parse(p.date + 'T12:00:00+07:00') : 0) || 0; }
 function mpScored(p, who){ const sc = ((p.sc||{})[who])||{}; return ['m','t','h','b'].filter(k=>{ const x = Number(sc[k]); return x>=1 && x<=10; }).length; } // 22/12: số mục đã chấm (0–4)
 function mpAvgHtml(p){ return 'TB: ' + MP_WHO.map(([w])=>`${({self:'Tự',team:'Team',gm:'Chung'})[w]} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
@@ -19382,7 +19391,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22u';
+const APP_BUILD = '2026-12-22v';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
