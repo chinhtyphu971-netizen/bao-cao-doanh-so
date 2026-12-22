@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22l';
+window.__APP_BUILD = '2026-12-22m';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14707,7 +14707,7 @@ function mpBackfillCheck(){ let bar = document.getElementById('mpFixBar'); const
   bar.innerHTML = `⚠️ Bổ sung <b>bảng bài đăng</b> cho báo cáo ${L.map(x=>fmtDate(x).slice(0,5)).join(', ')} — bấm để điền rồi bấm <b>Cập nhật</b> báo cáo`; }
 function mpRefreshSoon(){ if(mpRefreshTmr) clearTimeout(mpRefreshTmr); mpRefreshTmr = setTimeout(()=>{ mpRefreshTmr = null; if(mpEditing()) return mpRefreshSoon();
   if(currentPageId==='mktReport') mpRenderMine(); else if(currentPageId==='mktReportsAdmin' && mraTab==='posts'){ const sy = window.scrollY; renderMktReportsAdmin(); window.scrollTo(0, sy); } }, 600); }
-function mpEditing(){ const a = document.activeElement; return !!(a && a.closest && a.closest('.mp-wrap') && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || (nowMs() - mpFocusAt < 1500); }
+function mpEditing(){ const a = document.activeElement; return !!(a && a.closest && (a.closest('.mp-wrap') || a.classList.contains('mp-xbox')) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || (nowMs() - mpFocusAt < 1500); }
 function mpCanScore(p, who){ const me = currentUser(); if(!me || !p) return false;
   if(who==='self') return p.uid===me.id;
   if(who==='team') return me.role==='mkt_manager' && !!me.mktBranchId && me.mktBranchId===p.mktBranchId && p.uid!==me.id;
@@ -14731,6 +14731,21 @@ function mpField(el, id, path){ if(mpTypeTmr[id + path]){ clearTimeout(mpTypeTmr
   el.title = el.value; mpSave(id, path, v);
   if(path==='link'){ const o = el.parentNode && el.parentNode.querySelector('.mp-open'); if(o) o.innerHTML = mpLinkHtml((state.mktPosts.find(x=>x.id===id)||{}).link || ''); } }
 function mpFieldSoon(el, id, path){ mpFocusAt = nowMs(); clearTimeout(mpTypeTmr[id + path]); mpTypeTmr[id + path] = setTimeout(()=>mpField(el, id, path), 900); }
+// ✏️ 22/12: bấm vào ô chữ trong bảng bài đăng (tiêu đề, hook, nội dung, ghi chú, link) → mở RỘNG thành khung soạn lớn ngay tại chỗ, con trỏ đúng vị trí vừa bấm
+function mpExpandIn(el){ if(!el || el.dataset.mpx) return; const r = el.getBoundingClientRect(); if(!r.width) return;
+  el.dataset.mpx = '1';
+  const ta = document.createElement('textarea'); ta.value = el.value; ta.className = 'mp-xbox'; ta.placeholder = el.placeholder || '';
+  const W = Math.max(r.width, Math.min(420, window.innerWidth - 24)), L = Math.max(8, Math.min(r.left, window.innerWidth - W - 8));
+  ta.style.cssText = `position:fixed; left:${L}px; top:${Math.max(8, r.top - 2)}px; width:${W}px; min-height:${Math.max(90, r.height)}px; max-height:60vh; z-index:9500; font-size:14px; line-height:1.45; padding:8px 10px; border-radius:8px; border:2px solid #4F8CFF; background:var(--card, #121a2c); color:inherit; box-shadow:0 8px 30px #0008; resize:vertical;`;
+  document.body.appendChild(ta);
+  const fit = ()=>{ ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 4, window.innerHeight * 0.6) + 'px'; }; fit();
+  const pos = el.selectionStart != null ? el.selectionStart : ta.value.length;
+  ta.focus(); try{ ta.setSelectionRange(pos, el.selectionEnd != null ? el.selectionEnd : pos); }catch(e){}
+  ta.addEventListener('input', ()=>{ el.value = ta.value.replace(/\n+/g, ' '); fit(); el.dispatchEvent(new Event('input', {bubbles:true})); });
+  const close = ()=>{ if(!ta.isConnected) return; el.value = ta.value.replace(/\n+/g, ' ').trim(); ta.remove(); delete el.dataset.mpx; el.dispatchEvent(new Event('change', {bubbles:true})); };
+  ta.addEventListener('blur', close); ta.addEventListener('keydown', e=>{ if(e.key==='Escape' || (e.key==='Enter' && !e.shiftKey)){ e.preventDefault(); ta.blur(); } });
+  window.addEventListener('scroll', function onS(ev){ if(ev.target===ta) return; window.removeEventListener('scroll', onS, true); if(ta.isConnected) ta.blur(); }, true); }
+document.addEventListener('focusin', e=>{ const el = e.target; if(el && el.tagName==='INPUT' && !el.type.match(/checkbox|radio|number|date|password/) && el.closest && el.closest('.mp-wrap')) setTimeout(()=>mpExpandIn(el), 0); });
 // ⚡ 21/12: vừa dán link → nhờ máy chủ lấy NGAY tiêu đề / ảnh / lượt xem / giờ đăng (vài giây), không chờ vòng tự động
 async function mpFetchNow(id){ try{ const tok = await firebase.auth().currentUser.getIdToken(); await fetch('/api/mp-fetch', {method:'POST', headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + tok}, body: JSON.stringify({id})}); }catch(e){} }
 function mpDupOf(p, link, earlierOnly){ const k = mpLinkKey(link); if(!k) return null; // earlierOnly: chỉ tính trùng với bài nhập TRƯỚC (bài gốc không bị báo trùng)
@@ -19299,7 +19314,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22l';
+const APP_BUILD = '2026-12-22m';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
