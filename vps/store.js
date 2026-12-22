@@ -1,4 +1,6 @@
 // Kho dữ liệu dạng cây JSON (giống Firebase Realtime Database) — giữ trong RAM, ghi nhật ký (WAL) + ảnh chụp định kỳ ra đĩa
+// 🩺 22/12: mỗi listener trước đây GIỮ NGUYÊN chuỗi JSON của từng mục (50 máy × data khách/đơn… → bộ nhớ 1,3GB, máy chủ nghẹt). Nay chỉ giữ MÃ BĂM 2×32 bit (gần như không trùng) để so thay đổi.
+function H(str) { let a = 0x811c9dc5, b = 0x01000193 ^ str.length; for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b + c, 2654435761) ^ (b >>> 13); } return (a >>> 0).toString(36) + ':' + (b >>> 0).toString(36) + ':' + str.length; }
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const C = require('./core');
@@ -121,7 +123,7 @@ class Store {
     L.parts = C.splitPath(L.path); L.path = C.joinPath(L.parts);
     const r = this.evalListener(L);
     if (r.prim) { L.prim = true; L.cur = JSON.stringify(r.v); L.send({t: 'd', q: L.qid, v: r.v}); }
-    else { L.prim = false; L.cur = new Map(); const o = {}; for (const [k, v] of r.entries) { L.cur.set(k, JSON.stringify(v)); o[k] = v; } L.send({t: 'd', q: L.qid, v: r.entries.length ? o : null}); }
+    else { L.prim = false; L.cur = new Map(); const o = {}; for (const [k, v] of r.entries) { L.cur.set(k, H(JSON.stringify(v))); o[k] = v; } L.send({t: 'd', q: L.qid, v: r.entries.length ? o : null}); }
     this.listeners.add(L);
   }
   removeListener(L) { this.listeners.delete(L); }
@@ -144,7 +146,7 @@ class Store {
         const v = base && typeof base === 'object' ? (base[k] === undefined ? null : base[k]) : null;
         const inQ = v !== null && (!C.hasQuery(L.q) || C.inRange(L.q, k, C.sortKeyOf(L.q, k, v)));
         const prev = L.cur.get(k);
-        if (inQ) { const s = JSON.stringify(v); if (s !== prev) { L.cur.set(k, s); ch.push([k, v]); } }
+        if (inQ) { const s = H(JSON.stringify(v)); if (s !== prev) { L.cur.set(k, s); ch.push([k, v]); } }
         else if (prev !== undefined) { L.cur.delete(k); ch.push([k, null]); }
       }
       if (ch.length) L.send({t: 'c', q: L.qid, c: ch});
@@ -155,10 +157,10 @@ class Store {
       const v = r.prim ? r.v : (r.entries.length ? Object.fromEntries(r.entries) : null);
       const s = JSON.stringify(v);
       if (r.prim) { if (s !== L.cur || !L.prim) { L.prim = true; L.cur = s; L.send({t: 'd', q: L.qid, v}); } return; }
-      L.prim = false; L.cur = new Map(r.entries.map(([k, x]) => [k, JSON.stringify(x)])); L.send({t: 'd', q: L.qid, v}); return;
+      L.prim = false; L.cur = new Map(r.entries.map(([k, x]) => [k, H(JSON.stringify(x))])); L.send({t: 'd', q: L.qid, v}); return;
     }
     const next = new Map(); const ch = [];
-    for (const [k, v] of r.entries) { const s = JSON.stringify(v); next.set(k, s); if (L.cur.get(k) !== s) ch.push([k, v]); }
+    for (const [k, v] of r.entries) { const s = H(JSON.stringify(v)); next.set(k, s); if (L.cur.get(k) !== s) ch.push([k, v]); }
     for (const k of L.cur.keys()) if (!next.has(k)) ch.push([k, null]);
     L.cur = next;
     if (ch.length) L.send({t: 'c', q: L.qid, c: ch});
