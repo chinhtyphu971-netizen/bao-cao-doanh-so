@@ -66,8 +66,19 @@ async function refreshCache() {
   return cache.busy;
 }
 // link rút gọn (facebook.com/share/…, fb.watch) → thử lấy link thật qua chuyển hướng
-async function expand(link) { let u = link, all = [link];
-  for (let i = 0; i < 3; i++) { try { const r = await fetch(u, {redirect: 'manual', headers: {'User-Agent': UA}, signal: AbortSignal.timeout(10000)}); const loc = r.headers.get('location'); if (!loc) break; u = new URL(loc, u).href; all.push(decodeURIComponent(u)); } catch (e) { break; } }
+// link rút gọn (facebook.com/share/r/…, fb.watch) → tìm link thật. 22/12: thử nhiều cách — (1) chuyển hướng với trình duyệt thường,
+// (2) giả "trình xem trước link" của Facebook/Zalo (Facebook trả trang có og:url = link thật), (3) đọc mọi số ID trong trang trả về
+const UAS = [UA, 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'];
+async function expand(link) { const all = [link];
+  for (const ua of UAS) {
+    let u = link;
+    for (let i = 0; i < 4; i++) { try { const r = await fetch(u, {redirect: 'manual', headers: {'User-Agent': ua, 'Accept-Language': 'vi-VN,vi;q=0.9'}, signal: AbortSignal.timeout(10000)}); const loc = r.headers.get('location');
+        if (loc) { u = new URL(loc, u).href; all.push(decodeURIComponent(u)); continue; }
+        if (r.status === 200) { const h = (await r.text()).slice(0, 400000); const og = h.match(/<meta[^>]+property="og:url"[^>]+content="([^"]+)"/) || h.match(/"canonical"[^>]*href="([^"]+)"/); if (og) all.push(decodeURIComponent(og[1].replace(/&amp;/g, '&')));
+          (h.match(/(?:reel|videos|posts|story_fbid=|video_id"?:"?)[\/=]?(\d{10,})/g) || []).slice(0, 5).forEach(x => all.push(x)); }
+        break; } catch (e) { break; } }
+    if (all.length > 1 && keysOf(all.slice(1).join(' ')).size) break;
+  }
   return all.join(' '); }
 async function insight(p, token, metrics) { for (const m of metrics) { try { const j = await gget(p, token, {metric: m}); const v = obj(obj(j.data && j.data[0]).values && j.data[0].values[0]).value; const n = typeof v === 'object' ? Object.values(obj(v)).reduce((a, b) => a + (Number(b) || 0), 0) : num(v); if (n != null) return n; } catch (e) {} } return null; }
 const cap = x => { const t = String(x == null ? '' : x).replace(/\s+/g, ' ').trim(); return t ? t.slice(0, 300) : null; }; // 1 dòng, tối đa 300 ký tự
