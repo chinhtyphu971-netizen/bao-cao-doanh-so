@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22p';
+window.__APP_BUILD = '2026-12-22q';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14831,6 +14831,7 @@ function mpZoom(src){ // 21/12: bấm thumbnail → phóng to ảnh (không mở
   const close = ()=>{ box.remove(); document.removeEventListener('keydown', esc); }; const esc = e=>{ if(e.key==='Escape') close(); };
   box.onclick = close; document.addEventListener('keydown', esc);
   box.append(img, x); document.body.appendChild(box); }
+function mpPostedTs(p){ const v = (p && p.views) || {}; return Number(v.postedAt) || Number(p && p.at) || (p && p.date ? Date.parse(p.date + 'T12:00:00+07:00') : 0) || 0; }
 function mpScored(p, who){ const sc = ((p.sc||{})[who])||{}; return ['m','t','h','b'].filter(k=>{ const x = Number(sc[k]); return x>=1 && x<=10; }).length; } // 22/12: số mục đã chấm (0–4)
 function mpAvgHtml(p){ return 'TB: ' + MP_WHO.map(([w])=>`${({self:'Tự',team:'Team',gm:'Chung'})[w]} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
 function mpSelHtml(p, who, k){ const v = Number((((p.sc||{})[who])||{})[k]) || '';
@@ -14941,7 +14942,7 @@ function mpAdminHtml(){ mraDefault(); const today = todayStr(), from = mraFrom |
   const members = state.users.filter(u=>['mkt','mkt_manager'].includes(u.role) && (!tm || u.mktBranchId===tm)); // bảng tổng: luôn hiện cả team để bấm tên đổi người
   const ids = new Set(members.map(u=>u.id)), bar = '';
   const listAll = state.mktPosts.filter(p=>ids.has(p.uid) && p.date >= from && p.date <= to && (p.title || p.hook || p.body || p.link));
-  const list = listAll.filter(p=>!mraMember || p.uid===mraMember).sort((a,b)=>(b.date||'').localeCompare(a.date||'') || (a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
+  const list = listAll.filter(p=>!mraMember || p.uid===mraMember).sort((a,b)=>mpPostedTs(b)-mpPostedTs(a) || (b.date||'').localeCompare(a.date||'')); /* 22/12: xếp theo GIỜ ĐĂNG, mới nhất lên đầu (chưa lấy được giờ đăng → giờ thêm bài) */
   const me = currentUser(), mine = me && me.role==='mkt_manager' ? 'team' : 'gm';
   // 22/12: 'Đã chấm' = chấm ĐỦ 4 mục (thumbnail, tiêu đề, hook, nội dung); chấm thiếu = 'Chấm dở'
   const isTodo = p=>mpCanScore(p, mine) && mpScored(p, mine)===0, isPart = p=>mpCanScore(p, mine) && mpScored(p, mine)>0 && mpScored(p, mine)<4, isDone = p=>mpScored(p, mine)===4;
@@ -19315,7 +19316,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22p';
+const APP_BUILD = '2026-12-22q';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
