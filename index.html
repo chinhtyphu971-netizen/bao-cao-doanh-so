@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22t';
+window.__APP_BUILD = '2026-12-22u';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14867,7 +14867,7 @@ function mcStatsHtml(){ mraDefault(); const today = todayStr(), from = mraFrom |
   const eng = a=>mcPct(a.like + a.cmt + a.share, a.view), avg = (s, n)=>n ? s / n : null;
   const icon = pl=>pl==='tiktok' ? '<b style="color:#FF4D7E">TikTok</b>' : (pl==='facebook' ? '<b style="color:#4F8CFF">Facebook</b>' : 'Khác');
   const th = 'style="text-align:right"', td = 'style="text-align:right; white-space:nowrap"';
-  const link = p=>p ? `<a href="${escHtml(p.link)}" target="_blank" rel="noopener" title="${escHtml(p.title||'')}">${mcFmt((p.views||{}).n)} 👁</a>` : '—';
+  const link = p=>p ? `<a href="${escHtml(p.link)}" target="_blank" rel="noopener" title="${escHtml(p.title||'')}" style="color:#7FB2FF; font-weight:600; text-decoration:none;">${mcFmt((p.views||{}).n)} 👁 ↗</a>` : '—';
   // ô tổng
   const tile = (lb, a)=>`<div class="card" style="flex:1 1 200px; padding:10px 12px; margin:0;"><div style="font-size:12.5px; color:var(--ink-soft);">${lb}</div><div style="font-size:20px; font-weight:800;">${mcFmt(a.view)} 👁</div><div style="font-size:12px; color:var(--ink-soft);">${a.n} bài · TB ${mcFmt(avg(a.view, a.n))}/bài · tương tác ${eng(a)}<br>❤ ${mcFmt(a.like)} · 💬 ${mcFmt(a.cmt)} · ↗ ${mcFmt(a.share)}</div></div>`;
   let h = `<div style="font-size:12.5px; color:var(--ink-soft); margin:8px 0;">Số liệu các bài đã báo cáo từ <b>${from.split('-').reverse().join('/')}</b> đến <b>${to.split('-').reverse().join('/')}</b> (theo bộ lọc phía trên). Lượt xem là số mới nhất máy lấy được — bài càng cũ càng nhiều view, nên so bằng cột <b>View sau 24h</b> cho công bằng. TikTok và Facebook đếm lượt xem khác nhau → xem riêng từng nhóm.</div>`;
@@ -14884,12 +14884,12 @@ function mcStatsHtml(){ mraDefault(); const today = todayStr(), from = mraFrom |
   // theo người
   const us = Object.entries(byU).sort((a,b)=>b[1].view - a[1].view);
   h += `<h3 style="margin:16px 0 6px;">👤 Theo người</h3><div class="table-wrap"><table class="rtable"><thead><tr><th>MKT</th><th ${th}>Bài</th><th ${th}>Tổng view</th><th ${th}>TB/bài</th><th ${th}>View sau 24h (TB)</th><th ${th}>❤</th><th ${th}>💬</th><th ${th}>↗</th><th ${th}>Tương tác</th><th ${th} title="Điểm chấm TB 4 mục (ưu tiên QL chung → QL team → tự chấm)">Điểm chấm TB</th><th ${th}>Bài tốt nhất</th></tr></thead><tbody>`;
-  h += us.map(([id, a])=>`<tr><td><a href="javascript:void 0" onclick="mraSet('member', mraMember==='${id}' ? '' : '${id}')">${escHtml(nameOf(id))}</a></td><td ${td}>${a.n}</td><td ${td}><b>${mcFmt(a.view)}</b></td><td ${td}>${mcFmt(avg(a.view, a.n))}</td><td ${td}>${a.n24 ? mcFmt(avg(a.v24, a.n24)) : '—'}</td><td ${td}>${mcFmt(a.like)}</td><td ${td}>${mcFmt(a.cmt)}</td><td ${td}>${mcFmt(a.share)}</td><td ${td}>${eng(a)}</td><td ${td}>${a.nsc ? (Math.round(a.sc / a.nsc * 10) / 10).toLocaleString('vi-VN') : '—'}</td><td ${td}>${link(a.best)}</td></tr>`).join('') || `<tr><td colspan="11" style="color:var(--ink-soft)">—</td></tr>`;
+  h += us.map(([id, a])=>`<tr><td><a href="javascript:void 0" onclick="mraSet('member', mraMember==='${id}' ? '' : '${id}')" style="color:var(--ink); font-weight:700; text-decoration:none;" title="Bấm để chỉ xem người này">${escHtml(nameOf(id))}</a></td><td ${td}>${a.n}</td><td ${td}><b>${mcFmt(a.view)}</b></td><td ${td}>${mcFmt(avg(a.view, a.n))}</td><td ${td}>${a.n24 ? mcFmt(avg(a.v24, a.n24)) : '—'}</td><td ${td}>${mcFmt(a.like)}</td><td ${td}>${mcFmt(a.cmt)}</td><td ${td}>${mcFmt(a.share)}</td><td ${td}>${eng(a)}</td><td ${td}>${a.nsc ? (Math.round(a.sc / a.nsc * 10) / 10).toLocaleString('vi-VN') : '—'}</td><td ${td}>${link(a.best)}</td></tr>`).join('') || `<tr><td colspan="11" style="color:var(--ink-soft)">—</td></tr>`;
   h += `</tbody></table></div>`;
   // top bài
   const growth = p=>{ const v = p.views || {}; return v.prevAt && v.at > v.prevAt ? ((Number(v.n)||0) - (Number(v.prevN)||0)) / ((v.at - v.prevAt) / 3600000) : 0; };
   const topBy = (fn, lb)=>{ const L = list.slice().sort((a,b)=>fn(b) - fn(a)).filter(p=>fn(p) > 0).slice(0, 8);
-    return `<div class="card" style="flex:1 1 300px; margin:0; padding:10px;"><div style="font-weight:700; margin-bottom:6px;">${lb}</div>${L.map((p,i)=>{ const c = mcChanOf(p); return `<div style="display:flex; gap:6px; font-size:12.5px; padding:3px 0; border-bottom:1px solid var(--line);"><b style="width:16px;">${i+1}</b><a href="${escHtml(p.link)}" target="_blank" rel="noopener" style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escHtml(p.title||'')}">${escHtml(p.title || p.link)}</a><span style="color:var(--ink-soft); white-space:nowrap;">${escHtml(nameOf(p.uid))} · ${escHtml(c.k)}</span><b style="white-space:nowrap;">${fn===growth ? '+' + mcFmt(fn(p)) + '/giờ' : (fn===engOf ? (Math.round(fn(p)*1000)/10).toLocaleString('vi-VN') + '%' : mcFmt(fn(p)))}</b></div>`; }).join('') || '<div style="color:var(--ink-soft); font-size:12.5px;">—</div>'}</div>`; };
+    return `<div class="card" style="flex:1 1 100%; margin:0; padding:10px 12px;"><div style="font-weight:700; margin-bottom:6px;">${lb}</div>${L.map((p,i)=>{ const c = mcChanOf(p); return `<div style="display:flex; gap:8px; align-items:center; font-size:13px; padding:5px 0; border-bottom:1px solid var(--line);"><b style="width:16px;">${i+1}</b><a href="${escHtml(p.link)}" target="_blank" rel="noopener" style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); text-decoration:none;" title="${escHtml(p.title||'')}">${escHtml(p.title || p.link)}</a><span style="color:var(--ink-soft); white-space:nowrap; font-size:12px;">${escHtml(nameOf(p.uid))} · ${escHtml(c.k)}</span><b style="white-space:nowrap;">${fn===growth ? '+' + mcFmt(fn(p)) + '/giờ' : (fn===engOf ? (Math.round(fn(p)*1000)/10).toLocaleString('vi-VN') + '%' : mcFmt(fn(p)))}</b></div>`; }).join('') || '<div style="color:var(--ink-soft); font-size:12.5px;">—</div>'}</div>`; };
   const engOf = p=>{ const v = p.views || {}, n = Number(v.n)||0; return n >= 100 ? ((Number(v.like)||0) + (Number(v.cmt)||0) + (Number(v.share)||0)) / n : 0; };
   h += `<h3 style="margin:16px 0 6px;">🏆 Top bài</h3><div style="display:flex; gap:10px; flex-wrap:wrap;">${topBy(p=>Number((p.views||{}).n)||0, '👁 Nhiều view nhất')}${topBy(engOf, '💬 Tương tác cao nhất (bài ≥ 100 view)')}${topBy(growth, '🚀 Đang tăng nhanh')}</div>`;
   // theo ngày
@@ -19382,7 +19382,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22t';
+const APP_BUILD = '2026-12-22u';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
