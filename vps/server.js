@@ -1,3 +1,4 @@
+// 22/12 08:3x: khởi động lại máy chủ (quá tải buổi sáng, phản hồi 10–20 giây)
 // MÁY CHỦ DỮ LIỆU bao-cao-doanh-so — thay Firebase Realtime Database (chi phí cố định trên VPS)
 // HTTP: /health · /crm/* (cổng CRM Zalo, khoá X-CRM-Key) · /api/login · /upload · /files/* · /admin/* (khoá ADMIN_KEY)   WebSocket: /ws (đọc/ghi/lắng nghe thời gian thực)
 'use strict';
