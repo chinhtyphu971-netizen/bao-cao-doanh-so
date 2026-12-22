@@ -46,6 +46,17 @@ async function tiktokEmbed(user, since) {
   out.chan = {plat: 'tiktok', key: '@' + (U.uniqueId || user), name: U.nickname || ('@' + user), followers: num(U.followerCount), hearts: num(U.heartCount), recent: all.map(v => ({id: v.id, n: v.n, t: v.postedAt}))};
   return out;
 }
+// 📊 22/12: TỔNG SỐ VIDEO của kênh TikTok — chỉ trang hồ sơ (tiktok.com/@kênh) có (trang nhúng không có) · 6 giờ / kênh / lần, lỗi thì bỏ qua
+const ttProf = new Map();
+async function tiktokProfile(user) {
+  const c = ttProf.get(user); if (c && Date.now() - c.at < 6 * 3600000) return c.v;
+  let v = null;
+  try { const r = await fetch('https://www.tiktok.com/@' + encodeURIComponent(user), {headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8'}, signal: AbortSignal.timeout(20000)});
+    const h = await r.text(), m = h.match(/<script[^>]+id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
+    if (m) { const u = obj(obj(obj(JSON.parse(m[1]).__DEFAULT_SCOPE__)['webapp.user-detail']).userInfo), s2 = Object.assign({}, obj(u.stats), obj(u.statsV2));
+      if (s2.videoCount != null) v = {videos: num(s2.videoCount), followers: num(s2.followerCount), hearts: num(s2.heartCount != null ? s2.heartCount : s2.heart)}; } } catch (e) {}
+  ttProf.set(user, {at: Date.now(), v}); return v;
+}
 async function tiktokRecent(user, since) {
   try { return await tiktokEmbed(user, since); } catch (e) { /* dự phòng: tikwm (hay bị chặn với máy chủ) */ }
   return tiktokList(user, since);
@@ -75,7 +86,7 @@ async function tick() {
       const add = (it, ch, src) => { const k = linkKey(it.link); if (!k || have.has(k)) return; const fk = fbKey(k); if (sug[fk]) return; have.add(k);
         up[`mktPostSuggest/${u.id}/${fk}`] = {link: it.link, ch, src, title: it.title || null, cover: it.cover || null, postedAt: it.postedAt, date: vnDate(it.postedAt), n: it.n == null ? null : it.n, at: now}; found++; };
       // ⏸ 22/12 10:45: TẠM KHÔNG quét TikTok (tikwm chặn máy chủ đọc danh sách video → lỗi 403; gọi nhiều dễ bị chặn luôn phần đọc số liệu từng video). Bật lại: ghi system/ttScanOn = true
-      if (store.get('system/ttScanOn') !== false) for (const tt of ttChannelsOf(u, posts)) { /* 22/12 11:1x: bật lại — lấy qua trang nhúng TikTok (tắt: system/ttScanOn = false) */ channels++; try { const L = await tiktokRecent(tt, since); L.forEach(v => add(v, 'tiktok', '@' + tt)); if (L.chan) { const ck = fbKey('tt_' + tt); if (chanUp[ck]) chanUp[ck].owners.push(u.id); else chanUp[ck] = Object.assign(L.chan, {owners: [u.id], at: now}); } detail.push('@' + tt + ':' + L.length); } catch (e) { errs.push(String(e.message).slice(0, 100)); detail.push('@' + tt + ':lỗi'); } await sleep(1500); }
+      if (store.get('system/ttScanOn') !== false) for (const tt of ttChannelsOf(u, posts)) { /* 22/12 11:1x: bật lại — lấy qua trang nhúng TikTok (tắt: system/ttScanOn = false) */ channels++; try { const L = await tiktokRecent(tt, since); L.forEach(v => add(v, 'tiktok', '@' + tt)); if (L.chan) { const ck = fbKey('tt_' + tt); if (chanUp[ck]) chanUp[ck].owners.push(u.id); else { const pf = await tiktokProfile(tt); chanUp[ck] = Object.assign(L.chan, pf && pf.videos != null ? {videos: pf.videos} : {}, {owners: [u.id], at: now}); } } detail.push('@' + tt + ':' + L.length); } catch (e) { errs.push(String(e.message).slice(0, 100)); detail.push('@' + tt + ':lỗi'); } await sleep(1500); }
       for (const s of (Array.isArray(u.assignedSources) ? u.assignedSources : Object.values(obj(u.assignedSources)))) { /* máy chủ lưu mảng dạng {0:…,1:…} */ if (!fbNames.has(nm(s))) continue; channels++;
         try { const r = await fbgraph.recentOf(s, since); if (r) r.items.forEach(v => add(v, 'facebook', r.page)); if (r && fbgraph.pageStats) { const ck = fbKey('fb_' + nm(s)); if (!chanUp[ck]) { const ps = await fbgraph.pageStats(s).catch(() => null); if (ps) chanUp[ck] = Object.assign(ps, {owners: [u.id], at: now}); } else chanUp[ck].owners.push(u.id); } detail.push('FB ' + s + ':' + (r ? r.items.length : 'không thấy Page')); } catch (e) { errs.push('FB ' + s + ': ' + String(e.message).slice(0, 80)); detail.push('FB ' + s + ':lỗi'); } }
       // dọn gợi ý cũ hơn 7 ngày
@@ -92,5 +103,5 @@ async function tick() {
 module.exports = {
   init(s) { store = s; if (timer) clearInterval(timer); timer = setInterval(() => { tick().catch(() => {}); }, 30 * MIN); if (timer.unref) timer.unref(); setTimeout(() => tick().catch(() => {}), 3 * MIN); },
   tick, status: () => Object.assign({}, st),
-  _test: {ttTime, tiktokEmbed, linkKey, ttChannelsOf, vnDate, fbKey, _setStore: s => { store = s; }}
+  _test: {ttTime, tiktokEmbed, tiktokProfile, linkKey, ttChannelsOf, vnDate, fbKey, _setStore: s => { store = s; }}
 };

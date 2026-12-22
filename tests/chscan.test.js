@@ -15,6 +15,8 @@ module.exports = async function (t) {
     const real = global.fetch; global.fetch = async () => ({ok: true, status: 200, text: async () => '<html><script id="__FRONTITY_CONNECT_STATE__" type="application/json">' + JSON.stringify(state) + '</script></html>'});
     try { const L = await S._test.tiktokEmbed('abc', Date.now() - 3 * 86400000);
       t.ok(L.length === 1 && L[0].title === 'Video mới nhúng #sỉ' && L[0].n === 321 && Math.abs(L[0].postedAt - (Date.now() - 2 * 3600000)) < 2000 && L[0].link === 'https://www.tiktok.com/@abc/video/' + idNew, 'TikTok qua trang nhúng: lấy video mới (bỏ video ghim cũ, video riêng tư), giờ đăng từ mã video');
+    { const real2 = global.fetch; global.fetch = async () => ({ok: true, status: 200, text: async () => '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">' + JSON.stringify({__DEFAULT_SCOPE__: {'webapp.user-detail': {userInfo: {stats: {videoCount: 300, followerCount: 15700, heartCount: 196600}}}}}) + '</script>'});
+      try { const pf = await S._test.tiktokProfile('xyz'); t.ok(pf && pf.videos === 300 && pf.followers === 15700, 'số liệu kênh TikTok: tổng số video cả kênh (trang hồ sơ)'); } finally { global.fetch = real2; } }
       t.ok(L.chan && L.chan.key === '@abc' && L.chan.name === 'Kênh ABC' && L.chan.followers === 8767 && L.chan.hearts === 53600 && L.chan.recent.length === 2, 'số liệu kênh TikTok: người theo dõi, tổng thích, video gần nhất (cả video cũ)');
     } finally { global.fetch = real; } }
 
