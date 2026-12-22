@@ -52,7 +52,7 @@ crm.init(store, DATA_DIR);
 const iclock = require('./iclock'); // ⏰ máy chấm công SenseFace 2A gửi thẳng từng lần chấm (giao thức PUSH)
 iclock.init(store);
 const viewscrape = require('./viewscrape'); // 👁 21/12: tự lấy lượt xem link bài đăng MKT (TikTok / Facebook)
-require('./fbgraph').init(DATA_DIR, store); // 🔗 21/12: mã Trang Facebook (file riêng, không nằm trong dữ liệu app)
+require('./fbgraph').init(DATA_DIR, store); require('./channelscan').init(store); // 📥 22/12: gợi ý bài mới trên kênh phụ trách của MKT // 🔗 21/12: mã Trang Facebook (file riêng, không nằm trong dữ liệu app)
 viewscrape.init(store);
 const automgr = require('./automgr'); // 🤖 máy quản lý ảo: xoay team 7:35, phạt báo cáo, chia data từ 8:00 (autoMgr/mode: off|shadow|on)
 automgr.init(store);

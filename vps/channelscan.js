@@ -1,0 +1,71 @@
+// 📥 22/12: TỰ TÌM BÀI MỚI trên KÊNH PHỤ TRÁCH của từng bạn MKT → GỢI Ý vào bảng báo cáo (bạn bấm "✓ Nhận" mới thêm vào bảng, rồi tự chấm điểm)
+//   • TikTok: kênh @… = danh sách anh Thiện nhập trong "Sửa tài khoản" (users/{uid}/ttChannels) — chưa nhập thì TỰ HỌC từ các link bạn đó từng dán
+//     → lấy video mới qua tikwm (dịch vụ công khai, anh đã đồng ý dùng)
+//   • Facebook: Page có tên trùng "Nguồn phụ trách" (users/{uid}/assignedSources) và đã kết nối (fbgraph) → bài viết + reels + video mới
+//   Ghi: mktPostSuggest/{uid}/{key} = {link, ch, src, title, cover, postedAt, date, n, at}  · bạn bỏ qua → {dismissed:true} (không gợi ý lại)
+//   Chạy 30 phút/lần (tắt khi system/viewsOn khác true), chỉ bài đăng trong 3 ngày gần nhất và từ ngày bắt đầu bảng bài đăng (20/12)
+'use strict';
+const fbgraph = require('./fbgraph');
+let store = null, timer = null, busy = false;
+const st = {runs: 0, found: 0, lastAt: 0, lastErr: null, channels: 0};
+const FROM = '2026-12-20', DAYS = 3, MIN = 60000;
+const obj = v => (v && typeof v === 'object' ? v : {});
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const num = x => { const n = Number(x); return Number.isFinite(n) ? n : null; };
+const vnDate = t => { const d = new Date(t + 7 * 3600000); return d.toISOString().slice(0, 10); }; // ngày theo giờ Việt Nam
+const cap = x => { const t = String(x == null ? '' : x).replace(/\s+/g, ' ').trim(); return t ? t.slice(0, 300) : null; };
+
+// khoá chuẩn hoá link (giống app: mpLinkKey) — để không gợi ý bài đã có trong bảng
+function linkKey(url) { let u = String(url || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  try { const x = new URL(u), host = x.hostname.toLowerCase().replace(/^(www|m|web|mobile|vm|vt)\./, ''), p = x.pathname.replace(/\/+$/, '');
+    const tt = p.match(/\/(?:video|photo)\/(\d{8,})/); if (/tiktok\.com$/.test(host) && tt) return 'tt:' + tt[1];
+    if (/facebook\.com$|fb\.watch$/.test(host)) { const q = x.searchParams.get('story_fbid') || x.searchParams.get('v') || x.searchParams.get('fbid'); if (q) return 'fb:' + q;
+      const m = p.match(/(pfbid\w+)/) || p.match(/\/(?:posts|videos|reel|reels|permalink)\/(\d{8,})/); if (m) return 'fb:' + m[1]; }
+    return host + p.toLowerCase(); } catch (e) { return u.toLowerCase(); } }
+const fbKey = s => String(s).replace(/[.#$\[\]\/:]/g, '_').slice(0, 120); // khoá Firebase hợp lệ
+
+function ttChannelsOf(u, posts) {
+  const set = Array.isArray(u.ttChannels) ? u.ttChannels : (u.ttChannels && typeof u.ttChannels === 'object' ? Object.values(u.ttChannels) : null);
+  if (set && set.length) return set.map(x => String(x).trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
+  const learned = new Set(); posts.forEach(p => { if (p.uid !== u.id) return; const m = String(p.link || '').match(/tiktok\.com\/@([\w.\-]+)/i); if (m) learned.add(m[1].toLowerCase()); });
+  return [...learned];
+}
+async function tiktokRecent(user, since) {
+  const r = await fetch('https://www.tikwm.com/api/user/posts?unique_id=' + encodeURIComponent(user) + '&count=20&cursor=0', {headers: {'User-Agent': 'Mozilla/5.0'}, signal: AbortSignal.timeout(20000)});
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!j || j.code !== 0) throw new Error('tikwm @' + user + ': ' + ((j && j.msg) || ('HTTP ' + r.status)));
+  return ((j.data && j.data.videos) || []).map(v => ({id: String(v.video_id || v.id || ''), link: 'https://www.tiktok.com/@' + user + '/video/' + (v.video_id || v.id), title: cap(v.title), cover: v.cover || v.origin_cover || null,
+    postedAt: Number(v.create_time) > 0 ? Number(v.create_time) * 1000 : 0, n: num(v.play_count), like: num(v.digg_count), cmt: num(v.comment_count), share: num(v.share_count)})).filter(v => v.id && v.postedAt >= since);
+}
+
+async function tick() {
+  if (busy || !store || store.get('system/viewsOn') !== true) return; busy = true; st.runs++; st.lastAt = Date.now();
+  try {
+    const now = Date.now(), since = Math.max(now - DAYS * 86400000, Date.parse(FROM + 'T00:00:00+07:00'));
+    const users = Object.entries(obj(store.get('users'))).map(([id, u]) => Object.assign({}, u, {id: (u && u.id) || id})).filter(u => (u.role === 'mkt' || u.role === 'mkt_manager') && !u.loginBlocked && u.active !== false);
+    const posts = Object.values(obj(store.get('mktPosts')));
+    const have = new Set(posts.map(p => linkKey(p.link)).filter(Boolean));
+    const fbNames = new Set(fbgraph.pageNames().map(n => String(n).trim().toLowerCase()));
+    let channels = 0, found = 0; const errs = [];
+    for (const u of users) {
+      const sug = obj(store.get('mktPostSuggest/' + u.id)), up = {};
+      const add = (it, ch, src) => { const k = linkKey(it.link); if (!k || have.has(k)) return; const fk = fbKey(k); if (sug[fk]) return; have.add(k);
+        up[`mktPostSuggest/${u.id}/${fk}`] = {link: it.link, ch, src, title: it.title || null, cover: it.cover || null, postedAt: it.postedAt, date: vnDate(it.postedAt), n: it.n == null ? null : it.n, at: now}; found++; };
+      for (const tt of ttChannelsOf(u, posts)) { channels++; try { (await tiktokRecent(tt, since)).forEach(v => add(v, 'tiktok', '@' + tt)); } catch (e) { errs.push(String(e.message).slice(0, 100)); } await sleep(1500); }
+      for (const s of (Array.isArray(u.assignedSources) ? u.assignedSources : [])) { if (!fbNames.has(String(s).trim().toLowerCase())) continue; channels++;
+        try { const r = await fbgraph.recentOf(s, since); if (r) r.items.forEach(v => add(v, 'facebook', r.page)); } catch (e) { errs.push('FB ' + s + ': ' + String(e.message).slice(0, 80)); } }
+      // dọn gợi ý cũ hơn 7 ngày
+      Object.entries(sug).forEach(([k, v]) => { const ts = Number(obj(v).postedAt) || Number(obj(v).at) || 0; if (ts && now - ts > 7 * 86400000) up[`mktPostSuggest/${u.id}/${k}`] = null; });
+      if (Object.keys(up).length) store.update('/', up, 'chscan');
+    }
+    st.channels = channels; st.found += found; st.lastErr = errs.length ? errs.slice(0, 3).join(' | ') : null;
+    store.update('/', {sysChScan: Object.assign({}, st, {at: Date.now()})}, 'chscan');
+  } catch (e) { st.lastErr = String(e && e.message || e).slice(0, 200); }
+  finally { busy = false; }
+}
+
+module.exports = {
+  init(s) { store = s; if (timer) clearInterval(timer); timer = setInterval(() => { tick().catch(() => {}); }, 30 * MIN); if (timer.unref) timer.unref(); setTimeout(() => tick().catch(() => {}), 3 * MIN); },
+  tick, status: () => Object.assign({}, st),
+  _test: {linkKey, ttChannelsOf, vnDate, fbKey, _setStore: s => { store = s; }}
+};

@@ -106,11 +106,22 @@ async function fetchPost(link) {
   return {ch: 'facebook', src: 'fbapi', n, like: cnt(p.reactions), cmt: cnt(p.comments), share: num(obj(p.shares).count) || 0, cover: p.full_picture || null, caption: cap(p.message), postedAt: Date.parse(p.created_time) || null, page: it.page};
 }
 
+// 📥 22/12: bài MỚI của 1 Page (bài viết + reels + video) từ sau mốc `since` — để gợi ý bài cho MKT phụ trách Page đó
+async function recentOf(pageName, since) {
+  const pg = pages.find(p => String(p.name || '').trim().toLowerCase() === String(pageName || '').trim().toLowerCase()); if (!pg) return null;
+  const out = [], seen = new Set(); const S = Math.floor(since / 1000);
+  const push = (id, link, text, pic, ct, kind) => { const t = Date.parse(ct) || 0; if (!id || !link || t < since || seen.has(id)) return; seen.add(id); out.push({id: String(id), link, title: cap(text), cover: pic || null, postedAt: t, kind}); };
+  try { const j = await gget(pg.id + '/published_posts', pg.token, {fields: 'id,message,full_picture,created_time,permalink_url', since: String(S), limit: '50'}); (j.data || []).forEach(x => push(x.id, x.permalink_url, x.message, x.full_picture, x.created_time, 'post')); } catch (e) {}
+  for (const ep of ['video_reels', 'videos']) { try { const j = await gget(pg.id + '/' + ep, pg.token, {fields: 'id,description,title,picture,created_time,permalink_url', since: String(S), limit: '50'});
+    (j.data || []).forEach(x => push(x.id, x.permalink_url ? (/^https?:/.test(x.permalink_url) ? x.permalink_url : 'https://www.facebook.com' + x.permalink_url) : null, x.description || x.title, x.picture, x.created_time, 'video')); } catch (e) {} }
+  return {page: pg.name, items: out};
+}
+function pageNames() { return pages.map(p => p.name); }
 module.exports = {
   init(dataDir, s) { store = s; file = path.join(dataDir, 'fb-pages.json');
     try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); pages = Array.isArray(j.pages) ? j.pages : []; users = Array.isArray(j.users) ? j.users : []; connectedAt = j.at || 0; syncAt = j.syncAt || 0; } catch (e) {}
     setTimeout(publish, 3000); setTimeout(() => { if (pages.length && store.get('system/viewsOn') === true) refreshCache().catch(() => {}); }, 20000); // ⚡ tải sẵn danh sách bài khi khởi động → bài FB đầu tiên khỏi phải chờ
     if (timer) clearInterval(timer); timer = setInterval(() => { if (store.get('system/viewsOn') === true && users.length && Date.now() - syncAt >= 24 * 3600000) syncPages().catch(() => {}); }, 3600000); if (timer.unref) timer.unref(); },
-  connect, syncPages, fetchPost, refreshCache, connectedAt: () => connectedAt, status: () => ({pages: pages.map(p => p.name), at: connectedAt, err: lastErr, items: cache.items.length}),
+  connect, syncPages, fetchPost, recentOf, pageNames, refreshCache, connectedAt: () => connectedAt, status: () => ({pages: pages.map(p => p.name), at: connectedAt, err: lastErr, items: cache.items.length}),
   _test: {keysOf, _users: () => users, _set: (p, items) => { pages = p; cache.items = items; cache.at = Date.now(); }}
 };
