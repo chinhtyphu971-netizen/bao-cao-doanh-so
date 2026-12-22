@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22j';
+window.__APP_BUILD = '2026-12-22k';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14920,7 +14920,8 @@ function mpRenderMine(){ const me = currentUser(); if(!me) return;
 // 21/12 16:31: tab Chấm bài đăng dùng CHUNG bộ lọc của trang (Từ ngày – Đến ngày · Team MKT · Thành viên) — không còn bộ lọc riêng
 let mpScoreF = 'all'; // 21/12 17:00: lọc bài theo cột chấm của mình: all · todo (chưa chấm) · done (đã chấm)
 function mpAdminHtml(){ mraDefault(); const today = todayStr(), from = mraFrom || today, to = mraTo || today;
-  const members = state.users.filter(u=>['mkt','mkt_manager'].includes(u.role) && (!mraTeam || u.mktBranchId===mraTeam)); // bảng tổng: luôn hiện cả team để bấm tên đổi người
+  const me0 = currentUser(), tm = me0 && me0.role==='mkt_manager' ? (me0.mktBranchId || '__none') : mraTeam; // 22/12: quản lý team MKT CHỈ thấy + chấm team mình
+  const members = state.users.filter(u=>['mkt','mkt_manager'].includes(u.role) && (!tm || u.mktBranchId===tm)); // bảng tổng: luôn hiện cả team để bấm tên đổi người
   const ids = new Set(members.map(u=>u.id)), bar = '';
   const listAll = state.mktPosts.filter(p=>ids.has(p.uid) && p.date >= from && p.date <= to && (p.title || p.hook || p.body || p.link));
   const list = listAll.filter(p=>!mraMember || p.uid===mraMember).sort((a,b)=>(b.date||'').localeCompare(a.date||'') || (a.name||'').localeCompare(b.name||'','vi') || (a.at||0)-(b.at||0));
@@ -19296,7 +19297,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22j';
+const APP_BUILD = '2026-12-22k';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
