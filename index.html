@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-22za';
+window.__APP_BUILD = '2026-12-23a';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14994,7 +14994,9 @@ function mpSugTake(k){ const me = currentUser(), x = (mpSug||{})[k]; if(!me || !
   fbRoot.update(Object.assign({[`mktPostSuggest/${me.id}/${k}`]: null}, Object.fromEntries(Object.entries(rec).map(([f, v])=>[`mktPosts/${id}/${f}`, v]))))
     .then(()=>{ mpFetchNow(id); if(date!==((document.getElementById('mr_date')||{}).value || todayStr())) showToast(`✅ Đã đưa vào báo cáo ngày ${fmtDate(date)} — chọn ngày đó để chấm điểm.`); })
     .catch(e=>showToast('Chưa nhận được: ' + (e && e.message || e))); }
-function mpSugSkip(k){ const me = currentUser(), x = (mpSug||{})[k]; if(!me || !fbRoot || !x) return;
+function mpSugSkip(k, ok){ const me = currentUser(), x = (mpSug||{})[k]; if(!me || !fbRoot || !x) return;
+  /* 🔒 23/12: bỏ qua gợi ý phải nhập MÃ PIN đăng nhập của chính mình (để các bạn cân nhắc, không bỏ bừa bài của kênh mình) */
+  if(!ok){ askConfirmWithPin('Bỏ qua bài gợi ý?', 'Bài này đăng trên kênh bạn phụ trách. Bỏ qua thì sẽ KHÔNG hiện lại nữa. Nhập mã PIN đăng nhập của bạn để xác nhận.', ()=>mpSugSkip(k, true)); return; }
   delete mpSug[k]; mpRenderMine(); fbRoot.child(`mktPostSuggest/${me.id}/${k}`).set({dismissed: true, postedAt: x.postedAt || nowMs(), link: x.link}).catch(()=>{}); }
 function mpRenderMine(){ const me = currentUser(); if(!me) return;
   const date = (document.getElementById('mr_date')||{}).value || todayStr(), show = ['mkt','mkt_manager'].includes(me.role), inline = show && date >= MP_REQUIRE_FROM;
@@ -19394,7 +19396,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-22za';
+const APP_BUILD = '2026-12-23a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
