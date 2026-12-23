@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-23c';
+window.__APP_BUILD = '2026-12-23d';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14944,6 +14944,7 @@ function pfInvCalc(inv){ // → {rev, cost, missRev, est}
   let short = 0; (Array.isArray(inv.shortDeducted) ? inv.shortDeducted : Object.values(inv.shortDeducted||{})).forEach(s=>{ short += Number(s && s.amount)||0;
     String((s && s.items)||'').replace(/(\d+)\s+([A-Za-z]+\d+)/g, (m, q, c)=>{ cost -= Number(q) * costOf(pfCode(c)); return m; }); });
   const rev = (Number(inv.totalAmount) || linesRev) - short;
+  missRev = linesRev > 0 ? Math.round(missRev * rev / linesRev) : 0; /* 23/12: phần doanh thu CHƯA có giá vốn quy theo doanh thu thực (sau trừ kho thiếu / giảm giá) → chưa nhập giá vốn thì lãi = 0, không ra số âm */
   return {rev, cost: Math.max(0, cost), missRev, est: !!snap.est || !inv.id || !(inv.id in (pfSnaps||{}))}; }
 function pfDateOf(inv){ return inv.depositLink && inv.depositLink.markedAt ? pfVnDate(inv.depositLink.markedAt) : (inv.invoiceDate || ''); }
 function renderProfitPage(){ const box = document.getElementById('profitBox'); if(!box) return; const me = currentUser();
@@ -19474,7 +19475,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-23c';
+const APP_BUILD = '2026-12-23d';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
