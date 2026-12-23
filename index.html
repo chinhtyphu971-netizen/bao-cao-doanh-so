@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-23d';
+window.__APP_BUILD = '2026-12-23e';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14967,7 +14967,7 @@ function renderProfitPage(){ const box = document.getElementById('profitBox'); i
   // ===== Lợi nhuận =====
   const today = todayStr(); if(!pfFrom) pfFrom = today.slice(0,8) + '01'; if(!pfTo) pfTo = today;
   const L = state.invoices.filter(i=>i && !i.shopCancelled && (i.productGroups||[]).length).map(i=>({i, d: pfDateOf(i)})).filter(x=>x.d >= pfFrom && x.d <= pfTo);
-  const tot = {n:0, rev:0, cost:0, miss:0, est:0}, G = {}, keyOf = {day: x=>x.d, sale: x=>x.i.saleName||'—', team: x=>x.i.teamName||'—', product: null}[pfGroup];
+  const tot = {n:0, rev:0, cost:0, miss:0, est:0}, G = {}, keyOf = {day: x=>x.d, month: x=>x.d.slice(0,7), sale: x=>x.i.saleName||'—', team: x=>x.i.teamName||'—', product: null}[pfGroup];
   L.forEach(x=>{ const r = pfInvCalc(x.i); tot.n++; tot.rev += r.rev; tot.cost += r.cost; tot.miss += r.missRev; if(r.est) tot.est++;
     if(pfGroup==='product'){ const snapU = ((pfSnaps||{})[x.i.id]||{}).u || {};
       (x.i.productGroups||[]).forEach(g=>{ const c = pfCode(g.productCode), q = pfQty(g), uc = Number(snapU[c]) || Number(((pfCosts||{})[c]||{}).cost)||0, k = c; const a = G[k] = G[k] || {n:0, q:0, rev:0, cost:0, miss:0}; a.n++; a.q += q; a.rev += q*(Number(g.unitPrice)||0); if(uc) a.cost += q*uc; else a.miss += q*(Number(g.unitPrice)||0); }); }
@@ -14976,15 +14976,16 @@ function renderProfitPage(){ const box = document.getElementById('profitBox'); i
   const tile = (lb, v, sub)=>`<div class="card" style="flex:1 1 160px; margin:0; padding:10px 12px;"><div style="font-size:12.5px; color:var(--ink-soft);">${lb}</div><div style="font-size:20px; font-weight:800;">${v}</div>${sub ? `<div style="font-size:11.5px; color:var(--ink-soft);">${sub}</div>` : ''}</div>`;
   const cover = tot.rev > 0 ? Math.round((tot.rev - tot.miss)/tot.rev*100) : 0;
   h += `<div class="card" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;"><label>Từ ngày<br><input type="date" value="${pfFrom}" onchange="pfFrom=this.value; renderProfitPage()"></label><label>Đến ngày<br><input type="date" value="${pfTo}" onchange="pfTo=this.value; renderProfitPage()"></label>
-    <label>Xem theo<br><select onchange="pfGroup=this.value; renderProfitPage()">${[['day','Ngày'],['sale','Sale'],['team','Team'],['product','Sản phẩm']].map(([k,l])=>`<option value="${k}" ${pfGroup===k?'selected':''}>${l}</option>`).join('')}</select></label>
+    <label>Tháng<br><select onchange="if(this.value){ const [y,m]=this.value.split('-').map(Number); pfFrom=this.value+'-01'; const last=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10); pfTo = last > todayStr() ? todayStr() : last; renderProfitPage(); }"><option value="">— chọn tháng —</option>${(()=>{ const out=[], t=todayStr(); let y=+t.slice(0,4), m=+t.slice(5,7); for(let k=0;k<12;k++){ const v=y+'-'+String(m).padStart(2,'0'); out.push(`<option value="${v}" ${pfFrom===v+'-01' && pfTo.slice(0,7)===v ? 'selected' : ''}>Tháng ${m}/${y}${k===0?' (này)':''}</option>`); if(--m<1){ m=12; y--; } } return out.join(''); })()}</select></label>
+    <label>Xem theo<br><select onchange="pfGroup=this.value; renderProfitPage()">${[['day','Ngày'],['month','Tháng'],['sale','Sale'],['team','Team'],['product','Sản phẩm']].map(([k,l])=>`<option value="${k}" ${pfGroup===k?'selected':''}>${l}</option>`).join('')}</select></label>
     <div style="font-size:12px; color:var(--ink-soft); flex:1 1 260px;">Tính theo <b>ngày cọc</b> (đơn chưa cọc tính theo ngày lên đơn) · đã trừ tiền <b>kho thiếu hàng</b> · bỏ <b>đơn shop huỷ</b>. Chưa trừ ship / hoàn hàng / chi phí chung.</div></div>`;
   h += `<div style="display:flex; gap:10px; flex-wrap:wrap; margin:10px 0;">${tile('Doanh thu', fmtMoney(tot.rev) + 'đ', tot.n + ' đơn')}${tile('Giá vốn', fmtMoney(tot.cost) + 'đ', '')}${tile('Lãi gộp', fmtMoney(prof(tot)) + 'đ', pct(tot)!=null ? 'tỉ suất ' + pct(tot) + '%' : '')}${tile('Độ phủ giá vốn', cover + '%', tot.miss ? fmtMoney(tot.miss) + 'đ doanh thu chưa có giá vốn (không tính lãi)' : 'đủ giá vốn')}</div>`;
   if(tot.est) h += `<div class="card" style="font-size:12.5px; color:#FFB347;">⚠ ${tot.est} đơn có trước khi nhập giá vốn → tính theo giá vốn hiện tại (ước tính).</div>`;
-  const rows = Object.entries(G).sort((a,b)=> pfGroup==='day' ? b[0].localeCompare(a[0]) : prof(b[1]) - prof(a[1]));
-  const lbl = pfGroup==='day' ? 'Ngày' : pfGroup==='sale' ? 'Sale' : pfGroup==='team' ? 'Team' : 'Mã SP';
+  const rows = Object.entries(G).sort((a,b)=> (pfGroup==='day' || pfGroup==='month') ? b[0].localeCompare(a[0]) : prof(b[1]) - prof(a[1]));
+  const lbl = pfGroup==='day' ? 'Ngày' : pfGroup==='month' ? 'Tháng' : pfGroup==='sale' ? 'Sale' : pfGroup==='team' ? 'Team' : 'Mã SP';
   h += `<div class="card"><div class="table-wrap"><table class="rtable"><thead><tr><th>${lbl}</th>${pfGroup==='product' ? '<th>Tên</th><th class="num">Số SP</th>' : '<th class="num">Số đơn</th>'}<th class="num">Doanh thu</th><th class="num">Giá vốn</th><th class="num">Lãi gộp</th><th class="num">Tỉ suất</th><th class="num">Chưa có giá vốn</th></tr></thead><tbody>`;
   h += rows.map(([k,a])=>{ const pn = pfGroup==='product' ? ((state.products.find(p=>pfCode(p.code)===k)||{}).name||'') : ''; const p = prof(a), pc = pct(a);
-    return `<tr><td><b>${pfGroup==='day' ? k.split('-').reverse().join('/') : escHtml(k)}</b></td>${pfGroup==='product' ? `<td>${escHtml(pn)}</td><td class="num">${fmtMoney(a.q)}</td>` : `<td class="num">${a.n}</td>`}<td class="num">${fmtMoney(a.rev)}</td><td class="num">${fmtMoney(a.cost)}</td><td class="num" style="font-weight:700;${p<0?' color:var(--danger);':''}">${fmtMoney(p)}</td><td class="num">${pc!=null ? pc + '%' : '—'}</td><td class="num" style="color:var(--ink-soft);">${a.miss ? fmtMoney(a.miss) : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="empty-note">Không có đơn trong khoảng ngày này.</td></tr>`;
+    return `<tr><td><b>${pfGroup==='day' || pfGroup==='month' ? k.split('-').reverse().join('/') : escHtml(k)}</b></td>${pfGroup==='product' ? `<td>${escHtml(pn)}</td><td class="num">${fmtMoney(a.q)}</td>` : `<td class="num">${a.n}</td>`}<td class="num">${fmtMoney(a.rev)}</td><td class="num">${fmtMoney(a.cost)}</td><td class="num" style="font-weight:700;${p<0?' color:var(--danger);':''}">${fmtMoney(p)}</td><td class="num">${pc!=null ? pc + '%' : '—'}</td><td class="num" style="color:var(--ink-soft);">${a.miss ? fmtMoney(a.miss) : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="empty-note">Không có đơn trong khoảng ngày này.</td></tr>`;
   h += `</tbody></table></div></div>`;
   box.innerHTML = h; }
 function mpPostedTs(p){ const v = (p && p.views) || {}; return Number(v.postedAt) || Number(p && p.at) || (p && p.date ? Date.parse(p.date + 'T12:00:00+07:00') : 0) || 0; }
@@ -19475,7 +19476,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-23d';
+const APP_BUILD = '2026-12-23e';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
