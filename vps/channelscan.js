@@ -31,6 +31,16 @@ function ttChannelsOf(u, posts) {
   const learned = new Set(); posts.forEach(p => { if (p.uid !== u.id) return; const m = String(p.link || '').match(/tiktok\.com\/@([\w.\-]+)/i); if (m) learned.add(m[1].toLowerCase()); });
   return [...learned];
 }
+// 📘 23/12: các Trang FB để gợi ý bài cho 1 bạn = (1) Trang phụ trách (assignedSources) khớp tên Trang đã kết nối — khớp cả khi khác dấu/hoa/thường/khoảng trắng
+//   + (2) Trang TỰ HỌC từ bài Facebook bạn đó đã báo cáo (views.page) + (3) danh sách gán tay u.fbPages (Quản lý chung gán khi tên lệch nhiều)
+const looseName = x => String(x || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]/g, '');
+function fbPagesOf(u, posts, pageNames) {
+  const byLoose = new Map(pageNames.map(p => [looseName(p), p])), out = new Set();
+  const arr = v => Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []);
+  [...arr(u.assignedSources), ...arr(u.fbPages)].forEach(s => { const p = byLoose.get(looseName(s)); if (p) out.add(p); });
+  posts.forEach(p => { if (p.uid !== u.id) return; const v = obj(p.views); if (v.ch === 'facebook' && v.page) { const q = byLoose.get(looseName(v.page)); if (q) out.add(q); } });
+  return [...out];
+}
 // 🎯 22/12: TikTok — trang NHÚNG hồ sơ (tiktok.com/embed/@kênh, dành cho web khác nhúng) có sẵn danh sách video mới + lượt xem, không cần chữ ký
 //   giờ đăng lấy từ chính mã video (mã video TikTok = giây đăng × 2^32 + …)
 const ttTime = id => { try { return Number(BigInt(String(id)) >> 32n) * 1000; } catch (e) { return 0; } };
@@ -87,7 +97,7 @@ async function tick() {
         up[`mktPostSuggest/${u.id}/${fk}`] = {link: it.link, ch, src, title: it.title || null, cover: it.cover || null, postedAt: it.postedAt, date: vnDate(it.postedAt), n: it.n == null ? null : it.n, at: now}; found++; };
       // ⏸ 22/12 10:45: TẠM KHÔNG quét TikTok (tikwm chặn máy chủ đọc danh sách video → lỗi 403; gọi nhiều dễ bị chặn luôn phần đọc số liệu từng video). Bật lại: ghi system/ttScanOn = true
       if (store.get('system/ttScanOn') !== false) for (const tt of ttChannelsOf(u, posts)) { /* 22/12 11:1x: bật lại — lấy qua trang nhúng TikTok (tắt: system/ttScanOn = false) */ channels++; try { const L = await tiktokRecent(tt, since); L.forEach(v => add(v, 'tiktok', '@' + tt)); if (L.chan) { const ck = fbKey('tt_' + tt); if (chanUp[ck]) chanUp[ck].owners.push(u.id); else { const pf = await tiktokProfile(tt), old = obj(store.get('mktChannels/' + ck)); chanUp[ck] = Object.assign(L.chan, pf && pf.videos != null ? {videos: pf.videos, videosAt: now} : (old.videos != null ? {videos: old.videos, videosAt: old.videosAt || null} : {}), {owners: [u.id], at: now}); /* chưa lấy lại được → giữ số cũ */ } } detail.push('@' + tt + ':' + L.length); } catch (e) { errs.push(String(e.message).slice(0, 100)); detail.push('@' + tt + ':lỗi'); } await sleep(1500); }
-      for (const s of (Array.isArray(u.assignedSources) ? u.assignedSources : Object.values(obj(u.assignedSources)))) { /* máy chủ lưu mảng dạng {0:…,1:…} */ if (!fbNames.has(nm(s))) continue; channels++;
+      for (const s of fbPagesOf(u, posts, fbgraph.pageNames())) { /* 23/12: Trang phụ trách + Trang tự học từ bài đã báo cáo + gán tay */ channels++;
         try { const r = await fbgraph.recentOf(s, since); if (r) r.items.forEach(v => add(v, 'facebook', r.page)); if (r && fbgraph.pageStats) { const ck = fbKey('fb_' + nm(s)); if (!chanUp[ck]) { const ps = await fbgraph.pageStats(s).catch(() => null); if (ps) chanUp[ck] = Object.assign(ps, {owners: [u.id], at: now}); } else chanUp[ck].owners.push(u.id); } detail.push('FB ' + s + ':' + (r ? r.items.length : 'không thấy Page')); } catch (e) { errs.push('FB ' + s + ': ' + String(e.message).slice(0, 80)); detail.push('FB ' + s + ':lỗi'); } }
       // dọn gợi ý cũ hơn 7 ngày
       Object.entries(sug).forEach(([k, v]) => { const ts = Number(obj(v).postedAt) || Number(obj(v).at) || 0; if (ts && now - ts > 7 * 86400000) up[`mktPostSuggest/${u.id}/${k}`] = null; });
@@ -103,5 +113,5 @@ async function tick() {
 module.exports = {
   init(s) { store = s; if (timer) clearInterval(timer); timer = setInterval(() => { tick().catch(() => {}); }, 30 * MIN); if (timer.unref) timer.unref(); setTimeout(() => tick().catch(() => {}), 3 * MIN); },
   tick, status: () => Object.assign({}, st),
-  _test: {ttTime, tiktokEmbed, tiktokProfile, linkKey, ttChannelsOf, vnDate, fbKey, _setStore: s => { store = s; }}
+  _test: {fbPagesOf, ttTime, tiktokEmbed, tiktokProfile, linkKey, ttChannelsOf, vnDate, fbKey, _setStore: s => { store = s; }}
 };

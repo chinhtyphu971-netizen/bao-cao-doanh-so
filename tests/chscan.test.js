@@ -8,6 +8,12 @@ module.exports = async function (t) {
       u3: {name: 'Nghỉ', role: 'mkt', loginBlocked: true, ttChannels: ['x']} },
     mktPosts: {a: {uid: 'u1', date: '2026-12-21', link: 'https://www.tiktok.com/@binhxuongsi1.x/video/7000000000000000001?x=1'}}});
   S._test._setStore(st);
+  { const pages = ['Xưởng May Bảo Ngọc', 'Cường Sỉ Đồ Nữ', 'Bình Xưởng Sỉ 1x', 'Xưởng Chốt Xuyên Đêm'];
+    const u = {id: 'u9', assignedSources: {0: 'cường sỉ đồ  nữ', 1: 'XM Bảo Ngọc'}, fbPages: ['xuong may bao ngoc']};
+    const posts = [{uid: 'u9', views: {ch: 'facebook', page: 'Xưởng Chốt Xuyên Đêm'}}, {uid: 'khác', views: {ch: 'facebook', page: 'Bình Xưởng Sỉ 1x'}}];
+    const L = S._test.fbPagesOf(u, posts, pages).sort();
+    t.eq(L, ['Cường Sỉ Đồ Nữ', 'Xưởng Chốt Xuyên Đêm', 'Xưởng May Bảo Ngọc'], 'Trang FB gợi ý: khớp tên lệch dấu/hoa thường, gán tay fbPages, tự học từ bài FB đã báo cáo (không lấy Trang của người khác)'); }
+
   // trang nhúng TikTok (cách chính): danh sách video + lượt xem; giờ đăng suy ra từ mã video
   { const mkId = ms => ((BigInt(Math.floor(ms / 1000)) << 32n) + 12345n).toString();
     const idNew = mkId(Date.now() - 2 * 3600000), idOld = mkId(Date.now() - 20 * 86400000);
