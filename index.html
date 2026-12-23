@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-23b';
+window.__APP_BUILD = '2026-12-23c';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14918,7 +14918,8 @@ document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ const b = docume
 // 💰 23/12: GIÁ VỐN & LỢI NHUẬN — chỉ Quản lý chung (hoặc tài khoản bật canViewCost); mỗi lần mở phải nhập MÃ PIN của chính mình (mở 30 phút)
 //   Giá vốn ở productCosts (máy chủ chặn người khác đọc), giá vốn chốt theo từng hoá đơn ở invoiceCosts (máy chủ tự chốt mỗi phút)
 let pfUnlockUntil = 0, pfCosts = null, pfSnaps = null, pfSubbed = false, pfTab = 'profit', pfFrom = '', pfTo = '', pfGroup = 'day';
-function canCostUser(u){ return !!u && (u.role==='general_manager' || u.canViewCost===true); }
+let pfAllowed = null; /* 23/12: chỉ người có tên trong costViewers (máy chủ giữ) — hỏi máy chủ 1 lần */
+function canCostUser(u){ if(!u || u.role!=='general_manager') return false; if(pfAllowed===null && fbRoot){ pfAllowed = false; fbRoot.child('costViewers/' + u.id).once('value').then(sn=>{ pfAllowed = sn.val()===true; if(pfAllowed){ const np = document.getElementById('navProfit'); if(np) np.style.display = 'block'; if(currentPageId==='profit') renderProfitPage(); } }).catch(()=>{ pfAllowed = false; }); } return pfAllowed===true; }
 function pfVnDate(ms){ return new Date(Number(ms) + 7*3600000).toISOString().slice(0,10); }
 function pfCode(c){ return String(c||'').trim().toUpperCase().replace(/[.#$\[\]\/]/g,'_'); }
 function pfUnlock(){ askConfirmWithPin('Mở Giá vốn & Lợi nhuận', 'Phần này chỉ Quản lý xem được. Nhập mã PIN đăng nhập của bạn để mở (tự khoá lại sau 30 phút).', ()=>{ pfUnlockUntil = nowMs() + 30*60000; pfSub(); renderProfitPage(); }); }
@@ -19473,7 +19474,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-23b';
+const APP_BUILD = '2026-12-23c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

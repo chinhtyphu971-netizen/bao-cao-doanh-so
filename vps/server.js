@@ -66,8 +66,9 @@ const START = Date.now();
 const TOKEN_KEY = crypto.createHash('sha256').update('token:' + ADMIN_KEY).digest();
 const b64u = b => Buffer.from(b).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 function signToken(uid, role, days = 30) { const body = b64u(JSON.stringify({uid, r: role, exp: Date.now() + days * 86400000})); return body + '.' + b64u(crypto.createHmac('sha256', TOKEN_KEY).update(body).digest()); }
-const PRIVATE_COST = new Set(['productCosts', 'invoiceCosts', 'productCostLog']);
-const canCost = sess => { if (!sess || !sess.uid) return false; const u = store.get('users/' + sess.uid) || {}; return u.role === 'general_manager' || u.canViewCost === true; };
+const PRIVATE_COST = new Set(['productCosts', 'invoiceCosts', 'productCostLog', 'costViewers']);
+// 23/12: CHỈ người có tên trong costViewers (anh Thiện, thảo lớn, chính) — không phải mọi Quản lý chung; danh sách này cũng chỉ chính họ sửa được
+const canCost = sess => !!(sess && sess.uid && store.get('costViewers/' + sess.uid) === true);
 function verifyToken(t) {
   if (typeof t !== 'string') return null; const [body, sig] = t.split('.'); if (!body || !sig) return null;
   const want = b64u(crypto.createHmac('sha256', TOKEN_KEY).update(body).digest());
