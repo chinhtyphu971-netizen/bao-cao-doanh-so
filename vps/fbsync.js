@@ -10,7 +10,7 @@ const C = require('./core');
 const st = {mode: 'full', fromFbNodes: {}, enabled: false, ready: false, nodes: 0, readyNodes: 0, fromFb: 0, toFb: 0, toFbErr: 0, cas: 0, casFail: 0, lastErr: null, startedAt: 0, readyAt: 0, removedOnStart: 0};
 let store = null, cfgFile = null, app = null, db = null, pollTimer = null;
 const attached = new Map(); // tên nhánh → hàm gỡ
-const KEEP_LOCAL = new Set(['_vpsTest']);
+const KEEP_LOCAL = new Set(['_vpsTest', 'productCosts', 'invoiceCosts', 'productCostLog']); // 🔒 23/12: giá vốn chỉ ở VPS, không chép lên Firebase
 
 const same = (a, b) => C.hashOf(a) === C.hashOf(b);
 function fromFb(p, val) { // ghi thay đổi từ Firebase vào kho VPS (không đẩy ngược)
@@ -73,7 +73,7 @@ const pendingTop = new Set();
 function onWrite(resolved, origin) {
   if (!st.enabled || !db || origin === 'fb') return;
   const upd = {}; let rootWrite = false;
-  for (const [p, v] of resolved) { const k = C.splitPath(p).join('/'); if (!k) { rootWrite = true; continue; } upd[k] = v; }
+  for (const [p, v] of resolved) { const k = C.splitPath(p).join('/'); if (!k) { rootWrite = true; continue; } if (KEEP_LOCAL.has(k.split('/')[0])) continue; upd[k] = v; }
   if (rootWrite || !Object.keys(upd).length) return;
   const keys = Object.keys(upd);
   if (st.mode === 'full') for (const k of keys) { const top = k.split('/')[0]; if (!attached.has(top) && !KEEP_LOCAL.has(top)) { pendingTop.add(top); st.nodes++; attachNode(top, true); } } // nhánh mới do VPS tạo → nghe luôn

@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-23a';
+window.__APP_BUILD = '2026-12-23b';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -2326,6 +2326,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         <div class="nav-item" data-page="timeClock" onclick="goPage('timeClock')"><span class="label">🖥️ Máy chấm công</span></div>
       </div>
       <div class="nav-item" onclick="luckyMineOpen()"><span class="label">🎁 Quà của tôi</span></div>
+      <div id="navProfit" style="display:none;">
+        <div class="nav-item" data-page="profit" onclick="goPage('profit')"><span class="label">💰 Giá vốn &amp; Lợi nhuận</span></div>
+      </div>
       <div id="navGoals" style="display:none;">
         <div class="nav-item" data-page="goals" onclick="goPage('goals')"><span class="label">🎯 Mục tiêu</span></div>
       </div>
@@ -2456,6 +2459,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         <div id="expBox"></div>
       </div>
       <!-- ---------- 🎯 Mục tiêu tháng (Sale, Quản lý team, Quản lý chung) ---------- -->
+      <div id="page-profit" class="page" style="display:none;">
+        <div class="page-head"><div><h1>💰 Giá vốn &amp; Lợi nhuận</h1><p>Chỉ Quản lý chung xem được · mỗi lần mở cần nhập mã PIN</p></div></div>
+        <div id="profitBox"></div>
+      </div>
       <div id="page-goals" class="page" style="display:none;">
         <div class="page-head">
           <div><h1>🎯 Mục tiêu</h1><p>Mục tiêu doanh số tháng, cam kết và việc cần làm</p></div>
@@ -14908,6 +14915,76 @@ function ttPlay(href){ const id = ttVidId(href); if(!id) return false; let el = 
   el.addEventListener('click', e=>{ if(e.target===el) el.remove(); }); document.body.appendChild(el); return true; }
 document.addEventListener('click', e=>{ const a = e.target && e.target.closest && e.target.closest('a[href*="tiktok.com"]'); if(!a || a.closest('#ttPlayBox') || e.ctrlKey || e.metaKey || e.shiftKey) return; if(ttVidId(a.href)){ e.preventDefault(); ttPlay(a.href); } }, true);
 document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ const b = document.getElementById('ttPlayBox'); if(b) b.remove(); } });
+// 💰 23/12: GIÁ VỐN & LỢI NHUẬN — chỉ Quản lý chung (hoặc tài khoản bật canViewCost); mỗi lần mở phải nhập MÃ PIN của chính mình (mở 30 phút)
+//   Giá vốn ở productCosts (máy chủ chặn người khác đọc), giá vốn chốt theo từng hoá đơn ở invoiceCosts (máy chủ tự chốt mỗi phút)
+let pfUnlockUntil = 0, pfCosts = null, pfSnaps = null, pfSubbed = false, pfTab = 'profit', pfFrom = '', pfTo = '', pfGroup = 'day';
+function canCostUser(u){ return !!u && (u.role==='general_manager' || u.canViewCost===true); }
+function pfVnDate(ms){ return new Date(Number(ms) + 7*3600000).toISOString().slice(0,10); }
+function pfCode(c){ return String(c||'').trim().toUpperCase().replace(/[.#$\[\]\/]/g,'_'); }
+function pfUnlock(){ askConfirmWithPin('Mở Giá vốn & Lợi nhuận', 'Phần này chỉ Quản lý xem được. Nhập mã PIN đăng nhập của bạn để mở (tự khoá lại sau 30 phút).', ()=>{ pfUnlockUntil = nowMs() + 30*60000; pfSub(); renderProfitPage(); }); }
+function pfLock(){ pfUnlockUntil = 0; renderProfitPage(); }
+function pfSub(){ if(pfSubbed || !fbRoot) return; pfSubbed = true;
+  fbRoot.child('productCosts').on('value', sn=>{ pfCosts = sn.val() || {}; if(currentPageId==='profit') renderProfitPage(); }, e=>{ pfCosts = {}; pfSubbed = false; showToast('🔒 Không đọc được giá vốn: ' + (e && e.message || e)); });
+  fbRoot.child('invoiceCosts').on('value', sn=>{ pfSnaps = sn.val() || {}; if(currentPageId==='profit' && pfTab==='profit') renderProfitPage(); }, ()=>{ pfSnaps = {}; }); }
+function pfSetCost(code, val){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderProfitPage(); }
+  const c = pfCode(code), n = Math.round(Number(String(val).replace(/[^\d]/g,''))||0), old = (pfCosts||{})[c] || {};
+  const p = state.products.find(x=>pfCode(x.code)===c) || {};
+  if(n && p.price1000 && n >= p.price1000 && !confirm(`Giá vốn ${fmtMoney(n)}đ ≥ giá bán thấp nhất ${fmtMoney(p.price1000)}đ của ${c} — vẫn lưu?`)) return renderProfitPage();
+  if(n && old.cost && (n > old.cost*3 || n < old.cost/3) && !confirm(`Giá vốn ${c} đổi từ ${fmtMoney(old.cost)}đ thành ${fmtMoney(n)}đ (chênh rất nhiều — có gõ thừa/thiếu số 0?). Vẫn lưu?`)) return renderProfitPage();
+  const t = nowMs(), up = {};
+  up['productCosts/' + c] = n ? {cost: n, by: me.id, byName: me.name, at: t, firstAt: old.firstAt || old.at || t} : null;
+  up['productCostLog/' + c + '_' + t] = {code: c, old: Number(old.cost)||0, cost: n, by: me.id, byName: me.name, at: t};
+  fbRoot.update(up).then(()=>showToast(`💰 Đã lưu giá vốn ${c}: ${n ? fmtMoney(n) + 'đ' : 'xoá'}`)).catch(e=>showToast('Lỗi lưu: ' + (e && e.message || e))); }
+function pfQty(g){ return (g.colorLines||[]).reduce((s,x)=>s+(Number(x.qty)||0),0) || Number(g.qty)||0; }
+function pfInvCalc(inv){ // → {rev, cost, missRev, est}
+  const snap = (pfSnaps||{})[inv.id] || {}, U = snap.u || {}, costOf = c => Number(U[c]) || Number(((pfCosts||{})[c]||{}).cost) || 0;
+  let cost = 0, linesRev = 0, missRev = 0;
+  (inv.productGroups||[]).forEach(g=>{ const c = pfCode(g.productCode), q = pfQty(g), lr = q*(Number(g.unitPrice)||0); linesRev += lr; const uc = costOf(c); if(uc) cost += q*uc; else missRev += lr; });
+  let short = 0; (Array.isArray(inv.shortDeducted) ? inv.shortDeducted : Object.values(inv.shortDeducted||{})).forEach(s=>{ short += Number(s && s.amount)||0;
+    String((s && s.items)||'').replace(/(\d+)\s+([A-Za-z]+\d+)/g, (m, q, c)=>{ cost -= Number(q) * costOf(pfCode(c)); return m; }); });
+  const rev = (Number(inv.totalAmount) || linesRev) - short;
+  return {rev, cost: Math.max(0, cost), missRev, est: !!snap.est || !inv.id || !(inv.id in (pfSnaps||{}))}; }
+function pfDateOf(inv){ return inv.depositLink && inv.depositLink.markedAt ? pfVnDate(inv.depositLink.markedAt) : (inv.invoiceDate || ''); }
+function renderProfitPage(){ const box = document.getElementById('profitBox'); if(!box) return; const me = currentUser();
+  if(!canCostUser(me)){ box.innerHTML = '<div class="card"><div class="empty-note">🔒 Chỉ Quản lý chung xem được phần này.</div></div>'; return; }
+  if(nowMs() > pfUnlockUntil){ box.innerHTML = `<div class="card" style="text-align:center; padding:30px;"><div style="font-size:40px;">🔒</div><div style="margin:8px 0 14px;">Giá vốn & lợi nhuận là thông tin mật. Nhập mã PIN đăng nhập của bạn để mở (tự khoá sau 30 phút).</div><button class="btn" onclick="pfUnlock()">🔓 Nhập mã PIN để mở</button></div>`; return; }
+  if(pfCosts===null){ box.innerHTML = '<div class="card"><div class="empty-note">⏳ Đang tải giá vốn…</div></div>'; pfSub(); return; }
+  const left = Math.max(1, Math.round((pfUnlockUntil - nowMs())/60000));
+  const tabs = [['profit','📈 Lợi nhuận'],['costs','🏷️ Giá vốn sản phẩm']].map(([k,l])=>`<button class="${pfTab===k?'btn':'btn-ghost'}" onclick="pfTab='${k}'; renderProfitPage()">${l}</button>`).join(' ');
+  let h = `<div class="card" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">${tabs}<span style="flex:1"></span><span style="font-size:12px; color:var(--ink-soft);">🔓 tự khoá sau ${left} phút</span><button class="btn-ghost btn-small" onclick="pfLock()">🔒 Khoá ngay</button></div>`;
+  if(pfTab==='costs'){
+    const P = state.products.slice().sort((a,b)=>String(a.code).localeCompare(String(b.code),'vi',{numeric:true})); const have = P.filter(p=>((pfCosts||{})[pfCode(p.code)]||{}).cost).length;
+    h += `<div class="card"><div style="margin-bottom:8px;">Đã nhập giá vốn <b>${have}/${P.length}</b> mã. Gõ giá vốn 1 sản phẩm rồi bấm ra ngoài là tự lưu. Đổi giá vốn chỉ áp dụng cho <b>đơn mới</b> — đơn cũ giữ giá đã chốt.</div><div class="table-wrap"><table class="rtable"><thead><tr><th>Mã</th><th>Tên</th><th class="num">Giá bán 10SP</th><th class="num">100SP</th><th class="num">1000SP</th><th class="num">Giá vốn / SP</th><th class="num">Lãi / SP (giá 100)</th><th>Sửa lần cuối</th></tr></thead><tbody>`;
+    h += P.map(p=>{ const c = pfCode(p.code), x = (pfCosts||{})[c] || {}, cost = Number(x.cost)||0, lp = cost && p.price100 ? p.price100 - cost : null, bad = cost && p.price1000 && cost >= p.price1000;
+      return `<tr><td><b>${escHtml(p.code)}</b></td><td>${escHtml(p.name)}</td><td class="num">${fmtMoney(p.price10)}</td><td class="num">${fmtMoney(p.price100)}</td><td class="num">${fmtMoney(p.price1000)}</td>
+        <td class="num"><input type="text" inputmode="numeric" value="${cost ? fmtMoney(cost) : ''}" placeholder="—" style="width:96px; text-align:right;${bad ? ' border:2px solid #e5484d;' : ''}" onchange="pfSetCost('${escHtml(c)}', this.value)"></td>
+        <td class="num" style="${lp!=null ? (lp<=0 ? 'color:var(--danger); font-weight:700;' : '') : ''}">${lp!=null ? fmtMoney(lp) + 'đ <span style="color:var(--ink-soft); font-size:11px;">(' + Math.round(lp/p.price100*100) + '%)</span>' : '—'}</td>
+        <td style="font-size:11.5px; color:var(--ink-soft);">${x.at ? escHtml(x.byName||'') + ' · ' + new Date(x.at).toLocaleString('vi-VN',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : ''}</td></tr>`; }).join('');
+    h += `</tbody></table></div></div>`;
+    box.innerHTML = h; return; }
+  // ===== Lợi nhuận =====
+  const today = todayStr(); if(!pfFrom) pfFrom = today.slice(0,8) + '01'; if(!pfTo) pfTo = today;
+  const L = state.invoices.filter(i=>i && !i.shopCancelled && (i.productGroups||[]).length).map(i=>({i, d: pfDateOf(i)})).filter(x=>x.d >= pfFrom && x.d <= pfTo);
+  const tot = {n:0, rev:0, cost:0, miss:0, est:0}, G = {}, keyOf = {day: x=>x.d, sale: x=>x.i.saleName||'—', team: x=>x.i.teamName||'—', product: null}[pfGroup];
+  L.forEach(x=>{ const r = pfInvCalc(x.i); tot.n++; tot.rev += r.rev; tot.cost += r.cost; tot.miss += r.missRev; if(r.est) tot.est++;
+    if(pfGroup==='product'){ const snapU = ((pfSnaps||{})[x.i.id]||{}).u || {};
+      (x.i.productGroups||[]).forEach(g=>{ const c = pfCode(g.productCode), q = pfQty(g), uc = Number(snapU[c]) || Number(((pfCosts||{})[c]||{}).cost)||0, k = c; const a = G[k] = G[k] || {n:0, q:0, rev:0, cost:0, miss:0}; a.n++; a.q += q; a.rev += q*(Number(g.unitPrice)||0); if(uc) a.cost += q*uc; else a.miss += q*(Number(g.unitPrice)||0); }); }
+    else { const k = keyOf(x); const a = G[k] = G[k] || {n:0, q:0, rev:0, cost:0, miss:0}; a.n++; a.rev += r.rev; a.cost += r.cost; a.miss += r.missRev; } });
+  const prof = a => a.rev - a.miss - a.cost, pct = a => (a.rev - a.miss) > 0 ? Math.round(prof(a)/(a.rev - a.miss)*1000)/10 : null;
+  const tile = (lb, v, sub)=>`<div class="card" style="flex:1 1 160px; margin:0; padding:10px 12px;"><div style="font-size:12.5px; color:var(--ink-soft);">${lb}</div><div style="font-size:20px; font-weight:800;">${v}</div>${sub ? `<div style="font-size:11.5px; color:var(--ink-soft);">${sub}</div>` : ''}</div>`;
+  const cover = tot.rev > 0 ? Math.round((tot.rev - tot.miss)/tot.rev*100) : 0;
+  h += `<div class="card" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;"><label>Từ ngày<br><input type="date" value="${pfFrom}" onchange="pfFrom=this.value; renderProfitPage()"></label><label>Đến ngày<br><input type="date" value="${pfTo}" onchange="pfTo=this.value; renderProfitPage()"></label>
+    <label>Xem theo<br><select onchange="pfGroup=this.value; renderProfitPage()">${[['day','Ngày'],['sale','Sale'],['team','Team'],['product','Sản phẩm']].map(([k,l])=>`<option value="${k}" ${pfGroup===k?'selected':''}>${l}</option>`).join('')}</select></label>
+    <div style="font-size:12px; color:var(--ink-soft); flex:1 1 260px;">Tính theo <b>ngày cọc</b> (đơn chưa cọc tính theo ngày lên đơn) · đã trừ tiền <b>kho thiếu hàng</b> · bỏ <b>đơn shop huỷ</b>. Chưa trừ ship / hoàn hàng / chi phí chung.</div></div>`;
+  h += `<div style="display:flex; gap:10px; flex-wrap:wrap; margin:10px 0;">${tile('Doanh thu', fmtMoney(tot.rev) + 'đ', tot.n + ' đơn')}${tile('Giá vốn', fmtMoney(tot.cost) + 'đ', '')}${tile('Lãi gộp', fmtMoney(prof(tot)) + 'đ', pct(tot)!=null ? 'tỉ suất ' + pct(tot) + '%' : '')}${tile('Độ phủ giá vốn', cover + '%', tot.miss ? fmtMoney(tot.miss) + 'đ doanh thu chưa có giá vốn (không tính lãi)' : 'đủ giá vốn')}</div>`;
+  if(tot.est) h += `<div class="card" style="font-size:12.5px; color:#FFB347;">⚠ ${tot.est} đơn có trước khi nhập giá vốn → tính theo giá vốn hiện tại (ước tính).</div>`;
+  const rows = Object.entries(G).sort((a,b)=> pfGroup==='day' ? b[0].localeCompare(a[0]) : prof(b[1]) - prof(a[1]));
+  const lbl = pfGroup==='day' ? 'Ngày' : pfGroup==='sale' ? 'Sale' : pfGroup==='team' ? 'Team' : 'Mã SP';
+  h += `<div class="card"><div class="table-wrap"><table class="rtable"><thead><tr><th>${lbl}</th>${pfGroup==='product' ? '<th>Tên</th><th class="num">Số SP</th>' : '<th class="num">Số đơn</th>'}<th class="num">Doanh thu</th><th class="num">Giá vốn</th><th class="num">Lãi gộp</th><th class="num">Tỉ suất</th><th class="num">Chưa có giá vốn</th></tr></thead><tbody>`;
+  h += rows.map(([k,a])=>{ const pn = pfGroup==='product' ? ((state.products.find(p=>pfCode(p.code)===k)||{}).name||'') : ''; const p = prof(a), pc = pct(a);
+    return `<tr><td><b>${pfGroup==='day' ? k.split('-').reverse().join('/') : escHtml(k)}</b></td>${pfGroup==='product' ? `<td>${escHtml(pn)}</td><td class="num">${fmtMoney(a.q)}</td>` : `<td class="num">${a.n}</td>`}<td class="num">${fmtMoney(a.rev)}</td><td class="num">${fmtMoney(a.cost)}</td><td class="num" style="font-weight:700;${p<0?' color:var(--danger);':''}">${fmtMoney(p)}</td><td class="num">${pc!=null ? pc + '%' : '—'}</td><td class="num" style="color:var(--ink-soft);">${a.miss ? fmtMoney(a.miss) : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="empty-note">Không có đơn trong khoảng ngày này.</td></tr>`;
+  h += `</tbody></table></div></div>`;
+  box.innerHTML = h; }
 function mpPostedTs(p){ const v = (p && p.views) || {}; return Number(v.postedAt) || Number(p && p.at) || (p && p.date ? Date.parse(p.date + 'T12:00:00+07:00') : 0) || 0; }
 function mpScored(p, who){ const sc = ((p.sc||{})[who])||{}; return ['m','t','h','b'].filter(k=>{ const x = Number(sc[k]); return x>=1 && x<=10; }).length; } // 22/12: số mục đã chấm (0–4)
 function mpAvgHtml(p){ return 'TB: ' + MP_WHO.map(([w])=>`${({self:'Tự',team:'Team',gm:'Chung'})[w]} <b>${mpFmt(mpAvg(p, w))}</b>`).join(' · '); }
@@ -19396,7 +19473,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-23a';
+const APP_BUILD = '2026-12-23b';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -19850,6 +19927,7 @@ function enterApp(){
   document.getElementById('navManager').style.display = (isManagerRole && !isMkt && !isMktManager) ? 'block' : 'none';
   // 🎯 Mục tiêu: Sale + Quản lý team tự đặt mục tiêu; Quản lý chung xem tất cả + chọn lịch nghỉ CN
   document.getElementById('navGoals').style.display = (goalHasOwn(user) || user.role==='general_manager') ? 'block' : 'none';
+  { const np = document.getElementById('navProfit'); if(np) np.style.display = canCostUser(user) ? 'block' : 'none'; }
   { const sb = document.getElementById('selfBulkOpenBtn'); if(sb) sb.style.display = user.role==='general_manager' ? '' : 'none'; } // 🔒 nhập hàng loạt Data tự tìm: chỉ Quản lý chung
   { const na = document.getElementById('navAttMine'); if(na) na.style.display = ['staff','team_manager','mkt','mkt_manager','general_manager'].includes(user.role) ? 'block' : 'none'; const nt = document.getElementById('navTimeClock'); if(nt) nt.style.display = user.role==='general_manager' ? 'block' : 'none'; } // ⏰ xem công của mình
   { const ri = document.getElementById('navItem_mgrRecare'); if(ri) ri.style.display = ['general_manager','data_manager'].includes(user.role) ? 'flex' : 'none'; } // ♻️ nhập data chăm sóc lại
@@ -20330,6 +20408,7 @@ function goPage(pageId){
   try{ updateReportDeadlineBar(); }catch(e){}
   try{ updateGoalRemindBar(); }catch(e){ console.error(e); }
   if(pageId==='goals') renderGoalsPage();
+  if(pageId==='profit'){ try{ renderProfitPage(); }catch(e){ console.error(e); } }
   if(pageId==='expenses'){ try{ renderExpensesPage(); }catch(e){ console.error(e); } }
   if(pageId==='mgrRecare'){ try{ renderRecarePage(); }catch(e){ console.error(e); } }
   if(pageId==='mgrLoyal'){ try{ renderMgrLoyal(); }catch(e){ console.error(e); } }
