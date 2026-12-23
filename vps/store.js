@@ -3,6 +3,7 @@
 function H(str) { let a = 0x811c9dc5, b = 0x01000193 ^ str.length; for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b + c, 2654435761) ^ (b >>> 13); } return (a >>> 0).toString(36) + ':' + (b >>> 0).toString(36) + ':' + str.length; }
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
+const isEqQ = q => !!(q && q.by === 'child' && q.child && q.hs && q.he && q.sk == null && q.ek == null && !q.lf && !q.ll && C.cmpVal(q.sv, q.ev) === 0 && q.sv !== null && typeof q.sv !== 'object'); // truy vấn orderByChild(x).equalTo(v) đơn giản
 const C = require('./core');
 
 class Store {
@@ -127,6 +128,7 @@ class Store {
       if (v === null || typeof v !== 'object') return {prim: true, v};
       return {prim: false, entries: Object.keys(v).map(k => [k, v[k]])};
     }
+    if (isEqQ(L.q)) { const r = this.eqQuery(L.path, L.q); return {prim: false, entries: r ? Object.entries(r) : []}; } // ⚡ 23/12: truy vấn "bằng" dùng chỉ mục
     return {prim: false, entries: C.runQuery(v, L.q)};
   }
   addListener(L) {
@@ -169,9 +171,11 @@ class Store {
   }
   diffListener(L, paths) {
     // thay đổi nằm SÂU dưới listener & không có truy vấn giới hạn → chỉ tính lại các con bị chạm
-    const deepOnly = !L.prim && paths.every(p => C.splitPath(p).length > L.parts.length && C.isAncestorOrSelf(L.path, p));
+    // ⚡ 23/12: chỉ xét các đường ghi CHẠM listener này — trước đây 1 lần ghi nhiều nhánh (vd chốt data: leads/… + invoices/… cùng lúc) làm mọi listener data tính lại TOÀN BỘ kho (~23ms × vài chục listener mỗi lần ghi → máy chủ chậm 13:33 23/12)
+    const rel = paths.filter(p => C.isAncestorOrSelf(p, L.path) || C.isAncestorOrSelf(L.path, p));
+    const deepOnly = !L.prim && rel.length > 0 && rel.every(p => C.splitPath(p).length > L.parts.length && C.isAncestorOrSelf(L.path, p));
     if (deepOnly && !(L.q && (L.q.lf || L.q.ll))) {
-      const touched = new Set(paths.map(p => C.splitPath(p)[L.parts.length]));
+      const touched = new Set(rel.map(p => C.splitPath(p)[L.parts.length]));
       const base = C.getAt(this.root, L.parts); const ch = [];
       for (const k of touched) {
         const v = base && typeof base === 'object' ? (base[k] === undefined ? null : base[k]) : null;
@@ -198,3 +202,4 @@ class Store {
   }
 }
 module.exports = Store;
+module.exports.isEqQ = isEqQ;
