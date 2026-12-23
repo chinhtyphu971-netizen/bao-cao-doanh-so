@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-23e';
+window.__APP_BUILD = '2026-12-23f';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14915,6 +14915,40 @@ function ttPlay(href){ const id = ttVidId(href); if(!id) return false; let el = 
   el.addEventListener('click', e=>{ if(e.target===el) el.remove(); }); document.body.appendChild(el); return true; }
 document.addEventListener('click', e=>{ const a = e.target && e.target.closest && e.target.closest('a[href*="tiktok.com"]'); if(!a || a.closest('#ttPlayBox') || e.ctrlKey || e.metaKey || e.shiftKey) return; if(ttVidId(a.href)){ e.preventDefault(); ttPlay(a.href); } }, true);
 document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ const b = document.getElementById('ttPlayBox'); if(b) b.remove(); } });
+// ⬇️⬆️ 23/12: TẢI EXCEL GIÁ VỐN về điền → NHẬP LÊN tự cập nhật (xem trước thay đổi + cảnh báo trước khi lưu)
+let pfImp = null;
+function pfExportXlsx(){ if(typeof XLSX==='undefined'){ showToast('Chưa tải được thư viện Excel — kiểm tra mạng'); return; }
+  if(nowMs() > pfUnlockUntil) return renderProfitPage();
+  const P = state.products.slice().sort((a,b)=>String(a.code).localeCompare(String(b.code),'vi',{numeric:true}));
+  const rows = [['Mã', 'Tên sản phẩm', 'Giá bán 10SP', 'Giá bán 100SP', 'Giá bán 1000SP', 'GIÁ VỐN / 1 SP (điền cột này)', 'Ghi chú']]
+    .concat(P.map(p=>{ const x = (pfCosts||{})[pfCode(p.code)] || {}; return [p.code, p.name, Number(p.price10)||'', Number(p.price100)||'', Number(p.price1000)||'', Number(x.cost)||'', '']; }));
+  const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{wch:8},{wch:28},{wch:13},{wch:13},{wch:14},{wch:26},{wch:24}];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Gia von');
+  XLSX.writeFile(wb, 'Gia von san pham ' + todayStr() + '.xlsx'); }
+function pfImportFile(input){ const f = input.files && input.files[0]; input.value = ''; if(!f) return;
+  if(typeof XLSX==='undefined'){ showToast('Chưa tải được thư viện Excel — kiểm tra mạng'); return; }
+  const rd = new FileReader(); rd.onload = e=>{ try{
+    const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array'}), ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:''});
+    const head = (rows[0]||[]).map(x=>String(x).normalize('NFC').toLowerCase());
+    let ci = head.findIndex(h=>/gi[aá] v[oố]n/.test(h)), mi = head.findIndex(h=>/^m[aã]/.test(h)); if(mi < 0) mi = 0; if(ci < 0) ci = 5;
+    const known = new Map(state.products.map(p=>[pfCode(p.code), p])), ch = [], unknown = [], warn = [];
+    rows.slice(1).forEach(r=>{ const c = pfCode(r[mi]); if(!c) return; const raw = r[ci]; if(raw===''||raw==null) return;
+      const n = Math.round(typeof raw==='number' ? raw : Number(String(raw).replace(/[^\d]/g,''))||0); if(!known.has(c)){ unknown.push(c); return; }
+      const p = known.get(c), old = Number(((pfCosts||{})[c]||{}).cost)||0; if(n === old) return;
+      const w = []; if(n && p.price1000 && n >= p.price1000) w.push('≥ giá bán thấp nhất ' + fmtMoney(p.price1000)); if(n && old && (n > old*3 || n < old/3)) w.push('chênh nhiều so với giá cũ');
+      ch.push({c, name: p.name, old, n, w}); if(w.length) warn.push(c); });
+    pfImp = {file: f.name, ch, unknown, warn}; renderProfitPage();
+  }catch(err){ console.error(err); showToast('Không đọc được file Excel: ' + (err && err.message || err)); } }; rd.readAsArrayBuffer(f); }
+function pfImportApply(){ const me = currentUser(); if(!pfImp || !pfImp.ch.length) return; if(nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderProfitPage(); }
+  const t = nowMs(), up = {};
+  pfImp.ch.forEach((x, k)=>{ const old = (pfCosts||{})[x.c] || {}; up['productCosts/' + x.c] = x.n ? {cost: x.n, by: me.id, byName: me.name, at: t, firstAt: old.firstAt || old.at || t, via: 'excel'} : null;
+    up['productCostLog/' + x.c + '_' + t + '_' + k] = {code: x.c, old: x.old, cost: x.n, by: me.id, byName: me.name, at: t, via: 'excel:' + pfImp.file}; });
+  const n = pfImp.ch.length; fbRoot.update(up).then(()=>{ showToast(`💰 Đã cập nhật giá vốn ${n} mã từ Excel`); pfImp = null; renderProfitPage(); }).catch(e=>showToast('Lỗi lưu: ' + (e && e.message || e))); }
+function pfImpHtml(){ if(!pfImp) return ''; const I = pfImp;
+  return `<div class="card" style="border:2px solid #4F8CFF;"><div style="font-weight:700; margin-bottom:6px;">📥 File "${escHtml(I.file)}": <b>${I.ch.length}</b> mã thay đổi giá vốn${I.warn.length ? ` · <span style="color:#e5484d;">⚠ ${I.warn.length} mã cần xem lại</span>` : ''}${I.unknown.length ? ` · bỏ qua ${I.unknown.length} mã không có trong danh mục (${escHtml(I.unknown.slice(0,8).join(', '))}${I.unknown.length>8?'…':''})` : ''}</div>
+    ${I.ch.length ? `<div class="table-wrap" style="max-height:300px; overflow:auto;"><table class="rtable"><thead><tr><th>Mã</th><th>Tên</th><th class="num">Giá vốn cũ</th><th class="num">Giá vốn mới</th><th>Cảnh báo</th></tr></thead><tbody>${I.ch.map(x=>`<tr><td><b>${escHtml(x.c)}</b></td><td>${escHtml(x.name)}</td><td class="num">${x.old ? fmtMoney(x.old) : '—'}</td><td class="num"><b>${x.n ? fmtMoney(x.n) : 'xoá'}</b></td><td style="color:#e5484d; font-size:12px;">${escHtml(x.w.join(' · '))}</td></tr>`).join('')}</tbody></table></div>
+    <div style="margin-top:8px; display:flex; gap:8px;"><button class="btn" onclick="pfImportApply()">✅ Lưu ${I.ch.length} giá vốn</button><button class="btn-ghost" onclick="pfImp=null; renderProfitPage()">Huỷ</button></div>` : `<div class="empty-note">Không có mã nào thay đổi so với giá vốn đang lưu.</div><button class="btn-ghost" onclick="pfImp=null; renderProfitPage()">Đóng</button>`}</div>`; }
 // 💰 23/12: GIÁ VỐN & LỢI NHUẬN — chỉ Quản lý chung (hoặc tài khoản bật canViewCost); mỗi lần mở phải nhập MÃ PIN của chính mình (mở 30 phút)
 //   Giá vốn ở productCosts (máy chủ chặn người khác đọc), giá vốn chốt theo từng hoá đơn ở invoiceCosts (máy chủ tự chốt mỗi phút)
 let pfUnlockUntil = 0, pfCosts = null, pfSnaps = null, pfSubbed = false, pfTab = 'profit', pfFrom = '', pfTo = '', pfGroup = 'day';
@@ -14956,7 +14990,7 @@ function renderProfitPage(){ const box = document.getElementById('profitBox'); i
   let h = `<div class="card" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">${tabs}<span style="flex:1"></span><span style="font-size:12px; color:var(--ink-soft);">🔓 tự khoá sau ${left} phút</span><button class="btn-ghost btn-small" onclick="pfLock()">🔒 Khoá ngay</button></div>`;
   if(pfTab==='costs'){
     const P = state.products.slice().sort((a,b)=>String(a.code).localeCompare(String(b.code),'vi',{numeric:true})); const have = P.filter(p=>((pfCosts||{})[pfCode(p.code)]||{}).cost).length;
-    h += `<div class="card"><div style="margin-bottom:8px;">Đã nhập giá vốn <b>${have}/${P.length}</b> mã. Gõ giá vốn 1 sản phẩm rồi bấm ra ngoài là tự lưu. Đổi giá vốn chỉ áp dụng cho <b>đơn mới</b> — đơn cũ giữ giá đã chốt.</div><div class="table-wrap"><table class="rtable"><thead><tr><th>Mã</th><th>Tên</th><th class="num">Giá bán 10SP</th><th class="num">100SP</th><th class="num">1000SP</th><th class="num">Giá vốn / SP</th><th class="num">Lãi / SP (giá 100)</th><th>Sửa lần cuối</th></tr></thead><tbody>`;
+    h += pfImpHtml() + `<div class="card"><div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;"><button class="btn" onclick="pfExportXlsx()">⬇️ Tải Excel giá vốn về điền</button><label class="btn-ghost" style="cursor:pointer;">⬆️ Nhập Excel đã điền<input type="file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="pfImportFile(this)"></label></div><div style="margin-bottom:8px;">Đã nhập giá vốn <b>${have}/${P.length}</b> mã. Gõ giá vốn 1 sản phẩm rồi bấm ra ngoài là tự lưu. Đổi giá vốn chỉ áp dụng cho <b>đơn mới</b> — đơn cũ giữ giá đã chốt.</div><div class="table-wrap"><table class="rtable"><thead><tr><th>Mã</th><th>Tên</th><th class="num">Giá bán 10SP</th><th class="num">100SP</th><th class="num">1000SP</th><th class="num">Giá vốn / SP</th><th class="num">Lãi / SP (giá 100)</th><th>Sửa lần cuối</th></tr></thead><tbody>`;
     h += P.map(p=>{ const c = pfCode(p.code), x = (pfCosts||{})[c] || {}, cost = Number(x.cost)||0, lp = cost && p.price100 ? p.price100 - cost : null, bad = cost && p.price1000 && cost >= p.price1000;
       return `<tr><td><b>${escHtml(p.code)}</b></td><td>${escHtml(p.name)}</td><td class="num">${fmtMoney(p.price10)}</td><td class="num">${fmtMoney(p.price100)}</td><td class="num">${fmtMoney(p.price1000)}</td>
         <td class="num"><input type="text" inputmode="numeric" value="${cost ? fmtMoney(cost) : ''}" placeholder="—" style="width:96px; text-align:right;${bad ? ' border:2px solid #e5484d;' : ''}" onchange="pfSetCost('${escHtml(c)}', this.value)"></td>
@@ -19476,7 +19510,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-23e';
+const APP_BUILD = '2026-12-23f';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
