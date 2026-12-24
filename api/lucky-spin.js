@@ -145,7 +145,9 @@ module.exports = async (req, res) => {
     const inc = admin.database.ServerValue.increment, up = {};
     up[`luckyMine/${uid}/${day}/${key}`] = true; // 🎁 chỉ mục "Quà của tôi" — mỗi người xem lịch sử quay của mình mà không phải tải cả luckySpin
     if (prize.kind === 'data' && prize.n) up[`luckyPerks/${tomorrow}/${uid}/priorityData`] = inc(prize.n);
-    if (prize.kind === 'extra') up[`luckyPerks/${tomorrow}/${uid}/extraSpin`] = true;
+    if (prize.kind === 'extra') { // 24/12: trúng "+1 lượt ngày mai" lần 2+ trong cùng ngày → trước bị GỘP thành 1 (cờ true/false) → lần sau cộng vào lượt tặng 🎁 (quay lúc nào cũng được)
+      const already = !!(await D.ref(`luckyPerks/${tomorrow}/${uid}/extraSpin`).once('value')).val();
+      if (already) up[`luckyBonus/${uid}/left`] = inc(1); else up[`luckyPerks/${tomorrow}/${uid}/extraSpin`] = true; }
     if (prize.kind === 'pass') up[`penaltyPasses/${uid}`] = inc(1);
     if (prize.kind === 'mktpass') up[`mktPasses/${uid}`] = inc(1); // 🛡️ thẻ miễn khoá nhập data (MKT)
     if (Object.keys(up).length) await D.ref().update(up);
