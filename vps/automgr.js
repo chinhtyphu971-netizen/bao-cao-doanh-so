@@ -129,7 +129,8 @@ function distribute(S, apply) {
   let overflowPool = null, cleanPool = null; // cleanPool: người đi làm của team KHÔNG bị phạt (không được chia hôm nay)
   const sortPool = arr => arr.sort((a, b) => lastDataAtSafe(a) - lastDataAtSafe(b));
   sortPool(pool);
-  let spillMerged = false;
+  let spillMerged = false, extraPool = null;
+  const sortExtra = arr => arr.sort((a, b) => countOf(a.id) - countOf(b.id) || lastDataAtSafe(a) - lastDataAtSafe(b));
   const spillCheck = () => { if (spillMerged || !rotation) return;
     const conf = S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && rotIds.includes(u.branchId) && eligible(u));
     const capped = conf.filter(u => countOf(u.id) >= DAILY_LEAD_CAP).length;
@@ -141,6 +142,8 @@ function distribute(S, apply) {
   for (const lead of unassigned) {
     spillCheck();
     if (pool.length === 0) { if (overflowPool === null) { overflowPool = buildLeadPool(otherIds); sortPool(overflowPool); } pool = overflowPool; }
+    /* 24/12: mọi người (mọi team) đã đủ 50 → data dư chia ĐỀU tiếp cho người đã điểm danh của team được chia hôm nay (vượt 50, ai ít hơn nhận trước) */
+    if (pool.length === 0 && rotation) { if (extraPool === null) { extraPool = S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && rotIds.includes(u.branchId) && eligible(u)); sortExtra(extraPool); } pool = extraPool; }
     if (pool.length === 0 && !prioAvail()) break;
     const pn = normalizePhone(leadPhone(lead)), prior = new Set(Array.isArray(lead.recalledFrom) ? lead.recalledFrom : []); if (pn && byPhone[pn]) byPhone[pn].forEach(id => prior.add(id));
     let personIndex = pool.findIndex(p => !prior.has(p.id)); if (personIndex === -1) personIndex = 0;
@@ -174,7 +177,7 @@ function distribute(S, apply) {
     if (isPrio) continue;
     recv[person.id] = countOf(person.id) + 1; person.lastDataAt = at; up['users/' + person.id + '/lastDataAt'] = at;
     personIndex = src.indexOf(person); if (personIndex >= 0) src.splice(personIndex, 1);
-    if (recv[person.id] < DAILY_LEAD_CAP) { src.push(person); sortPool(src); }
+    if (src === extraPool) { src.push(person); sortExtra(src); } else if (recv[person.id] < DAILY_LEAD_CAP) { src.push(person); sortPool(src); }
   }
   const n = out.filter(x => x.lead).length;
   if (apply && Object.keys(up).length) store.update('/', up, 'automgr');
