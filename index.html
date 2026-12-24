@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-23f';
+window.__APP_BUILD = '2026-12-24a';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -12948,7 +12948,7 @@ function luckyMineOpen(uid){ const me = currentUser(); if(!me) return; uid = (me
       const useBtn = (t, id)=>own && !usedToday ? ` <button class="btn-primary btn-small" style="padding:2px 8px;" onclick="luckyPassUse('${t}', '${escHtml(id)}')">Dùng hôm nay</button>` : '';
       const pState = (p, exp, t, id)=>{ if(p && p.gaveTo) return ['#9AA4B2', `↪ Đã nhường cho ${escHtml(userName(p.gaveTo) || '')}${p.gaveAt ? ' ' + dShort(p.gaveAt) : ''}`]; if(own && id && !(p && (p.use || p.used)) && !(exp && Number(exp) < now)) myAvail.push({t, id, min: Number((p && p.min) || 0) || null, exp: Number(exp) || 0}); if(p && p.used) return ['#4BE08A', `✓ Đã dùng ${fmtDate(p.used).slice(0,5)}`]; if(p && p.use===today) return ['#4BE08A', '✓ Đang dùng hôm nay']; if(p && p.use) return ['#4BE08A', `✓ Đã dùng ${fmtDate(p.use).slice(0,5)}`];
         if(exp && Number(exp) < now) return ['#9AA4B2', 'Hết hạn']; wait++; return ['#FFB020', `🕐 Còn hạn${exp ? ' đến ' + dShort(exp) : ''}${useBtn(t, id)}`]; };
-      if(k==='manual'){ const e = luckyEarlyExp(r._d, r.prize); if(e) return pState(passes['m_' + r._k], new Date(e + 'T23:59:59').getTime(), 'm', r._d + '/' + r._k);
+      if(k==='manual'){ const e = luckyEarlyExp(r._d, r.prize); if(e) return pState(lkManPass(passes, r._d, r._k), new Date(e + 'T23:59:59').getTime(), 'm', r._d + '/' + r._k);
         if(r.given){ given++; return ['#4BE08A', `<span title="${escHtml(r.givenBy ? 'Người trao: ' + r.givenBy : '')}">✅ Đã trao${r.givenAt ? ' ' + hmS(r.givenAt) + ' ' + dShort(r.givenAt) : ''}${r.givenBy ? `<br><span class="lk-sub" style="font-size:11px;">bởi ${escHtml(r.givenBy)}</span>` : ''}</span>`]; } wait++; return ['#FFB020', '⏳ Chờ trao']; }
       if(k==='early'){ const pk = Object.keys(passes).find(x=>passes[x] && passes[x].from===r._k); return pState(pk && passes[pk], pk && passes[pk].exp, 'p', pk || ''); }
       return ['#4BE08A', '✓ App đã áp dụng']; };
@@ -12974,8 +12974,8 @@ async function earlyGiftDo(pick, min, tu){ const me = currentUser(); if(!me || !
   try{ const P = (await fbRoot.child('earlyPasses/' + me.id).once('value')).val() || {}, up = {};
     for(const x of pick){ if(x.t==='p'){ const p = P[x.id]; if(!p || p.use || p.used || p.gaveTo || Number(p.exp) < at){ showToast('Có phiếu vừa được dùng — mở lại Quà của tôi rồi thử lại'); return; }
         Object.assign(up, {[`earlyPasses/${me.id}/${x.id}/used`]: today, [`earlyPasses/${me.id}/${x.id}/gaveTo`]: tu.id, [`earlyPasses/${me.id}/${x.id}/gaveAt`]: at}); }
-      else { const [d, k] = x.id.split('/'); if(P['m_' + k]){ showToast('Có phiếu vừa được dùng — mở lại Quà của tôi rồi thử lại'); return; }
-        Object.assign(up, {[`earlyPasses/${me.id}/m_${k}`]: {min: x.min || 60, at, exp: x.exp || at, from: k, manual: true, used: today, gaveTo: tu.id, gaveAt: at}, [`luckySpin/${d}/${k}/given`]: true, [`luckySpin/${d}/${k}/givenAt`]: at, [`luckySpin/${d}/${k}/givenBy`]: 'Nhường cho ' + (tu.name || '')}); } }
+      else { const [d, k] = x.id.split('/'); if(lkManPass(P, d, k)){ showToast('Có phiếu vừa được dùng — mở lại Quà của tôi rồi thử lại'); return; }
+        Object.assign(up, {[`earlyPasses/${me.id}/${lkManKey(d, k)}`]: {min: x.min || 60, at, exp: x.exp || at, from: k, d, manual: true, used: today, gaveTo: tu.id, gaveAt: at}, [`luckySpin/${d}/${k}/given`]: true, [`luckySpin/${d}/${k}/givenAt`]: at, [`luckySpin/${d}/${k}/givenBy`]: 'Nhường cho ' + (tu.name || '')}); } }
     const nk = fbRoot.child('earlyPasses/' + tu.id).push().key;
     up[`earlyPasses/${tu.id}/${nk}`] = {min, at, exp: at + 10 * 86400000, from: 'gift', giftFrom: me.id, giftFromName: me.name || ''};
     up[`users/${tu.id}/earlyGiftNotice`] = {at, from: me.name || '', min};
@@ -13029,6 +13029,11 @@ function attAlertListen(){ try{ if(attAlertRef){ attAlertRef.off(); attAlertRef 
     breakBellShow('⏰', L.length > 1 ? `${L.length} lượt vào muộn / về sớm quá ${ATT_ALERT_MIN} phút` : `Vào muộn / về sớm quá ${ATT_ALERT_MIN} phút`, L.join(' · ')); try{ playEventTone('attAlert'); }catch(e){} };
   Promise.all([fbRoot.child('attMap').once('value'), fbRoot.child('earlyPasses').once('value')]).then(([sn, ps])=>{ attAlertMap = sn.val() || {}; attAlertPass = ps.val() || {}; if(!attAlertListen.p){ attAlertListen.p = 1; fbRoot.child('earlyPasses').on('value', s3=>{ attAlertPass = s3.val() || {}; }); } attAlertRef = fbRoot.child('attPunch/' + d); attAlertRef.on('value', sn2=>{ last = sn2.val() || {}; if(!tmr) tmr = setTimeout(run, 3000); }); }); }catch(e){} }
 setInterval(()=>{ try{ if(attAlertRef && attAlertDay !== todayStr()) attAlertListen(); }catch(e){} }, 600000);
+// 24/12: phiếu "Về sớm" quay ở lượt tặng có mã lượt CỐ ĐỊNH (uid_b2…) lặp lại qua các ngày → phiếu ngày 12/12 bị nhận nhầm là phiếu 23/12 ("Đã dùng 12/12")
+//   → lượt tặng ghi phiếu theo khoá có NGÀY (m_<ngày>_<mã>); phiếu cũ (m_<mã>) chỉ tính khi cùng ngày quay
+function lkManKey(d, k){ return /_b\d+$/.test(String(k)) ? 'm_' + d + '_' + k : 'm_' + k; }
+function lkManPass(P, d, k){ P = P || {}; const a = P['m_' + d + '_' + k]; if(a) return a; const b = P['m_' + k]; if(!b) return null;
+  if(!/_b\d+$/.test(String(k))) return b; const bd = b.d || (b.at ? toLocalDateStr(new Date(Number(b.at))) : ''); return bd === d ? b : null; }
 function luckyPassUse(t, id){ const me = currentUser(); if(!me) return; const today = todayStr();
   fbRoot.child('earlyPasses/' + me.id).once('value').then(sn=>{ const P = sn.val() || {};
     if(Object.values(P).some(p=>p && p.use===today)){ showToast('Hôm nay bạn đã dùng 1 phiếu rồi — mỗi ngày 1 phiếu, không cộng dồn'); return; }
@@ -13047,9 +13052,9 @@ function luckyPassUse(t, id){ const me = currentUser(); if(!me) return; const to
     const at = nowMs();
     if(t==='p'){ const p = P[id]; if(!p || p.use || p.used || Number(p.exp) < at){ showToast('Phiếu này không dùng được nữa'); return; } go(Number(p.min)||30, {[`earlyPasses/${me.id}/${id}/use`]: today, [`earlyPasses/${me.id}/${id}/useAt`]: at}, (up, ses)=>{ up[`earlyPasses/${me.id}/${id}/ses`] = ses; }); return; }
     const [d, k] = id.split('/'); fbRoot.child(`luckySpin/${d}/${k}`).once('value').then(rs=>{ const r = rs.val(); const e = r && luckyEarlyExp(d, r.prize);
-      if(!r || r.uid!==me.id || r.revoked || !e || today > e || P['m_' + k]){ showToast('Phiếu này không dùng được nữa'); return; }
+      if(!r || r.uid!==me.id || r.revoked || !e || today > e || lkManPass(P, d, k)){ showToast('Phiếu này không dùng được nữa'); return; }
       const nm = String(r.prize.name || ''), mh = nm.match(/(\d+)\s*(tiếng|giờ|h)/i), mm = nm.match(/(\d+)\s*(p|phút)/i), min = mh ? Number(mh[1]) * 60 : (mm ? Number(mm[1]) : 60);
-      go(min, {[`earlyPasses/${me.id}/m_${k}`]: {min, at: Number(r.at)||at, exp: new Date(e + 'T23:59:59').getTime(), from: k, manual: true, use: today, useAt: at}, [`luckySpin/${d}/${k}/given`]: true, [`luckySpin/${d}/${k}/givenAt`]: at, [`luckySpin/${d}/${k}/givenBy`]: 'Tự dùng phiếu'}, (up, ses)=>{ up[`earlyPasses/${me.id}/m_${k}`].ses = ses; }); }); }).catch(()=>showToast('Chưa tải được — kiểm tra mạng')); }
+      go(min, {[`earlyPasses/${me.id}/${lkManKey(d, k)}`]: {min, at: Number(r.at)||at, exp: new Date(e + 'T23:59:59').getTime(), from: k, d, manual: true, use: today, useAt: at}, [`luckySpin/${d}/${k}/given`]: true, [`luckySpin/${d}/${k}/givenAt`]: at, [`luckySpin/${d}/${k}/givenBy`]: 'Tự dùng phiếu'}, (up, ses)=>{ up[`earlyPasses/${me.id}/m_${k}`].ses = ses; }); }); }).catch(()=>showToast('Chưa tải được — kiểm tra mạng')); }
 function luckyBoardWrap(){ try{ const box = document.getElementById('luckyModalBody'); if(!box) return;
   const rows = [...box.querySelectorAll(':scope > .lucky-row')]; if(!rows.length) return;
   const wrap = document.createElement('div'); wrap.className = 'lucky-board'; rows[0].before(wrap); rows.slice().reverse().forEach(r=>wrap.appendChild(r));
@@ -19510,7 +19515,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-23f';
+const APP_BUILD = '2026-12-24a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
