@@ -3,7 +3,13 @@
 // 1) Đúng là Sale / Quản lý team đang làm  2) Doanh số ĐÃ CỌC hôm nay (giờ VN) ≥ mốc, hoặc có "lượt quay thêm" hôm nay
 // 3) Giao dịch trên luckySpin/{ngày}: mỗi người 1 lượt, tối đa N người (không tính lượt thêm)  4) Chọn giải theo tỉ lệ + ghi quyền lợi
 const {crmCheck} = require('./_crm-gate');
-const {admin, db} = require('./_shared');
+const {admin, db, onVps} = require('./_shared');
+// 🪪 25/12: CHƯA ĐIỀN ĐỦ "Thông tin của tôi" → không quay được vòng nào (lượt vẫn giữ). Quản lý chung không cần điền.
+//   staffInfo chỉ nằm trên VPS (không chép lên Firebase) → chỉ kiểm tra khi chạy trên VPS (onVps); phải khớp SI_FIELDS / ảnh trong index.html
+const INFO_REQ = {fullName: 'Họ tên', phone: 'SĐT cá nhân', birthday: 'Ngày sinh', cccd: 'Số CCCD', homeAddr: 'Địa chỉ thường trú', liveAddr: 'Nơi ở hiện tại', kmToWork: 'Số km tới công ty', gmail: 'Gmail'};
+const INFO_PH = {idFront: 'Ảnh CCCD mặt trước', idBack: 'Ảnh CCCD mặt sau', bankQr: 'Ảnh QR chuyển khoản'};
+function infoMissing(v) { v = v || {}; return Object.keys(INFO_REQ).filter(k => !String(v[k] == null ? '' : v[k]).trim()).map(k => INFO_REQ[k]).concat(Object.keys(INFO_PH).filter(k => !(v[k] && v[k].url)).map(k => INFO_PH[k])); }
+async function infoGate(D, uid, u, vps) { if (!(vps === undefined ? onVps : vps) || !u || u.role === 'general_manager') return null; const v = (await D.ref('staffInfo/' + uid).once('value')).val(); const miss = infoMissing(v); return miss.length ? miss : null; }
 const DEF = [
   {key:'jackpot', name:'Jackpot: tặng 50 sao', short:'50 sao', kind:'manual', w:3},
   {key:'data10', name:'+10 data ưu tiên', short:'+10 data', kind:'data', n:10, w:15},
@@ -64,6 +70,7 @@ module.exports = async (req, res) => {
     const u = (await D.ref('users/' + uid).once('value')).val();
     let body = req.body || {}; if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
     if (body.action === 'carry') return await carrySpins(D, uid, u, res); // 💾 lượt theo mốc chưa quay của các ngày trước → lượt tặng để dành
+    { const miss = await infoGate(D, uid, u); if (miss) return res.status(403).json({error: `🪪 Bạn chưa điền đủ "Thông tin của tôi" (còn thiếu: ${miss.join(', ')}). Vào menu 🪪 Thông tin của tôi điền xong là quay được ngay — lượt vẫn giữ nguyên.`, needInfo: true}); }
     if (body.pool === 'attvip') return await attSpin(D, uid, u, 'attvip', res); // 🌟 lượt VIP chuyên cần (thưởng đủ công tháng / 5 buổi đúng giờ liên tiếp)
     if (body.pool === 'att') return await attSpin(D, uid, u, 'att', res);
     if (u && u.role === 'packer') return await packSpin(D, uid, u, res); // 📦 vòng quay kho
@@ -359,3 +366,4 @@ async function packSpin(D, uid, u, res) {
 }
 module.exports._packEarnedCalc = packEarnedCalc; // test
 module.exports._stock = {stockOf, stockOut, stockPick, stockSwap};
+module.exports._info = {infoMissing, infoGate};

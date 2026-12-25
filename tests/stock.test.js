@@ -12,6 +12,7 @@ module.exports = async function (t) {
     await adm('update', {path: '/', value: {
       'users/u1': {name: 'Bạn Một', role: 'staff', branchId: 'b1'}, 'users/u2': {name: 'Bạn Hai', role: 'staff', branchId: 'b1'},
       'attBal/u1': {left: 6}, 'attBal/u2': {left: 6},
+      'staffInfo/u1': {fullName: 'A', phone: '0901234567', birthday: '2000-01-01', cccd: '001200000001', homeAddr: 'x', liveAddr: 'y', kmToWork: '7', gmail: 'a@gmail.com', idFront: {url: 'u'}, idBack: {url: 'u'}, bankQr: {url: 'u'}}, 'staffInfo/u2': {fullName: 'A', phone: '0901234567', birthday: '2000-01-01', cccd: '001200000001', homeAddr: 'x', liveAddr: 'y', kmToWork: '7', gmail: 'a@gmail.com', idFront: {url: 'u'}, idBack: {url: 'u'}, bankQr: {url: 'u'}}, /* 25/12: chưa đủ thông tin nhân viên thì không quay được */
       'luckyCfgAtt': {enabled: true, prizes: [{key: 'detergent', name: '1 lọ nước giặt cao cấp', kind: 'manual', w: 99}, {key: 'luck', name: 'Chúc may mắn', kind: 'none', w: 1}]},
       'luckyStock/att/detergent': {left: 3}}});
     const tok = {u1: (await adm('token', {uid: 'u1', role: 'staff', days: 1})).token, u2: (await adm('token', {uid: 'u2', role: 'staff', days: 1})).token};

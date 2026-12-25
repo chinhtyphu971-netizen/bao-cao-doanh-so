@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-25e';
+window.__APP_BUILD = '2026-12-25f';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14970,7 +14970,7 @@ function canCostUser(u){ if(!u || u.role!=='general_manager') return false; if(p
    · Chưa điền đủ → nhắc mỗi lần mở app (thẻ góc dưới) · Quản lý (costViewers) xem "🪪 Hồ sơ nhân viên" bằng mã PIN, nhập phụ cấp (staffAllow/{uid}), xuất Excel
    · Sinh nhật: nhắc quản lý trước 2 ngày · đúng ngày máy chủ tặng 1 lượt quay chuyên cần (vps/staffbday.js) */
 const SI_FIELDS = [['fullName','Họ và tên đầy đủ','text',1],['phone','SĐT cá nhân (số riêng của bạn — không phải số Zalo công ty)','tel',1],['birthday','Ngày sinh','date',1],['cccd','Số CCCD (12 số)','text',1],['cccdDate','Ngày cấp CCCD','date',0],
-  ['homeAddr','Địa chỉ thường trú (theo CCCD)','text',1],['liveAddr','Nơi ở hiện tại (để xét phụ cấp đi lại)','text',1],['gmail','Gmail','email',1],
+  ['homeAddr','Địa chỉ thường trú (theo CCCD)','text',1],['liveAddr','Nơi ở hiện tại (để xét phụ cấp đi lại)','text',1],['kmToWork','Số km từ nơi ở hiện tại đến công ty','number',1],['gmail','Gmail','email',1],
   ['emgName','Người liên hệ khi cần (tên, quan hệ)','text',0],['emgPhone','SĐT người liên hệ','tel',0]];
 let siMine = null, siAll = null, siAllow = null, siSubbed = false, siFilter = 'all', siBannerShown = false;
 function siMissing(v){ v = v || {}; return SI_FIELDS.filter(f=>f[3] && !String(v[f[0]]||'').trim()).map(f=>f[1]).concat(SI_ID_SIDES.filter(([k])=>!(v[k] && v[k].url)).map(([, l])=>'Ảnh CCCD ' + l)).concat(v.bankQr && v.bankQr.url ? [] : ['Ảnh mã QR chuyển khoản']); }
@@ -14999,7 +14999,7 @@ function siOpenMine(){ const me = currentUser(); if(!me) return; let m = documen
   fbRoot.child('staffInfo/' + me.id).once('value').then(sn=>{ siMine = sn.val() || {}; const v = siMine;
     m.innerHTML = `<div class="modal" style="max-width:560px; width:100%; max-height:92vh; overflow-y:auto;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><h2 style="margin:0;">🪪 Thông tin của tôi</h2><button class="btn-ghost btn-small" onclick="document.getElementById('siModal').classList.remove('show')">Đóng</button></div>
-      <p class="lk-sub" style="margin:6px 0 12px;">Để công ty làm lương, chuyển khoản, xét phụ cấp và chúc mừng sinh nhật bạn 🎂. <b>Chỉ bạn và Quản lý (anh Thiện, chị Thảo, anh Chính) xem được.</b> Mục có * là bắt buộc, gồm cả <b>ảnh chụp 2 mặt CCCD</b>.</p>
+      <p class="lk-sub" style="margin:6px 0 12px;">Để công ty làm lương, chuyển khoản, xét phụ cấp và chúc mừng sinh nhật bạn 🎂. <b>Chỉ bạn và Quản lý (anh Thiện, chị Thảo, anh Chính) xem được.</b> Mục có * là bắt buộc, gồm cả <b>ảnh chụp 2 mặt CCCD</b>. <b style="color:#ffb347;">Chưa điền đủ thì chưa quay được vòng quay</b> (lượt vẫn giữ nguyên).</p>
       ${SI_FIELDS.map(([k, l, t, req])=>`<div class="field" style="margin-bottom:8px;"><label>${l}${req ? ' *' : ''}</label><input id="si_${k}" type="${t}" value="${escHtml(v[k] || '')}" ${t==='tel' ? 'inputmode="numeric"' : ''}></div>`).join('')}
       <div class="field" style="margin:10px 0 4px;"><label>📸 Ảnh chụp 2 mặt CCCD *</label><div class="lk-sub">Chụp bằng điện thoại, chọn ảnh có sẵn, hoặc copy ảnh rồi bấm 📋 Dán / Ctrl+V / kéo file thả vào ô.</div></div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">${SI_ID_SIDES.map(([k, l])=>`<div style="border:1px dashed var(--line,#445); border-radius:10px; padding:8px; text-align:center;" onclick="siPasteSide='${k}'" ondragover="event.preventDefault()" ondrop="siIdDrop(event,'${k}')"><div style="font-weight:600; margin-bottom:6px;">Mặt ${l.replace('mặt ', '')}</div><div id="si_${k}_box" style="min-height:60px;">${siIdThumb(v[k])}</div><div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap; margin-top:6px;"><button class="btn-ghost btn-small" onclick="siIdPick('${k}')">${v[k] && v[k].url ? '🔄 Đổi ảnh' : '📷 Chụp / chọn ảnh'}</button><button class="btn-ghost btn-small" onclick="siIdPaste('${k}')">📋 Dán</button></div></div>`).join('')}</div>
@@ -15014,6 +15014,8 @@ function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
   if(v.phone && !/^0\d{9}$/.test(dg(v.phone))) return showToast('SĐT cá nhân cần đủ 10 số (bắt đầu bằng 0)'); /* chỉ để quản lý biết, KHÔNG liên kết Zalo / CRM / số gọi của Sale (zaloPhone giữ nguyên) */
   if(v.cccd && !/^\d{12}$/.test(dg(v.cccd))) return showToast('Số CCCD cần đủ 12 số');
   if(v.gmail && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v.gmail)) return showToast('Gmail chưa đúng (VD: ten@gmail.com)');
+  if(v.kmToWork && !(Number(String(v.kmToWork).replace(',', '.')) >= 0 && Number(String(v.kmToWork).replace(',', '.')) <= 300)) return showToast('Số km chưa đúng (VD: 7 hoặc 12.5)');
+  if(v.kmToWork) v.kmToWork = String(Number(String(v.kmToWork).replace(',', '.')));
   if(v.birthday && (v.birthday < '1950-01-01' || v.birthday > todayStr())) return showToast('Ngày sinh chưa đúng');
   v.phone = dg(v.phone); v.cccd = dg(v.cccd); v.emgPhone = dg(v.emgPhone); v.gmail = v.gmail.toLowerCase();
   Object.keys(v).forEach(k=>{ if(!v[k]) v[k] = null; }); v.name = me.name || ''; v.updatedAt = nowMs(); ['idFront', 'idBack', 'bankQr'].forEach(k=>{ if(siMine && siMine[k]) v[k] = siMine[k]; }); /* giữ ảnh CCCD đã tải */
@@ -15021,9 +15023,9 @@ function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
     if(!miss.length){ const b = document.getElementById('siBanner'); if(b) b.remove(); document.getElementById('siModal').classList.remove('show'); } }).catch(e=>showToast('Chưa lưu được: ' + (e && e.message || e))); }
 function siFloatCard(id, html){ let el = document.getElementById(id); if(!el){ el = document.createElement('div'); el.id = id; el.style.cssText = 'position:fixed; left:12px; z-index:9700; max-width:340px; background:var(--card,#1d2433); border:1px solid rgba(255,179,71,.6); border-radius:12px; padding:10px 12px; font-size:13px; line-height:1.45; box-shadow:0 6px 18px rgba(0,0,0,.35);'; document.body.appendChild(el); }
   el.style.bottom = (id==='siBanner' ? 12 : 100) + 'px'; el.innerHTML = html + `<span onclick="this.parentNode.remove()" style="position:absolute; top:4px; right:8px; cursor:pointer; opacity:.7;">✕</span>`; }
-setInterval(()=>{ try{ const me = currentUser(); if(siBannerShown || !me || !fbRoot) return; siBannerShown = true;
+setInterval(()=>{ try{ const me = currentUser(); if(siBannerShown || !me || !fbRoot || me.role==='general_manager') return; siBannerShown = true; /* Quản lý chung không bắt buộc điền */
   fbRoot.child('staffInfo/' + me.id).once('value').then(sn=>{ siMine = sn.val() || {}; const miss = siMissing(siMine); if(!miss.length) return;
-    siFloatCard('siBanner', `🪪 <b>Bạn chưa điền đủ thông tin nhân viên</b><br><span style="opacity:.85;">Còn thiếu: ${escHtml(miss.slice(0, 4).join(', '))}${miss.length > 4 ? '…' : ''}</span><br><button class="btn-primary btn-small" style="margin-top:6px;" onclick="siOpenMine()">Điền ngay</button>`); }).catch(()=>{ siBannerShown = false; }); }catch(e){} }, 5000);
+    siFloatCard('siBanner', `🪪 <b>Bạn chưa điền đủ thông tin nhân viên</b> — <b style="color:#ffb347;">chưa điền đủ thì chưa quay được vòng quay</b> (lượt vẫn giữ)<br><span style="opacity:.85;">Còn thiếu: ${escHtml(miss.slice(0, 4).join(', '))}${miss.length > 4 ? '…' : ''}</span><br><button class="btn-primary btn-small" style="margin-top:6px;" onclick="siOpenMine()">Điền ngay</button>`); }).catch(()=>{ siBannerShown = false; }); }catch(e){} }, 5000);
 function siBdayDays(b, today){ if(!b) return null; today = today || todayStr(); const y = Number(today.slice(0, 4)); let d = `${y}${b.slice(4, 10)}`; if(d < today) d = `${y + 1}${b.slice(4, 10)}`;
   return Math.round((Date.parse(d + 'T12:00:00') - Date.parse(today + 'T12:00:00')) / 864e5); }
 function siBdayNotify(){ fbRoot.child('staffInfo').once('value').then(sn=>{ const all = sn.val() || {}; const act = new Map(state.users.filter(u=>!u.loginBlocked && u.active!==false).map(u=>[u.id, u]));
@@ -15045,7 +15047,7 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
   if(nowMs() > pfUnlockUntil){ box.innerHTML = `<div class="card" style="text-align:center; padding:30px;"><div style="font-size:40px;">🔒</div><div style="margin:8px 0 14px;">Hồ sơ nhân viên có CCCD, mã QR chuyển khoản, địa chỉ — thông tin mật. Nhập mã PIN đăng nhập của bạn để mở (tự khoá sau 30 phút, dùng chung với trang Giá vốn).</div><button class="btn-primary" onclick="askConfirmWithPin('Mở Hồ sơ nhân viên','Nhập mã PIN đăng nhập của bạn để mở (tự khoá lại sau 30 phút).', ()=>{ pfUnlockUntil = nowMs() + 30*60000; renderStaffPage(); })">🔓 Nhập mã PIN để mở</button></div>`; return; }
   if(siAll===null){ box.innerHTML = '<div class="card"><div class="empty-note">⏳ Đang tải hồ sơ…</div></div>'; siSub(); return; }
   const all = siRows(), today = todayStr(), mon = today.slice(5, 7);
-  const isMiss = x=>siMissing(x.v).length > 0, isBday = x=>x.v && x.v.birthday && x.v.birthday.slice(5, 7)===mon;
+  const isMiss = x=>x.u.role!=='general_manager' && siMissing(x.v).length > 0, isBday = x=>x.v && x.v.birthday && x.v.birthday.slice(5, 7)===mon;
   const list = all.filter(siFilter==='miss' ? isMiss : siFilter==='bday' ? isBday : ()=>true);
   const soon = all.map(x=>({x, d: siBdayDays(x.v && x.v.birthday, today)})).filter(o=>o.d!==null && o.d <= 7).sort((a, b)=>a.d - b.d);
   const chip = (k, l, n)=>`<div class="chip ${siFilter===k ? 'selected' : ''}" onclick="siFilter='${k}'; renderStaffPage()">${l} (${n})</div>`;
@@ -15060,7 +15062,7 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
       <td data-label="Họ tên · SĐT">${cell(v.fullName)}<div>${v.phone ? `<a href="tel:${escHtml(v.phone)}">${escHtml(v.phone)}</a>` : cell('')}</div>${v.emgName || v.emgPhone ? `<div class="lk-sub">Liên hệ: ${escHtml(v.emgName || '')} ${escHtml(v.emgPhone || '')}</div>` : ''}</td>
       <td data-label="Ngày sinh">${v.birthday ? fmtDate(v.birthday) : cell('')}</td>
       <td data-label="CCCD">${cell(v.cccd)}${v.cccdDate ? `<div class="lk-sub">cấp ${fmtDate(v.cccdDate)}</div>` : ''}<div style="display:flex; gap:4px; margin-top:4px;">${SI_ID_SIDES.map(([k, l])=>v[k] && v[k].url ? `<a href="${escHtml(v[k].url)}" target="_blank" title="Ảnh ${l}"><img src="${escHtml(v[k].url)}" style="width:56px; height:38px; object-fit:cover; border-radius:4px;"></a>` : `<span class="badge badge-warn" title="Thiếu ảnh ${l}">${l==='mặt trước' ? 'Trước' : 'Sau'} ✗</span>`).join('')}</div></td>
-      <td data-label="Địa chỉ" style="max-width:220px;">${cell(v.homeAddr)}<div class="lk-sub">Ở: ${v.liveAddr ? escHtml(v.liveAddr) : '—'}</div></td>
+      <td data-label="Địa chỉ" style="max-width:220px;">${cell(v.homeAddr)}<div class="lk-sub">Ở: ${v.liveAddr ? escHtml(v.liveAddr) : '—'}${v.kmToWork ? ` · <b>${escHtml(v.kmToWork)} km</b>` : ''}</div></td>
       <td data-label="Gmail · QR">${v.gmail ? `<a href="mailto:${escHtml(v.gmail)}">${escHtml(v.gmail)}</a>` : cell('')}<br>${v.bankQr && v.bankQr.url ? `<a href="${escHtml(v.bankQr.url)}" target="_blank" title="Mã QR chuyển khoản"><img src="${escHtml(v.bankQr.url)}" style="width:56px; height:56px; object-fit:cover; border-radius:4px; margin-top:4px;"></a>` : '<span class="badge badge-warn">QR ✗</span>'}</td>
       <td data-label="Phụ cấp"><input type="text" inputmode="numeric" style="width:100px;" placeholder="0đ" value="${a.amt ? fmtMoney(a.amt) : ''}" onchange="siSetAllow('${x.u.id}','amt',this.value)"><input type="text" style="width:130px; margin-top:4px;" placeholder="Ghi chú (xăng xe…)" value="${escHtml(a.note || '')}" onchange="siSetAllow('${x.u.id}','note',this.value)"></td>
       <td data-label="Trạng thái">${!x.v ? '<span class="badge badge-warn">Chưa điền</span>' : miss.length ? `<span class="badge badge-warn" title="${escHtml(miss.join(', '))}">Thiếu ${miss.length}</span>` : '<span class="badge badge-ok">Đủ</span>'}${v.updatedAt ? `<div class="lk-sub">${new Date(v.updatedAt).toLocaleDateString('vi-VN')}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty-note">Không có ai</td></tr>'}
@@ -19702,7 +19704,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-25e';
+const APP_BUILD = '2026-12-25f';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
