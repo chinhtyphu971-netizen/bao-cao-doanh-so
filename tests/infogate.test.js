@@ -7,7 +7,8 @@ module.exports = async function (t) {
   const D = v => ({ref: () => ({once: async () => ({val: () => v})})});
   t.eq(await I.infoGate(D(full), 'u1', {role: 'staff'}), null, 'đủ thông tin → quay được');
   t.ok((await I.infoGate(D(Object.assign({}, full, {bankQr: null})), 'u1', {role: 'staff'})).includes('Ảnh QR chuyển khoản'), 'thiếu ảnh QR → chặn, báo rõ thiếu gì');
-  t.ok((await I.infoGate(D(null), 'u1', {role: 'packer'})).length === 11, 'chưa điền gì (kể cả kho) → thiếu 11 mục');
+  t.ok((await I.infoGate(D(null), 'u1', {role: 'mkt'})).length === 11, 'chưa điền gì → thiếu 11 mục');
+  t.eq(await I.infoGate(D(null), 'u1', {role: 'packer'}), null, 'bộ phận đóng gói không bắt buộc');
   t.eq(await I.infoGate(D(null), 'u1', {role: 'general_manager'}), null, 'Quản lý chung không bắt buộc');
   t.eq(await I.infoGate(D(null), 'u1', {role: 'staff'}, false), null, 'chạy trên Vercel (không có staffInfo) → không chặn nhầm');
   const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
