@@ -14969,7 +14969,7 @@ function canCostUser(u){ if(!u || u.role!=='general_manager') return false; if(p
 /* 🪪 25/12: THÔNG TIN NHÂN VIÊN — mỗi bạn tự điền ở "🪪 Thông tin của tôi" → staffInfo/{uid} (máy chủ: chỉ chính bạn đó + costViewers đọc được, không chép lên Firebase)
    · Chưa điền đủ → nhắc mỗi lần mở app (thẻ góc dưới) · Quản lý (costViewers) xem "🪪 Hồ sơ nhân viên" bằng mã PIN, nhập phụ cấp (staffAllow/{uid}), xuất Excel
    · Sinh nhật: nhắc quản lý trước 2 ngày · đúng ngày máy chủ tặng 1 lượt quay chuyên cần (vps/staffbday.js) */
-const SI_FIELDS = [['fullName','Họ và tên đầy đủ','text',1],['phone','Số điện thoại','tel',1],['birthday','Ngày sinh','date',1],['cccd','Số CCCD (12 số)','text',1],['cccdDate','Ngày cấp CCCD','date',0],
+const SI_FIELDS = [['fullName','Họ và tên đầy đủ','text',1],['phone','SĐT cá nhân (số riêng của bạn — không phải số Zalo công ty)','tel',1],['birthday','Ngày sinh','date',1],['cccd','Số CCCD (12 số)','text',1],['cccdDate','Ngày cấp CCCD','date',0],
   ['homeAddr','Địa chỉ thường trú (theo CCCD)','text',1],['liveAddr','Nơi ở hiện tại (để xét phụ cấp đi lại)','text',1],['bankName','Ngân hàng','text',1],['bankAcc','Số tài khoản','text',1],['bankOwner','Tên chủ tài khoản','text',1],
   ['emgName','Người liên hệ khi cần (tên, quan hệ)','text',0],['emgPhone','SĐT người liên hệ','tel',0]];
 let siMine = null, siAll = null, siAllow = null, siSubbed = false, siFilter = 'all', siBannerShown = false;
@@ -14993,7 +14993,7 @@ function siOpenMine(){ const me = currentUser(); if(!me) return; let m = documen
     m.innerHTML = `<div class="modal" style="max-width:560px; width:100%; max-height:92vh; overflow-y:auto;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><h2 style="margin:0;">🪪 Thông tin của tôi</h2><button class="btn-ghost btn-small" onclick="document.getElementById('siModal').classList.remove('show')">Đóng</button></div>
       <p class="lk-sub" style="margin:6px 0 12px;">Để công ty làm lương, chuyển khoản, xét phụ cấp và chúc mừng sinh nhật bạn 🎂. <b>Chỉ bạn và Quản lý (anh Thiện, chị Thảo, anh Chính) xem được.</b> Mục có * là bắt buộc, gồm cả <b>ảnh chụp 2 mặt CCCD</b>.</p>
-      ${SI_FIELDS.map(([k, l, t, req])=>`<div class="field" style="margin-bottom:8px;"><label>${l}${req ? ' *' : ''}</label><input id="si_${k}" type="${t}" value="${escHtml(v[k] || (k==='phone' ? (me.zaloPhone || '') : ''))}" ${t==='tel' ? 'inputmode="numeric"' : ''}></div>`).join('')}
+      ${SI_FIELDS.map(([k, l, t, req])=>`<div class="field" style="margin-bottom:8px;"><label>${l}${req ? ' *' : ''}</label><input id="si_${k}" type="${t}" value="${escHtml(v[k] || '')}" ${t==='tel' ? 'inputmode="numeric"' : ''}></div>`).join('')}
       <div class="field" style="margin:10px 0 4px;"><label>📸 Ảnh chụp 2 mặt CCCD *</label></div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">${SI_ID_SIDES.map(([k, l])=>`<div style="border:1px dashed var(--line,#445); border-radius:10px; padding:8px; text-align:center;"><div style="font-weight:600; margin-bottom:6px;">Mặt ${l.replace('mặt ', '')}</div><div id="si_${k}_box" style="min-height:60px;">${siIdThumb(v[k])}</div><button class="btn-ghost btn-small" style="margin-top:6px;" onclick="siIdPick('${k}')">${v[k] && v[k].url ? '🔄 Chụp lại' : '📷 Chụp / chọn ảnh'}</button></div>`).join('')}</div>
       <button class="btn-primary" style="width:100%; margin-top:12px;" onclick="siSaveMine()">💾 Lưu thông tin</button>
@@ -15002,7 +15002,7 @@ function siOpenMine(){ const me = currentUser(); if(!me) return; let m = documen
 function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
   SI_FIELDS.forEach(([k])=>{ const el = document.getElementById('si_' + k); v[k] = el ? String(el.value || '').trim().slice(0, 200) : ''; });
   const dg = x=>String(x||'').replace(/\D/g, '');
-  if(v.phone && !/^0\d{9}$/.test(dg(v.phone))) return showToast('Số điện thoại cần đủ 10 số (bắt đầu bằng 0)');
+  if(v.phone && !/^0\d{9}$/.test(dg(v.phone))) return showToast('SĐT cá nhân cần đủ 10 số (bắt đầu bằng 0)'); /* chỉ để quản lý biết, KHÔNG liên kết Zalo / CRM / số gọi của Sale (zaloPhone giữ nguyên) */
   if(v.cccd && !/^\d{12}$/.test(dg(v.cccd))) return showToast('Số CCCD cần đủ 12 số');
   if(v.bankAcc && !/^\d{5,20}$/.test(dg(v.bankAcc))) return showToast('Số tài khoản chỉ gồm số (5–20 số)');
   if(v.birthday && (v.birthday < '1950-01-01' || v.birthday > todayStr())) return showToast('Ngày sinh chưa đúng');
@@ -15045,7 +15045,7 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><div class="chip-row" style="margin:0;">${chip('all', 'Tất cả', all.length)}${chip('miss', '⚠️ Thiếu thông tin', all.filter(isMiss).length)}${chip('bday', '🎂 Sinh nhật tháng ' + mon, all.filter(isBday).length)}</div>
       <div><button class="btn-ghost btn-small" onclick="siExport()">📤 Xuất Excel</button> <button class="btn-ghost btn-small" onclick="pfUnlockUntil=0; renderStaffPage()">🔒 Khoá</button></div></div>
     ${soon.length ? `<p class="loyal-alert" style="margin:10px 0 0;">🎂 Sinh nhật 7 ngày tới: ${soon.map(o=>`<b>${escHtml(o.x.u.name)}</b> ${o.x.v.birthday.slice(8, 10)}/${o.x.v.birthday.slice(5, 7)}${o.d===0 ? ' (hôm nay)' : o.d===1 ? ' (mai)' : ''}`).join(' · ')}</p>` : ''}
-    <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Nhân viên</th><th>Họ tên · SĐT</th><th>Ngày sinh</th><th>CCCD</th><th>Thường trú / Nơi ở</th><th>Ngân hàng · STK</th><th>Phụ cấp</th><th>Trạng thái</th></tr></thead><tbody>
+    <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Nhân viên</th><th>Họ tên · SĐT cá nhân</th><th>Ngày sinh</th><th>CCCD</th><th>Thường trú / Nơi ở</th><th>Ngân hàng · STK</th><th>Phụ cấp</th><th>Trạng thái</th></tr></thead><tbody>
     ${list.map(x=>{ const v = x.v || {}, a = (siAllow || {})[x.u.id] || {}, miss = siMissing(v); return `<tr>
       <td data-label="Nhân viên"><b>${escHtml(x.u.name)}</b><div class="lk-sub">${escHtml(x.u.role || '')}</div></td>
       <td data-label="Họ tên · SĐT">${cell(v.fullName)}<div>${v.phone ? `<a href="tel:${escHtml(v.phone)}">${escHtml(v.phone)}</a>` : cell('')}</div>${v.emgName || v.emgPhone ? `<div class="lk-sub">Liên hệ: ${escHtml(v.emgName || '')} ${escHtml(v.emgPhone || '')}</div>` : ''}</td>
