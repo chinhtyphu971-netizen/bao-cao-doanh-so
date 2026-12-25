@@ -14,6 +14,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const {WebSocketServer} = require('ws');
 const C = require('./core');
 const Store = require('./store');
+const lagwatch = require('./lagwatch'); lagwatch.wrapTimers(); /* 🔍 25/12: ghi nguyên nhân máy chủ đứng > 2 giây (sysLagLog) */
 
 const PORT = +process.env.PORT || 8080;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -251,13 +252,15 @@ setInterval(() => { try { const mu = process.memoryUsage(), P = store.perf || ne
   PERF.bytes = 0; PERF.msgs = 0; PERF.inMsgs = 0; PERF.inBy = {}; PERF.byPath = new Map(); PERF.lagMax = 0; PERF.lagSum = 0; PERF.lagN = 0; store.perf = new Map(); } catch (e) { console.error('sysPerf', e.message); } }, 60000).unref();
 // 🩺 22/12: nén mức 1 (nhanh, ít tốn CPU — dữ liệu gửi ~100MB/phút lúc đầu giờ, nén mức mặc định làm nghẽn máy chủ)
 const wss = new WebSocketServer({server, path: '/ws', perMessageDeflate: {threshold: 1024, zlibDeflateOptions: {level: 1, memLevel: 8}, concurrencyLimit: 4}, maxPayload: 64 * 1024 * 1024});
+lagwatch.init(store, wss);
 wss.on('connection', (ws, req) => {
-  const sess = {uid: null, role: null, L: new Map()}; ws.isAlive = true; ws.miss = 0;
+  const sess = {uid: null, role: null, L: new Map()}; ws.isAlive = true; ws.miss = 0; lagwatch.conn();
   const out = m => { if (ws.readyState === 1) { const j = JSON.stringify(m); PERF.bytes += j.length; PERF.msgs++; if (m.t === 'd' || m.t === 'c') { const k = (sess.L.get(m.q) || {}).path || '?'; const x = PERF.byPath.get(k) || {b: 0, n: 0}; x.b += j.length; x.n++; PERF.byPath.set(k, x); } ws.send(j); } };
   out({t: 'hello', now: Date.now()});
   ws.on('pong', () => { ws.isAlive = true; ws.miss = 0; }); ws.on('message', () => { ws.isAlive = true; ws.miss = 0; }); // có tin nhắn từ app cũng tính là còn sống
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch (e) { return; } PERF.inMsgs++; PERF.inBy[m.t] = (PERF.inBy[m.t] || 0) + 1;
+    lagwatch.msg(m.t, m.p); const lwT0 = Date.now();
     try {
       if (m.t === 'ping') return out({t: 'pong', now: Date.now()});
       if (m.t === 'auth') { const a = verifyToken(m.token); if (a) { sess.uid = a.uid; sess.role = a.r; } sess.build = typeof m.b === 'string' ? m.b.slice(0, 20) : ''; return out({t: 'auth', ok: !!a, uid: a ? a.uid : null, id: m.id}); }
@@ -276,6 +279,7 @@ wss.on('connection', (ws, req) => {
       if (m.t === 'x' && C.splitPath(m.p).join('/') === 'system/distributionLock' && store.get('autoMgr/mode') === 'on') { console.log('[ws] chặn app cũ chia data', sess.uid); return out({t: 'r', id: m.id, ok: true, committed: false, v: Date.now()}); }
       if (m.t === 'x') { store.casAsync(m.p, m.h, m.v, 'app:' + sess.uid).then(r => out({t: 'r', id: m.id, ok: true, committed: r.ok, v: r.ok ? r.val : r.cur}), e => out({t: 'r', id: m.id, ok: false, err: String(e && e.message || e)})); return; }
     } catch (e) { console.error('ws', e); out({t: 'r', id: m.id, ok: false, err: String(e && e.message || e)}); }
+    finally { const d = Date.now() - lwT0; if (d >= 50) lagwatch.op('📨 ' + m.t + ' ' + C.splitPath(m.p || '').slice(0, 2).join('/') + (m.o && C.hasQuery(m.o) ? '?' : ''), d); }
   });
   ws.on('close', () => { for (const L of sess.L.values()) store.removeListener(L); sess.L.clear(); });
 });
