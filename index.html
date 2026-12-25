@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-25m';
+window.__APP_BUILD = '2026-12-25n';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -19205,6 +19205,9 @@ function askConfirmWithPin(title, text, onOk){
   document.getElementById('pinConfirmText').textContent = text;
   document.getElementById('pinConfirmInput').value = '';
   document.getElementById('pinConfirmError').textContent = '';
+  { /* 25/12: nút xác nhận theo đúng việc — chỉ việc XOÁ mới hiện "Xác nhận xoá" màu đỏ; mở trang mật → "🔓 Mở", bỏ qua gợi ý → "Xác nhận" */
+    const ok = document.getElementById('pinConfirmOkBtn'), del = /xo[aá]|xóa/i.test(title), open = /^mở/i.test(title);
+    if(ok){ ok.textContent = del ? 'Xác nhận xoá' : open ? '🔓 Mở' : 'Xác nhận'; ok.className = del ? 'btn-danger' : 'btn-primary'; } }
   document.getElementById('pinConfirmModal').classList.add('show');
   pendingPinConfirm = onOk;
   setTimeout(()=>document.getElementById('pinConfirmInput').focus(), 50);
@@ -19715,7 +19718,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-25m';
+const APP_BUILD = '2026-12-25n';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
