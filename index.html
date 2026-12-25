@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-24b';
+window.__APP_BUILD = '2026-12-25a';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -16725,6 +16725,9 @@ function renderMyInvTodoBar(){
   el.style.display = '';
 }
 function goInvFilter(f){ goPage('invoices'); myInvFlowFilter = f; pagerPages.myInvoices = 1; renderInvoicesPage(); window.scrollTo(0,0); }
+/* 25/12: ô "Hôm nay: x/50" — chỉ đếm data chia thường (giống máy chia: bỏ data thưởng 🎡, data bàn giao, khách chăm sóc lại giao thẳng) */
+function leadQuotaBadge(list){ const isPrio = l=>l.luckyPrio, isRc = l=>!l.luckyPrio && (l.handedFrom || l.recareDirect); const b = list.filter(isPrio).length, r = list.filter(isRc).length, n = list.length - b - r;
+  return `<span class="badge ${n>=DAILY_LEAD_CAP?'badge-warn':'badge-ok'}">Hôm nay: ${n}/${DAILY_LEAD_CAP}${b ? ` + ${b} thưởng 🎡` : ''}${r ? ` + ${r} chăm lại ♻️` : ''}</span>`; }
 function renderMyLeads(){
   renderMyInvTodoBar();
   try{ renderMyGoalTile(); }catch(e){ console.error(e); }
@@ -16785,7 +16788,7 @@ function renderMyLeads(){
   let allMyLeads = state.leads.filter(l=>l.assignedTo===user.id).sort((a,b)=>b.assignedAt-a.assignedAt);
 
   document.getElementById('myLeadsQuota').innerHTML =
-    (()=>{ const n = myLeadsToday.filter(l=>!l.luckyPrio).length, b = myLeadsToday.length - n; return `<span class="badge ${n>=DAILY_LEAD_CAP?'badge-warn':'badge-ok'}">Hôm nay: ${n}/${DAILY_LEAD_CAP}${b ? ` + ${b} thưởng 🎡` : ''}</span>`; })() + recallSummaryBadge(user.id);
+    leadQuotaBadge(myLeadsToday) + recallSummaryBadge(user.id);
 
   if(document.getElementById('myLeadsStatsByDay').style.display !== 'none'){
     renderMyLeadsStatsByDay(allMyLeads);
@@ -17799,7 +17802,7 @@ function renderPersonLeadsPage(){
   const allPersonLeads = state.leads.filter(l=>l.assignedTo===userId);
   const todayLeads = allPersonLeads.filter(l=>l.distributedDate===today);
   document.getElementById('personLeadsQuota').innerHTML =
-    (()=>{ const n = todayLeads.filter(l=>!l.luckyPrio).length, b = todayLeads.length - n; return `<span class="badge ${n>=DAILY_LEAD_CAP?'badge-warn':'badge-ok'}">Hôm nay: ${n}/${DAILY_LEAD_CAP}${b ? ` + ${b} thưởng 🎡` : ''}</span>`; })() + recallSummaryBadge(userId);
+    leadQuotaBadge(todayLeads) + recallSummaryBadge(userId);
   if(document.getElementById('personLeadsStatsByDay').style.display !== 'none'){
     renderPersonLeadsStatsByDay(allPersonLeads);
   }
@@ -19515,7 +19518,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-24b';
+const APP_BUILD = '2026-12-25a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
