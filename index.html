@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-25l';
+window.__APP_BUILD = '2026-12-25m';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15022,7 +15022,7 @@ function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
   if(v.gmail && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v.gmail)) return showToast('Gmail chưa đúng (VD: ten@gmail.com)');
   if(v.kmToWork && !(Number(String(v.kmToWork).replace(',', '.')) >= 0 && Number(String(v.kmToWork).replace(',', '.')) <= 300)) return showToast('Số km chưa đúng (VD: 7 hoặc 12.5)');
   if(v.kmToWork) v.kmToWork = String(Number(String(v.kmToWork).replace(',', '.')));
-  if(v.birthday && (v.birthday < '1950-01-01' || v.birthday > todayStr())) return showToast('Ngày sinh chưa đúng');
+  for(const [k, l] of [['birthday', 'Ngày sinh'], ['cccdDate', 'Ngày cấp CCCD']]) if(v[k] && (!/^\d{4}-\d{2}-\d{2}$/.test(v[k]) || v[k] < '1950-01-01' || v[k] > todayStr())) return showToast(l + ' chưa đúng (năm phải có 4 số, VD 15/03/2000)'); /* 25/12: chặn gõ nhầm năm 5 số (20000) */
   v.phone = dg(v.phone); v.cccd = dg(v.cccd); v.emgPhone = dg(v.emgPhone); v.gmail = v.gmail.toLowerCase();
   Object.keys(v).forEach(k=>{ if(!v[k]) v[k] = null; }); v.name = me.name || ''; v.updatedAt = nowMs(); ['idFront', 'idBack', 'bankQr'].forEach(k=>{ if(siMine && siMine[k]) v[k] = siMine[k]; }); /* giữ ảnh CCCD đã tải */
   fbRoot.child('staffInfo/' + me.id).set(v).then(()=>{ siMine = v; const miss = siMissing(v); showToast(miss.length ? `💾 Đã lưu · còn thiếu: ${miss.join(', ')}` : '✅ Đã lưu đủ thông tin — cảm ơn bạn!');
@@ -19715,7 +19715,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-25l';
+const APP_BUILD = '2026-12-25m';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
