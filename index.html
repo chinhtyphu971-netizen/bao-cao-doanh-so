@@ -19592,7 +19592,8 @@ function deltaAttachFiltered(name, baseRef, queries, match, h){
   (async ()=>{
     const cfg = await deltaLoadCfg(); if(st.off) return;
     const c = await deltaGet(ck); if(st.off) return;
-    const okCache = c && c.map && (c.epoch||0)===(cfg.epoch||0) && nowMs() - Number(c.fullAt||0) < deltaMaxAge(name);
+    /* ⚡ 25/12: data của Sale — trước đây quá 20 tiếng là tải lại CẢ danh sách → 8h sáng ~35 máy tải cùng lúc (~14MB, máy chủ đứng 29 giây). Nay: máy mở app trong 20 tiếng qua thì chỉ nhận phần thay đổi; tải lại đủ tối đa 3 ngày/lần */
+    const okCache = c && c.map && (c.epoch||0)===(cfg.epoch||0) && (String(name).startsWith('leadsSale:') ? (nowMs() - Number(c.fullAt||0) < 3*86400000 && nowMs() - Number(c.savedAt||0) < 20*3600000) : nowMs() - Number(c.fullAt||0) < deltaMaxAge(name));
     if(okCache){
       st.map = c.map; st.lastU = Number(c.lastU)||0; st.fullAt = Number(c.fullAt)||0; st.stats.mode = 'cache';
       st.ready = true; st.stats.items = Object.keys(st.map).length;
