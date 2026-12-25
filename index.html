@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-25b';
+window.__APP_BUILD = '2026-12-25c';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -13055,7 +13055,7 @@ function luckyPassUse(t, id){ const me = currentUser(); if(!me) return; const to
     const [d, k] = id.split('/'); fbRoot.child(`luckySpin/${d}/${k}`).once('value').then(rs=>{ const r = rs.val(); const e = r && luckyEarlyExp(d, r.prize);
       if(!r || r.uid!==me.id || r.revoked || !e || today > e || lkManPass(P, d, k)){ showToast('Phiếu này không dùng được nữa'); return; }
       const nm = String(r.prize.name || ''), mh = nm.match(/(\d+)\s*(tiếng|giờ|h)/i), mm = nm.match(/(\d+)\s*(p|phút)/i), min = mh ? Number(mh[1]) * 60 : (mm ? Number(mm[1]) : 60);
-      go(min, {[`earlyPasses/${me.id}/${lkManKey(d, k)}`]: {min, at: Number(r.at)||at, exp: new Date(e + 'T23:59:59').getTime(), from: k, d, manual: true, use: today, useAt: at}, [`luckySpin/${d}/${k}/given`]: true, [`luckySpin/${d}/${k}/givenAt`]: at, [`luckySpin/${d}/${k}/givenBy`]: 'Tự dùng phiếu'}, (up, ses)=>{ up[`earlyPasses/${me.id}/m_${k}`].ses = ses; }); }); }).catch(()=>showToast('Chưa tải được — kiểm tra mạng')); }
+      go(min, {[`earlyPasses/${me.id}/${lkManKey(d, k)}`]: {min, at: Number(r.at)||at, exp: new Date(e + 'T23:59:59').getTime(), from: k, d, manual: true, use: today, useAt: at}, [`luckySpin/${d}/${k}/given`]: true, [`luckySpin/${d}/${k}/givenAt`]: at, [`luckySpin/${d}/${k}/givenBy`]: 'Tự dùng phiếu'}, (up, ses)=>{ up[`earlyPasses/${me.id}/${lkManKey(d, k)}`].ses = ses; /* 25/12: sửa — khoá phiếu tặng (_bN) là m_ngày_k, trước dùng m_k → lỗi, không dùng được phiếu */ }); }); }).catch(()=>showToast('Chưa tải được — kiểm tra mạng')); }
 function luckyBoardWrap(){ try{ const box = document.getElementById('luckyModalBody'); if(!box) return;
   const rows = [...box.querySelectorAll(':scope > .lucky-row')]; if(!rows.length) return;
   const wrap = document.createElement('div'); wrap.className = 'lucky-board'; rows[0].before(wrap); rows.slice().reverse().forEach(r=>wrap.appendChild(r));
@@ -19542,7 +19542,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-25b';
+const APP_BUILD = '2026-12-25c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
