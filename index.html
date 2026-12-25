@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-25f';
+window.__APP_BUILD = '2026-12-25g';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14969,6 +14969,10 @@ function canCostUser(u){ if(!u || u.role!=='general_manager') return false; if(p
 /* 🪪 25/12: THÔNG TIN NHÂN VIÊN — mỗi bạn tự điền ở "🪪 Thông tin của tôi" → staffInfo/{uid} (máy chủ: chỉ chính bạn đó + costViewers đọc được, không chép lên Firebase)
    · Chưa điền đủ → nhắc mỗi lần mở app (thẻ góc dưới) · Quản lý (costViewers) xem "🪪 Hồ sơ nhân viên" bằng mã PIN, nhập phụ cấp (staffAllow/{uid}), xuất Excel
    · Sinh nhật: nhắc quản lý trước 2 ngày · đúng ngày máy chủ tặng 1 lượt quay chuyên cần (vps/staffbday.js) */
+/* 🔍 25/12: bấm ảnh (CCCD / QR) → xem to vừa màn hình, có nút ✕ (hoặc bấm nền / Esc) để quay lại */
+function siView(u){ if(!u) return; let el = document.getElementById('siLightbox'); if(!el){ el = document.createElement('div'); el.id = 'siLightbox'; el.style.cssText = 'position:fixed; inset:0; z-index:10050; background:rgba(0,0,0,.85); display:flex; align-items:center; justify-content:center; padding:16px;'; el.addEventListener('click', e=>{ if(e.target===el) el.remove(); }); document.body.appendChild(el); }
+  el.innerHTML = `<img src="${escHtml(u)}" style="max-width:92vw; max-height:86vh; border-radius:10px; box-shadow:0 8px 30px rgba(0,0,0,.6); background:#fff;"><button onclick="document.getElementById('siLightbox').remove()" style="position:fixed; top:14px; right:14px; width:44px; height:44px; border-radius:50%; border:none; background:#fff; color:#000; font-size:22px; font-weight:700; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,.4);" title="Đóng">✕</button><a href="${escHtml(u)}" target="_blank" style="position:fixed; bottom:14px; right:14px; color:#fff; font-size:13px; opacity:.85;">Mở ảnh gốc ↗</a>`; }
+document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ const el = document.getElementById('siLightbox'); if(el) el.remove(); } });
 const SI_FIELDS = [['fullName','Họ và tên đầy đủ','text',1],['phone','SĐT cá nhân (số riêng của bạn — không phải số Zalo công ty)','tel',1],['birthday','Ngày sinh','date',1],['cccd','Số CCCD (12 số)','text',1],['cccdDate','Ngày cấp CCCD','date',0],
   ['homeAddr','Địa chỉ thường trú (theo CCCD)','text',1],['liveAddr','Nơi ở hiện tại (để xét phụ cấp đi lại)','text',1],['kmToWork','Số km từ nơi ở hiện tại đến công ty','number',1],['gmail','Gmail','email',1],
   ['emgName','Người liên hệ khi cần (tên, quan hệ)','text',0],['emgPhone','SĐT người liên hệ','tel',0]];
@@ -14992,7 +14996,7 @@ async function siIdPaste(side){ siPasteSide = side; try{ if(navigator.clipboard 
   showToast('Bấm Ctrl+V (điện thoại: giữ để dán) để dán ảnh vào ô ' + (SI_PHOTO_NAME[side] || '')); }
 document.addEventListener('paste', e=>{ const m = document.getElementById('siModal'); if(!m || !m.classList.contains('show')) return; const f = [...((e.clipboardData && e.clipboardData.files) || [])].find(x=>/^image\//.test(x.type)); if(!f) return; e.preventDefault(); siIdUpload(siPasteSide, f); });
 function siIdDrop(e, side){ e.preventDefault(); const f = [...((e.dataTransfer && e.dataTransfer.files) || [])].find(x=>/^image\//.test(x.type)); if(f) siIdUpload(side, f); else showToast('Chỉ nhận file ảnh'); }
-function siIdThumb(p){ return p && p.url ? `<a href="${escHtml(p.url)}" target="_blank"><img src="${escHtml(p.url)}" style="max-width:100%; max-height:140px; border-radius:8px; display:block;"></a>` : '<span class="lk-sub">Chưa có ảnh</span>'; }
+function siIdThumb(p){ return p && p.url ? `<a href="javascript:void 0" onclick="siView(this.dataset.u)" data-u="${escHtml(p.url)}"><img src="${escHtml(p.url)}" style="max-width:100%; max-height:140px; border-radius:8px; display:block;"></a>` : '<span class="lk-sub">Chưa có ảnh</span>'; }
 function siCheckDone(){ if(!siMissing(siMine).length){ const b = document.getElementById('siBanner'); if(b) b.remove(); } }
 function siOpenMine(){ const me = currentUser(); if(!me) return; let m = document.getElementById('siModal'); if(!m){ m = document.createElement('div'); m.id = 'siModal'; m.className = 'modal-backdrop'; m.addEventListener('click', e=>{ if(e.target===m) m.classList.remove('show'); }); document.body.appendChild(m); }
   m.innerHTML = '<div class="modal" style="max-width:560px; width:100%;"><div class="empty-note">⏳ Đang tải…</div></div>'; m.classList.add('show');
@@ -15059,11 +15063,11 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
     <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Nhân viên</th><th>Họ tên · SĐT cá nhân</th><th>Ngày sinh</th><th>CCCD</th><th>Thường trú / Nơi ở</th><th>Gmail · QR chuyển khoản</th><th>Phụ cấp</th><th>Trạng thái</th></tr></thead><tbody>
     ${list.map(x=>{ const v = x.v || {}, a = (siAllow || {})[x.u.id] || {}, miss = siMissing(v); return `<tr>
       <td data-label="Nhân viên"><b>${escHtml(x.u.name)}</b><div class="lk-sub">${escHtml(x.u.role || '')}</div></td>
-      <td data-label="Họ tên · SĐT">${cell(v.fullName)}<div>${v.phone ? `<a href="tel:${escHtml(v.phone)}">${escHtml(v.phone)}</a>` : cell('')}</div>${v.emgName || v.emgPhone ? `<div class="lk-sub">Liên hệ: ${escHtml(v.emgName || '')} ${escHtml(v.emgPhone || '')}</div>` : ''}</td>
+      <td data-label="Họ tên · SĐT">${cell(v.fullName)}<div>${v.phone ? `<a href="tel:${escHtml(v.phone)}" style="color:#8fd0ff; font-weight:600;">${escHtml(v.phone)}</a>` : cell('')}</div>${v.emgName || v.emgPhone ? `<div class="lk-sub">Liên hệ: ${escHtml(v.emgName || '')} ${escHtml(v.emgPhone || '')}</div>` : ''}</td>
       <td data-label="Ngày sinh">${v.birthday ? fmtDate(v.birthday) : cell('')}</td>
-      <td data-label="CCCD">${cell(v.cccd)}${v.cccdDate ? `<div class="lk-sub">cấp ${fmtDate(v.cccdDate)}</div>` : ''}<div style="display:flex; gap:4px; margin-top:4px;">${SI_ID_SIDES.map(([k, l])=>v[k] && v[k].url ? `<a href="${escHtml(v[k].url)}" target="_blank" title="Ảnh ${l}"><img src="${escHtml(v[k].url)}" style="width:56px; height:38px; object-fit:cover; border-radius:4px;"></a>` : `<span class="badge badge-warn" title="Thiếu ảnh ${l}">${l==='mặt trước' ? 'Trước' : 'Sau'} ✗</span>`).join('')}</div></td>
+      <td data-label="CCCD">${cell(v.cccd)}${v.cccdDate ? `<div class="lk-sub">cấp ${fmtDate(v.cccdDate)}</div>` : ''}<div style="display:flex; gap:4px; margin-top:4px;">${SI_ID_SIDES.map(([k, l])=>v[k] && v[k].url ? `<a href="javascript:void 0" onclick="siView(this.dataset.u)" data-u="${escHtml(v[k].url)}" title="Ảnh ${l}"><img src="${escHtml(v[k].url)}" style="width:56px; height:38px; object-fit:cover; border-radius:4px;"></a>` : `<span class="badge badge-warn" title="Thiếu ảnh ${l}">${l==='mặt trước' ? 'Trước' : 'Sau'} ✗</span>`).join('')}</div></td>
       <td data-label="Địa chỉ" style="max-width:220px;">${cell(v.homeAddr)}<div class="lk-sub">Ở: ${v.liveAddr ? escHtml(v.liveAddr) : '—'}${v.kmToWork ? ` · <b>${escHtml(v.kmToWork)} km</b>` : ''}</div></td>
-      <td data-label="Gmail · QR">${v.gmail ? `<a href="mailto:${escHtml(v.gmail)}">${escHtml(v.gmail)}</a>` : cell('')}<br>${v.bankQr && v.bankQr.url ? `<a href="${escHtml(v.bankQr.url)}" target="_blank" title="Mã QR chuyển khoản"><img src="${escHtml(v.bankQr.url)}" style="width:56px; height:56px; object-fit:cover; border-radius:4px; margin-top:4px;"></a>` : '<span class="badge badge-warn">QR ✗</span>'}</td>
+      <td data-label="Gmail · QR">${v.gmail ? `<a href="mailto:${escHtml(v.gmail)}" style="color:#8fd0ff; word-break:break-all;">${escHtml(v.gmail)}</a>` : cell('')}<br>${v.bankQr && v.bankQr.url ? `<a href="javascript:void 0" onclick="siView(this.dataset.u)" data-u="${escHtml(v.bankQr.url)}" title="Mã QR chuyển khoản"><img src="${escHtml(v.bankQr.url)}" style="width:56px; height:56px; object-fit:cover; border-radius:4px; margin-top:4px;"></a>` : '<span class="badge badge-warn">QR ✗</span>'}</td>
       <td data-label="Phụ cấp"><input type="text" inputmode="numeric" style="width:100px;" placeholder="0đ" value="${a.amt ? fmtMoney(a.amt) : ''}" onchange="siSetAllow('${x.u.id}','amt',this.value)"><input type="text" style="width:130px; margin-top:4px;" placeholder="Ghi chú (xăng xe…)" value="${escHtml(a.note || '')}" onchange="siSetAllow('${x.u.id}','note',this.value)"></td>
       <td data-label="Trạng thái">${!x.v ? '<span class="badge badge-warn">Chưa điền</span>' : miss.length ? `<span class="badge badge-warn" title="${escHtml(miss.join(', '))}">Thiếu ${miss.length}</span>` : '<span class="badge badge-ok">Đủ</span>'}${v.updatedAt ? `<div class="lk-sub">${new Date(v.updatedAt).toLocaleDateString('vi-VN')}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty-note">Không có ai</td></tr>'}
     </tbody></table></div></div>`; }
@@ -19704,7 +19708,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-25f';
+const APP_BUILD = '2026-12-25g';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
