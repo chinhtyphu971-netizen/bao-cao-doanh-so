@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-25c';
+window.__APP_BUILD = '2026-12-25e';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -2326,8 +2326,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         <div class="nav-item" data-page="timeClock" onclick="goPage('timeClock')"><span class="label">🖥️ Máy chấm công</span></div>
       </div>
       <div class="nav-item" onclick="luckyMineOpen()"><span class="label">🎁 Quà của tôi</span></div>
+      <div class="nav-item" onclick="siOpenMine()"><span class="label">🪪 Thông tin của tôi</span></div>
       <div id="navProfit" style="display:none;">
         <div class="nav-item" data-page="profit" onclick="goPage('profit')"><span class="label">💰 Giá vốn &amp; Lợi nhuận</span></div>
+        <div class="nav-item" data-page="staff" onclick="goPage('staff')"><span class="label" id="navStaffLabel">🪪 Hồ sơ nhân viên</span></div>
       </div>
       <div id="navGoals" style="display:none;">
         <div class="nav-item" data-page="goals" onclick="goPage('goals')"><span class="label">🎯 Mục tiêu</span></div>
@@ -2462,6 +2464,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <div id="page-profit" class="page" style="display:none;">
         <div class="page-head"><div><h1>💰 Giá vốn &amp; Lợi nhuận</h1><p>Chỉ Quản lý chung xem được · mỗi lần mở cần nhập mã PIN</p></div></div>
         <div id="profitBox"></div>
+      </div>
+      <div id="page-staff" class="page" style="display:none;">
+        <div class="page-head"><div><h1>🪪 Hồ sơ nhân viên</h1><p>Chỉ anh Thiện · thảo lớn · chính xem được · mỗi lần mở cần nhập mã PIN</p></div></div>
+        <div id="staffBox"></div>
       </div>
       <div id="page-goals" class="page" style="display:none;">
         <div class="page-head">
@@ -14959,7 +14965,82 @@ function pfImpHtml(){ if(!pfImp) return ''; const I = pfImp;
 //   Giá vốn ở productCosts (máy chủ chặn người khác đọc), giá vốn chốt theo từng hoá đơn ở invoiceCosts (máy chủ tự chốt mỗi phút)
 let pfUnlockUntil = 0, pfCosts = null, pfSnaps = null, pfSubbed = false, pfTab = 'profit', pfFrom = '', pfTo = '', pfGroup = 'day';
 let pfAllowed = null; /* 23/12: chỉ người có tên trong costViewers (máy chủ giữ) — hỏi máy chủ 1 lần */
-function canCostUser(u){ if(!u || u.role!=='general_manager') return false; if(pfAllowed===null && fbRoot){ pfAllowed = false; fbRoot.child('costViewers/' + u.id).once('value').then(sn=>{ pfAllowed = sn.val()===true; if(pfAllowed){ const np = document.getElementById('navProfit'); if(np) np.style.display = 'block'; if(currentPageId==='profit') renderProfitPage(); } }).catch(()=>{ pfAllowed = false; }); } return pfAllowed===true; }
+function canCostUser(u){ if(!u || u.role!=='general_manager') return false; if(pfAllowed===null && fbRoot){ pfAllowed = false; fbRoot.child('costViewers/' + u.id).once('value').then(sn=>{ pfAllowed = sn.val()===true; if(pfAllowed){ const np = document.getElementById('navProfit'); if(np) np.style.display = 'block'; try{ siBdayNotify(); }catch(e){} if(currentPageId==='profit') renderProfitPage(); } }).catch(()=>{ pfAllowed = false; }); } return pfAllowed===true; }
+/* 🪪 25/12: THÔNG TIN NHÂN VIÊN — mỗi bạn tự điền ở "🪪 Thông tin của tôi" → staffInfo/{uid} (máy chủ: chỉ chính bạn đó + costViewers đọc được, không chép lên Firebase)
+   · Chưa điền đủ → nhắc mỗi lần mở app (thẻ góc dưới) · Quản lý (costViewers) xem "🪪 Hồ sơ nhân viên" bằng mã PIN, nhập phụ cấp (staffAllow/{uid}), xuất Excel
+   · Sinh nhật: nhắc quản lý trước 2 ngày · đúng ngày máy chủ tặng 1 lượt quay chuyên cần (vps/staffbday.js) */
+const SI_FIELDS = [['fullName','Họ và tên đầy đủ','text',1],['phone','Số điện thoại','tel',1],['birthday','Ngày sinh','date',1],['cccd','Số CCCD (12 số)','text',1],['cccdDate','Ngày cấp CCCD','date',0],
+  ['homeAddr','Địa chỉ thường trú (theo CCCD)','text',1],['liveAddr','Nơi ở hiện tại (để xét phụ cấp đi lại)','text',1],['bankName','Ngân hàng','text',1],['bankAcc','Số tài khoản','text',1],['bankOwner','Tên chủ tài khoản','text',1],
+  ['emgName','Người liên hệ khi cần (tên, quan hệ)','text',0],['emgPhone','SĐT người liên hệ','tel',0]];
+let siMine = null, siAll = null, siAllow = null, siSubbed = false, siFilter = 'all', siBannerShown = false;
+function siMissing(v){ v = v || {}; return SI_FIELDS.filter(f=>f[3] && !String(v[f[0]]||'').trim()).map(f=>f[1]); }
+function siOpenMine(){ const me = currentUser(); if(!me) return; let m = document.getElementById('siModal'); if(!m){ m = document.createElement('div'); m.id = 'siModal'; m.className = 'modal-backdrop'; m.addEventListener('click', e=>{ if(e.target===m) m.classList.remove('show'); }); document.body.appendChild(m); }
+  m.innerHTML = '<div class="modal" style="max-width:560px; width:100%;"><div class="empty-note">⏳ Đang tải…</div></div>'; m.classList.add('show');
+  fbRoot.child('staffInfo/' + me.id).once('value').then(sn=>{ siMine = sn.val() || {}; const v = siMine;
+    m.innerHTML = `<div class="modal" style="max-width:560px; width:100%; max-height:92vh; overflow-y:auto;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><h2 style="margin:0;">🪪 Thông tin của tôi</h2><button class="btn-ghost btn-small" onclick="document.getElementById('siModal').classList.remove('show')">Đóng</button></div>
+      <p class="lk-sub" style="margin:6px 0 12px;">Để công ty làm lương, chuyển khoản, xét phụ cấp và chúc mừng sinh nhật bạn 🎂. <b>Chỉ bạn và Quản lý (anh Thiện, chị Thảo, anh Chính) xem được.</b> Mục có * là bắt buộc.</p>
+      ${SI_FIELDS.map(([k, l, t, req])=>`<div class="field" style="margin-bottom:8px;"><label>${l}${req ? ' *' : ''}</label><input id="si_${k}" type="${t}" value="${escHtml(v[k] || (k==='phone' ? (me.zaloPhone || '') : ''))}" ${t==='tel' ? 'inputmode="numeric"' : ''}></div>`).join('')}
+      <button class="btn-primary" style="width:100%; margin-top:8px;" onclick="siSaveMine()">💾 Lưu thông tin</button>
+      ${v.updatedAt ? `<div class="lk-sub" style="margin-top:6px; text-align:center;">Cập nhật lần cuối: ${new Date(v.updatedAt).toLocaleString('vi-VN')}</div>` : ''}</div>`; })
+  .catch(()=>{ m.innerHTML = '<div class="modal"><div class="empty-note">Chưa tải được — kiểm tra mạng rồi thử lại.</div></div>'; }); }
+function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
+  SI_FIELDS.forEach(([k])=>{ const el = document.getElementById('si_' + k); v[k] = el ? String(el.value || '').trim().slice(0, 200) : ''; });
+  const dg = x=>String(x||'').replace(/\D/g, '');
+  if(v.phone && !/^0\d{9}$/.test(dg(v.phone))) return showToast('Số điện thoại cần đủ 10 số (bắt đầu bằng 0)');
+  if(v.cccd && !/^\d{12}$/.test(dg(v.cccd))) return showToast('Số CCCD cần đủ 12 số');
+  if(v.bankAcc && !/^\d{5,20}$/.test(dg(v.bankAcc))) return showToast('Số tài khoản chỉ gồm số (5–20 số)');
+  if(v.birthday && (v.birthday < '1950-01-01' || v.birthday > todayStr())) return showToast('Ngày sinh chưa đúng');
+  v.phone = dg(v.phone); v.cccd = dg(v.cccd); v.bankAcc = dg(v.bankAcc); v.emgPhone = dg(v.emgPhone); v.bankOwner = v.bankOwner.toUpperCase();
+  Object.keys(v).forEach(k=>{ if(!v[k]) v[k] = null; }); v.name = me.name || ''; v.updatedAt = nowMs();
+  fbRoot.child('staffInfo/' + me.id).set(v).then(()=>{ siMine = v; const miss = siMissing(v); showToast(miss.length ? `💾 Đã lưu · còn thiếu: ${miss.join(', ')}` : '✅ Đã lưu đủ thông tin — cảm ơn bạn!');
+    if(!miss.length){ const b = document.getElementById('siBanner'); if(b) b.remove(); document.getElementById('siModal').classList.remove('show'); } }).catch(e=>showToast('Chưa lưu được: ' + (e && e.message || e))); }
+function siFloatCard(id, html){ let el = document.getElementById(id); if(!el){ el = document.createElement('div'); el.id = id; el.style.cssText = 'position:fixed; left:12px; z-index:9700; max-width:340px; background:var(--card,#1d2433); border:1px solid rgba(255,179,71,.6); border-radius:12px; padding:10px 12px; font-size:13px; line-height:1.45; box-shadow:0 6px 18px rgba(0,0,0,.35);'; document.body.appendChild(el); }
+  el.style.bottom = (id==='siBanner' ? 12 : 100) + 'px'; el.innerHTML = html + `<span onclick="this.parentNode.remove()" style="position:absolute; top:4px; right:8px; cursor:pointer; opacity:.7;">✕</span>`; }
+setInterval(()=>{ try{ const me = currentUser(); if(siBannerShown || !me || !fbRoot) return; siBannerShown = true;
+  fbRoot.child('staffInfo/' + me.id).once('value').then(sn=>{ siMine = sn.val() || {}; const miss = siMissing(siMine); if(!miss.length) return;
+    siFloatCard('siBanner', `🪪 <b>Bạn chưa điền đủ thông tin nhân viên</b><br><span style="opacity:.85;">Còn thiếu: ${escHtml(miss.slice(0, 4).join(', '))}${miss.length > 4 ? '…' : ''}</span><br><button class="btn-primary btn-small" style="margin-top:6px;" onclick="siOpenMine()">Điền ngay</button>`); }).catch(()=>{ siBannerShown = false; }); }catch(e){} }, 5000);
+function siBdayDays(b, today){ if(!b) return null; today = today || todayStr(); const y = Number(today.slice(0, 4)); let d = `${y}${b.slice(4, 10)}`; if(d < today) d = `${y + 1}${b.slice(4, 10)}`;
+  return Math.round((Date.parse(d + 'T12:00:00') - Date.parse(today + 'T12:00:00')) / 864e5); }
+function siBdayNotify(){ fbRoot.child('staffInfo').once('value').then(sn=>{ const all = sn.val() || {}; const act = new Map(state.users.filter(u=>!u.loginBlocked && u.active!==false).map(u=>[u.id, u]));
+  const up = Object.entries(all).filter(([id])=>act.has(id)).map(([id, v])=>({u: act.get(id), d: siBdayDays(v && v.birthday), b: v && v.birthday})).filter(x=>x.d!==null && x.d <= 2).sort((a, b)=>a.d - b.d);
+  const lb = document.getElementById('navStaffLabel'); if(lb) lb.textContent = '🪪 Hồ sơ nhân viên' + (up.length ? ' 🎂' + up.length : '');
+  if(up.length) siFloatCard('siBday', `🎂 <b>Sắp sinh nhật</b><br>${up.map(x=>`${escHtml(x.u.name)} — ${x.b.slice(8, 10)}/${x.b.slice(5, 7)} (${x.d===0 ? '<b>hôm nay</b>' : x.d===1 ? 'ngày mai' : 'còn 2 ngày'})`).join('<br>')}<br><span style="opacity:.8;">Đúng ngày, bạn ấy được tặng 1 lượt quay 🎁</span>`); }).catch(()=>{}); }
+function siSub(){ if(siSubbed) return; siSubbed = true;
+  fbRoot.child('staffInfo').on('value', sn=>{ siAll = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); }, e=>{ siAll = {}; siSubbed = false; showToast('🔒 Không đọc được hồ sơ: ' + (e && e.message || e)); });
+  fbRoot.child('staffAllow').on('value', sn=>{ siAllow = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); }, ()=>{ siAllow = {}; }); }
+function siSetAllow(uid, field, val){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderStaffPage(); }
+  const cur = Object.assign({}, (siAllow || {})[uid] || {}); if(field==='amt') cur.amt = Math.round(Number(String(val).replace(/[^\d]/g, '')) || 0); else cur.note = String(val || '').slice(0, 200);
+  cur.by = me.name || ''; cur.at = nowMs(); fbRoot.child('staffAllow/' + uid).set(cur.amt || cur.note ? cur : null).then(()=>showToast('💾 Đã lưu phụ cấp')).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
+function siExport(){ const rows = siRows().map(x=>{ const v = x.v || {}, a = (siAllow || {})[x.u.id] || {}; const o = {'Nhân viên (app)': x.u.name, 'Vai trò': x.u.role};
+    SI_FIELDS.forEach(([k, l])=>{ o[l] = (k==='birthday' || k==='cccdDate') && v[k] ? fmtDate(v[k]) : (v[k] || ''); }); o['Phụ cấp'] = a.amt || ''; o['Ghi chú phụ cấp'] = a.note || ''; return o; });
+  const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ho so nhan vien'); XLSX.writeFile(wb, 'Ho so nhan vien ' + todayStr() + '.xlsx'); }
+function siRows(){ return state.users.filter(u=>!u.loginBlocked && u.active!==false).map(u=>({u, v: (siAll || {})[u.id] || null})).sort((a, b)=>String(a.u.name).localeCompare(String(b.u.name), 'vi')); }
+function renderStaffPage(){ const box = document.getElementById('staffBox'); if(!box) return; const me = currentUser();
+  if(!canCostUser(me)){ box.innerHTML = '<div class="card"><div class="empty-note">🔒 Chỉ Quản lý được phân quyền xem phần này.</div></div>'; return; }
+  if(nowMs() > pfUnlockUntil){ box.innerHTML = `<div class="card" style="text-align:center; padding:30px;"><div style="font-size:40px;">🔒</div><div style="margin:8px 0 14px;">Hồ sơ nhân viên có CCCD, số tài khoản, địa chỉ — thông tin mật. Nhập mã PIN đăng nhập của bạn để mở (tự khoá sau 30 phút, dùng chung với trang Giá vốn).</div><button class="btn-primary" onclick="askConfirmWithPin('Mở Hồ sơ nhân viên','Nhập mã PIN đăng nhập của bạn để mở (tự khoá lại sau 30 phút).', ()=>{ pfUnlockUntil = nowMs() + 30*60000; renderStaffPage(); })">🔓 Nhập mã PIN để mở</button></div>`; return; }
+  if(siAll===null){ box.innerHTML = '<div class="card"><div class="empty-note">⏳ Đang tải hồ sơ…</div></div>'; siSub(); return; }
+  const all = siRows(), today = todayStr(), mon = today.slice(5, 7);
+  const isMiss = x=>siMissing(x.v).length > 0, isBday = x=>x.v && x.v.birthday && x.v.birthday.slice(5, 7)===mon;
+  const list = all.filter(siFilter==='miss' ? isMiss : siFilter==='bday' ? isBday : ()=>true);
+  const soon = all.map(x=>({x, d: siBdayDays(x.v && x.v.birthday, today)})).filter(o=>o.d!==null && o.d <= 7).sort((a, b)=>a.d - b.d);
+  const chip = (k, l, n)=>`<div class="chip ${siFilter===k ? 'selected' : ''}" onclick="siFilter='${k}'; renderStaffPage()">${l} (${n})</div>`;
+  const cell = v=>v ? escHtml(v) : '<span style="color:#ff8a80;">—</span>';
+  box.innerHTML = `<div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><div class="chip-row" style="margin:0;">${chip('all', 'Tất cả', all.length)}${chip('miss', '⚠️ Thiếu thông tin', all.filter(isMiss).length)}${chip('bday', '🎂 Sinh nhật tháng ' + mon, all.filter(isBday).length)}</div>
+      <div><button class="btn-ghost btn-small" onclick="siExport()">📤 Xuất Excel</button> <button class="btn-ghost btn-small" onclick="pfUnlockUntil=0; renderStaffPage()">🔒 Khoá</button></div></div>
+    ${soon.length ? `<p class="loyal-alert" style="margin:10px 0 0;">🎂 Sinh nhật 7 ngày tới: ${soon.map(o=>`<b>${escHtml(o.x.u.name)}</b> ${o.x.v.birthday.slice(8, 10)}/${o.x.v.birthday.slice(5, 7)}${o.d===0 ? ' (hôm nay)' : o.d===1 ? ' (mai)' : ''}`).join(' · ')}</p>` : ''}
+    <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Nhân viên</th><th>Họ tên · SĐT</th><th>Ngày sinh</th><th>CCCD</th><th>Thường trú / Nơi ở</th><th>Ngân hàng · STK</th><th>Phụ cấp</th><th>Trạng thái</th></tr></thead><tbody>
+    ${list.map(x=>{ const v = x.v || {}, a = (siAllow || {})[x.u.id] || {}, miss = siMissing(v); return `<tr>
+      <td data-label="Nhân viên"><b>${escHtml(x.u.name)}</b><div class="lk-sub">${escHtml(x.u.role || '')}</div></td>
+      <td data-label="Họ tên · SĐT">${cell(v.fullName)}<div>${v.phone ? `<a href="tel:${escHtml(v.phone)}">${escHtml(v.phone)}</a>` : cell('')}</div>${v.emgName || v.emgPhone ? `<div class="lk-sub">Liên hệ: ${escHtml(v.emgName || '')} ${escHtml(v.emgPhone || '')}</div>` : ''}</td>
+      <td data-label="Ngày sinh">${v.birthday ? fmtDate(v.birthday) : cell('')}</td>
+      <td data-label="CCCD">${cell(v.cccd)}${v.cccdDate ? `<div class="lk-sub">cấp ${fmtDate(v.cccdDate)}</div>` : ''}</td>
+      <td data-label="Địa chỉ" style="max-width:220px;">${cell(v.homeAddr)}<div class="lk-sub">Ở: ${v.liveAddr ? escHtml(v.liveAddr) : '—'}</div></td>
+      <td data-label="Ngân hàng · STK">${cell(v.bankName)}<div>${cell(v.bankAcc)}</div><div class="lk-sub">${escHtml(v.bankOwner || '')}</div></td>
+      <td data-label="Phụ cấp"><input type="text" inputmode="numeric" style="width:100px;" placeholder="0đ" value="${a.amt ? fmtMoney(a.amt) : ''}" onchange="siSetAllow('${x.u.id}','amt',this.value)"><input type="text" style="width:130px; margin-top:4px;" placeholder="Ghi chú (xăng xe…)" value="${escHtml(a.note || '')}" onchange="siSetAllow('${x.u.id}','note',this.value)"></td>
+      <td data-label="Trạng thái">${!x.v ? '<span class="badge badge-warn">Chưa điền</span>' : miss.length ? `<span class="badge badge-warn" title="${escHtml(miss.join(', '))}">Thiếu ${miss.length}</span>` : '<span class="badge badge-ok">Đủ</span>'}${v.updatedAt ? `<div class="lk-sub">${new Date(v.updatedAt).toLocaleDateString('vi-VN')}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty-note">Không có ai</td></tr>'}
+    </tbody></table></div></div>`; }
 function pfVnDate(ms){ return new Date(Number(ms) + 7*3600000).toISOString().slice(0,10); }
 function pfCode(c){ return String(c||'').trim().toUpperCase().replace(/[.#$\[\]\/]/g,'_'); }
 function pfUnlock(){ askConfirmWithPin('Mở Giá vốn & Lợi nhuận', 'Phần này chỉ Quản lý xem được. Nhập mã PIN đăng nhập của bạn để mở (tự khoá lại sau 30 phút).', ()=>{ pfUnlockUntil = nowMs() + 30*60000; pfSub(); renderProfitPage(); }); }
@@ -16726,6 +16807,60 @@ function renderMyInvTodoBar(){
   el.style.display = '';
 }
 function goInvFilter(f){ goPage('invoices'); myInvFlowFilter = f; pagerPages.myInvoices = 1; renderInvoicesPage(); window.scrollTo(0,0); }
+/* 🔔 25/12: CHĂM LẠI KHÁCH CŨ — khách Sale đã chốt (bấm cọc) → sau 10 ngày và 30 ngày tự hiện "Nên chăm lại hôm nay" (nút ở trang Data được chia)
+   careCall/{uid}/{leadId}_{d10|d30} = {r: buy|later|noans|no, at, day, nc (số lần không nghe), next (hẹn lại ngày), ph, nm}
+   Không nhắc: đơn huỷ, khách đã mua đơn mới hơn (chỉ nhắc theo đơn GẦN NHẤT của SĐT). Mỗi mốc nhắc trong 15 ngày rồi tự hết hạn. Khách của người cũ bàn giao (careTo) cũng nhắc. */
+const CARE_STAGES = [{k: 'd10', days: 10, label: '10 ngày'}, {k: 'd30', days: 30, label: '30 ngày'}], CARE_WIN = 15;
+const CARE_RES = {buy: '🛒 Mua tiếp', later: '📅 Hẹn lại', noans: '📵 Không nghe', no: '🙅 Không có nhu cầu'};
+let careMap = {}, careUid = null, careRef = null, careAll = null;
+function careAttach(uid){ if(careUid === uid) return; if(careRef) try{ careRef.off(); }catch(e){} careUid = uid; careMap = {};
+  careRef = fbRoot.child('careCall/' + uid); careRef.on('value', sn=>{ careMap = sn.val() || {}; try{ const m = document.getElementById('careModal'); if(m && m.classList.contains('show')) careRender(); const q = document.getElementById('myLeadsQuota'); if(q && typeof renderMyLeads==='function' && currentPageIs('myLeads')) renderMyLeads(); }catch(e){} }); }
+function currentPageIs(pg){ const el = document.getElementById('page-' + pg); return !!el && el.style.display !== 'none'; }
+function careAddDays(d, n){ const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + n); return toLocalDateStr(t); }
+function careLeadsOf(uid){ const me = currentUser(); let L = (state.leads||[]).filter(l=>l && l.assignedTo===uid && l.status==='Đã chốt' && l.closedDate);
+  if(me && uid===me.id && myInheritedCache && myInheritedCache.uid===uid) L = L.concat(myInheritedCache.list.filter(l=>l.closedDate).map(l=>Object.assign({}, l, {careInherited: true})));
+  return L; }
+function careDue(uid, map, today){ map = map || {}; today = today || todayStr();
+  const cancel = new Set((state.invoices||[]).filter(i=>i && i.shopCancelled).map(i=>i.id)), last = {};
+  careLeadsOf(uid).forEach(l=>{ const ph = l.phoneNorm || normalizePhone(leadPhone(l)); if(!ph) return; const cur = last[ph]; if(!cur || l.closedDate > cur.closedDate) last[ph] = l; });
+  const out = [];
+  Object.values(last).forEach(l=>{ if(l.invoiceId && cancel.has(l.invoiceId)) return;
+    for(const st of CARE_STAGES){ const due = careAddDays(l.closedDate, st.days); if(today < due || today > careAddDays(due, CARE_WIN)) continue;
+      const key = l.id + '_' + st.k, r = map[key];
+      if(r && (r.r==='buy' || r.r==='no' || (r.r==='noans' && (r.nc||0) >= 2))) continue;
+      if(r && r.r==='later' && r.next && r.next > today) continue;
+      if(r && r.r==='noans' && r.day===today) continue;
+      out.push({l, st, due, key, r}); } });
+  return out.sort((a, b)=>a.due.localeCompare(b.due)); }
+function careBtnHtml(u){ try{ if(!goalHasOwn(u) || u.role==='mkt' || u.role==='mkt_manager') return ''; careAttach(u.id); renderMyInheritedClosed && myInheritedCache===null && renderMyInheritedClosed(u);
+  const n = careDue(u.id, careMap).length;
+  return ` <button class="btn-${n ? 'primary' : 'ghost'} btn-small" style="margin-left:6px;" onclick="careOpen()">🔔 Chăm lại khách cũ${n ? ` <b>(${n})</b>` : ''}</button>`; }catch(e){ console.warn('care', e); return ''; } }
+function careOpen(){ let m = document.getElementById('careModal'); if(!m){ m = document.createElement('div'); m.id = 'careModal'; m.className = 'modal-backdrop'; m.addEventListener('click', e=>{ if(e.target===m) m.classList.remove('show'); }); document.body.appendChild(m); }
+  m.classList.add('show'); careRender(); const me = currentUser(); if(me && me.role==='general_manager' && careAll===null){ careAll = {}; fbRoot.child('careCall').once('value').then(sn=>{ careAll = sn.val() || {}; careRender(); }).catch(()=>{}); } }
+function careRender(){ const m = document.getElementById('careModal'); if(!m) return; const me = currentUser(); if(!me) return;
+  const list = careDue(me.id, careMap), today = todayStr();
+  const row = x=>{ const l = x.l, ph = leadPhone(l), r = x.r;
+    return `<div class="card" style="margin:8px 0; padding:12px;">
+      <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><div><b>${escHtml(l.customerName || 'Khách')}</b> · <a href="tel:${escHtml(ph)}">${escHtml(ph)}</a> <span class="copy-icon" onclick="copyText('${escHtml(ph)}','Đã copy số điện thoại')">📋</span></div>
+        <span class="badge ${x.due < today ? 'badge-warn' : 'badge-ok'}">Mốc ${x.st.label}${x.due < today ? ' · quá ' + Math.round((Date.parse(today) - Date.parse(x.due)) / 864e5) + ' ngày' : ''}</span></div>
+      <div class="lk-sub" style="margin:4px 0 8px;">Chốt ${fmtDate(l.closedDate)}${l.closedAmount ? ' · ' + fmtMoney(l.closedAmount) + 'đ' : ''}${l.invoiceNumber ? ' · HĐ ' + escHtml(l.invoiceNumber) : ''}${l.careInherited ? ' · ♻️ khách cũ của ' + escHtml(l.careFromName || l.assignedToName || '') : ''}${r && r.r==='noans' ? ' · đã gọi không nghe ' + (r.nc||1) + ' lần' : ''}${r && r.r==='later' ? ' · hẹn lại hôm nay' : ''}</div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">${Object.entries(CARE_RES).map(([k, t])=>`<button class="btn-ghost btn-small" onclick="careMark('${x.key}','${k}')">${t}</button>`).join('')}</div></div>`; };
+  let mgr = '';
+  if(me.role==='general_manager'){ const all = careAll || {}, rows = state.users.filter(u=>(u.role==='staff' || u.role==='team_manager') && !u.loginBlocked && u.active!==false).map(u=>{
+      const mp = all[u.id] || {}, due = careDue(u.id, mp).length, rec = Object.values(mp), mon = today.slice(0, 7), done = rec.filter(r=>String(r.day||'').startsWith(mon)), buy = done.filter(r=>r.r==='buy').length;
+      return {n: u.name, due, done: done.length, buy}; }).filter(x=>x.due || x.done).sort((a, b)=>b.due - a.due);
+    mgr = `<h3 style="margin:16px 0 6px;">📊 Theo dõi các Sale (tháng ${today.slice(5, 7)})</h3>${careAll===null || !Object.keys(careAll).length && careAll ? '' : ''}<div class="table-wrap"><table><thead><tr><th>Sale</th><th>Đang đến hạn</th><th>Đã gọi (tháng)</th><th>Mua tiếp</th><th>Tỉ lệ mua lại</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${escHtml(x.n)}</td><td>${x.due ? `<b style="color:var(--warn,#ffb347);">${x.due}</b>` : 0}</td><td>${x.done}</td><td>${x.buy}</td><td>${x.done ? Math.round(x.buy * 100 / x.done) + '%' : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="empty-note">Chưa có dữ liệu</td></tr>'}</tbody></table></div>`; }
+  m.innerHTML = `<div class="modal" style="max-width:720px; width:100%; max-height:92vh; overflow-y:auto;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><h2 style="margin:0;">🔔 Chăm lại khách cũ</h2><button class="btn-ghost btn-small" onclick="document.getElementById('careModal').classList.remove('show')">Đóng</button></div>
+    <p class="lk-sub" style="margin:6px 0 10px;">Khách bạn đã chốt được <b>10 ngày</b> và <b>30 ngày</b> — lúc khách vừa dùng hàng, dễ mua thêm / giới thiệu bạn bè. Gọi / nhắn xong bấm kết quả. Đơn mua tiếp lên hoá đơn như bình thường (tính doanh số cho bạn). Không tính vào 50 data/ngày.</p>
+    ${list.length ? list.map(row).join('') : '<div class="empty-note" style="padding:16px; text-align:center;">🎉 Hôm nay không có khách nào cần chăm lại</div>'}
+    ${mgr}</div>`; }
+function careMark(key, r){ const me = currentUser(); if(!me) return; const today = todayStr(), cur = careMap[key] || {};
+  const save = extra=>fbRoot.child(`careCall/${me.id}/${key}`).set(Object.assign({r, at: nowMs(), day: today, nc: (cur.nc||0) + (r==='noans' ? 1 : 0)}, extra || {})).then(()=>showToast('✅ Đã lưu kết quả chăm lại')).catch(()=>showToast('Chưa lưu được — kiểm tra mạng'));
+  if(r==='later'){ const d = prompt('Hẹn gọi lại ngày nào? (dd/mm, mặc định 3 ngày nữa)', ''); if(d===null) return; let next = careAddDays(today, 3); const mm = String(d).match(/(\d{1,2})\s*[\/\-.]\s*(\d{1,2})/);
+    if(mm){ const y = today.slice(0, 4), cand = `${y}-${String(mm[2]).padStart(2, '0')}-${String(mm[1]).padStart(2, '0')}`; next = cand < today ? `${Number(y) + 1}${cand.slice(4)}` : cand; }
+    return save({next}); }
+  save(); }
 /* 25/12: ô "Hôm nay: x/50" — chỉ đếm data chia thường (giống máy chia: bỏ data thưởng 🎡, data bàn giao, khách chăm sóc lại giao thẳng) */
 function leadQuotaBadge(list){ const isPrio = l=>l.luckyPrio, isRc = l=>!l.luckyPrio && (l.handedFrom || l.recareDirect); const b = list.filter(isPrio).length, r = list.filter(isRc).length, n = list.length - b - r;
   return `<span class="badge ${n>=DAILY_LEAD_CAP?'badge-warn':'badge-ok'}">Hôm nay: ${n}/${DAILY_LEAD_CAP}${b ? ` + ${b} thưởng 🎡` : ''}${r ? ` + ${r} chăm lại ♻️` : ''}</span>`; }
@@ -16789,7 +16924,7 @@ function renderMyLeads(){
   let allMyLeads = state.leads.filter(l=>l.assignedTo===user.id).sort((a,b)=>b.assignedAt-a.assignedAt);
 
   document.getElementById('myLeadsQuota').innerHTML =
-    leadQuotaBadge(myLeadsToday) + recallSummaryBadge(user.id);
+    leadQuotaBadge(myLeadsToday) + recallSummaryBadge(user.id) + careBtnHtml(user);
 
   if(document.getElementById('myLeadsStatsByDay').style.display !== 'none'){
     renderMyLeadsStatsByDay(allMyLeads);
@@ -19542,7 +19677,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-25c';
+const APP_BUILD = '2026-12-25e';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -20478,6 +20613,7 @@ function goPage(pageId){
   try{ updateGoalRemindBar(); }catch(e){ console.error(e); }
   if(pageId==='goals') renderGoalsPage();
   if(pageId==='profit'){ try{ renderProfitPage(); }catch(e){ console.error(e); } }
+  if(pageId==='staff'){ try{ renderStaffPage(); }catch(e){ console.error(e); } }
   if(pageId==='expenses'){ try{ renderExpensesPage(); }catch(e){ console.error(e); } }
   if(pageId==='mgrRecare'){ try{ renderRecarePage(); }catch(e){ console.error(e); } }
   if(pageId==='mgrLoyal'){ try{ renderMgrLoyal(); }catch(e){ console.error(e); } }

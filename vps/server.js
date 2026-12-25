@@ -53,7 +53,7 @@ crm.init(store, DATA_DIR);
 const iclock = require('./iclock'); // ⏰ máy chấm công SenseFace 2A gửi thẳng từng lần chấm (giao thức PUSH)
 iclock.init(store);
 const viewscrape = require('./viewscrape'); // 👁 21/12: tự lấy lượt xem link bài đăng MKT (TikTok / Facebook)
-require('./fbgraph').init(DATA_DIR, store); require('./channelscan').init(store); require('./costsnap').init(store); /* 💰 23/12: chốt giá vốn từng hoá đơn */ require('./photomig').init(store, FILES_DIR, rel => `https://${PUBLIC_HOST}/files/${rel}?t=${fileTok(rel)}`); /* 🖼️ 22/12: chuyển ảnh base64 cũ ra file (bật: system/photoMigOn) */ // 📥 22/12: gợi ý bài mới trên kênh phụ trách của MKT // 🔗 21/12: mã Trang Facebook (file riêng, không nằm trong dữ liệu app)
+require('./fbgraph').init(DATA_DIR, store); require('./channelscan').init(store); require('./costsnap').init(store); require('./staffbday').init(store); /* 🎂 25/12: quà sinh nhật */ /* 💰 23/12: chốt giá vốn từng hoá đơn */ require('./photomig').init(store, FILES_DIR, rel => `https://${PUBLIC_HOST}/files/${rel}?t=${fileTok(rel)}`); /* 🖼️ 22/12: chuyển ảnh base64 cũ ra file (bật: system/photoMigOn) */ // 📥 22/12: gợi ý bài mới trên kênh phụ trách của MKT // 🔗 21/12: mã Trang Facebook (file riêng, không nằm trong dữ liệu app)
 viewscrape.init(store);
 const automgr = require('./automgr'); // 🤖 máy quản lý ảo: xoay team 7:35, phạt báo cáo, chia data từ 8:00 (autoMgr/mode: off|shadow|on)
 automgr.init(store);
@@ -67,7 +67,7 @@ const START = Date.now();
 const TOKEN_KEY = crypto.createHash('sha256').update('token:' + ADMIN_KEY).digest();
 const b64u = b => Buffer.from(b).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 function signToken(uid, role, days = 30) { const body = b64u(JSON.stringify({uid, r: role, exp: Date.now() + days * 86400000})); return body + '.' + b64u(crypto.createHmac('sha256', TOKEN_KEY).update(body).digest()); }
-const PRIVATE_COST = new Set(['productCosts', 'invoiceCosts', 'productCostLog', 'costViewers']);
+const PRIVATE_COST = new Set(['productCosts', 'invoiceCosts', 'productCostLog', 'costViewers', 'staffAllow']); /* 25/12: + phụ cấp nhân viên */
 // 23/12: CHỈ người có tên trong costViewers (anh Thiện, thảo lớn, chính) — không phải mọi Quản lý chung; danh sách này cũng chỉ chính họ sửa được
 const canCost = sess => !!(sess && sess.uid && store.get('costViewers/' + sess.uid) === true);
 function verifyToken(t) {
@@ -267,7 +267,11 @@ wss.on('connection', (ws, req) => {
       if (!sess.uid) return out({t: 'r', id: m.id, ok: false, err: 'permission_denied'}); // như Rules: auth != null
       { /* 🔒 23/12: GIÁ VỐN / LỢI NHUẬN — chỉ Quản lý chung (hoặc tài khoản được bật canViewCost) mới đọc/ghi; người khác không đọc được cả gốc dữ liệu */
         const top = C.splitPath(m.p || '')[0] || '';
-        if ((m.t === 'g' || m.t === 'l' || m.t === 'w' || m.t === 'x') && (PRIVATE_COST.has(top) || (!top && (m.t === 'g' || m.t === 'l')) || (m.t === 'w' && (m.w || []).some(x => Array.isArray(x) && PRIVATE_COST.has(C.splitPath(x[0] || '')[0] || '')))) && !canCost(sess)) return out({t: 'r', id: m.id, ok: false, err: 'permission_denied'}); }
+        if ((m.t === 'g' || m.t === 'l' || m.t === 'w' || m.t === 'x') && (PRIVATE_COST.has(top) || (!top && (m.t === 'g' || m.t === 'l')) || (m.t === 'w' && (m.w || []).some(x => Array.isArray(x) && PRIVATE_COST.has(C.splitPath(x[0] || '')[0] || '')))) && !canCost(sess)) return out({t: 'r', id: m.id, ok: false, err: 'permission_denied'});
+        /* 🪪 25/12: THÔNG TIN NHÂN VIÊN staffInfo/{uid} (CCCD, STK, địa chỉ…) — chỉ CHÍNH bạn đó đọc/ghi phần của mình; người trong costViewers xem được tất cả */
+        const siBad = p => { const a = C.splitPath(p || ''); return a[0] === 'staffInfo' && a[1] !== sess.uid; };
+        if ((m.t === 'g' || m.t === 'l' || m.t === 'x') && siBad(m.p) && !canCost(sess)) return out({t: 'r', id: m.id, ok: false, err: 'permission_denied'});
+        if (m.t === 'w' && (m.w || []).some(x => Array.isArray(x) && siBad(x[0])) && !canCost(sess)) return out({t: 'r', id: m.id, ok: false, err: 'permission_denied'}); }
       // 🏷️ 15/12: CHẶN APP BẢN CŨ GHI DỮ LIỆU — bản < system/minBuild (hoặc không gửi số bản = app quá cũ) → từ chối ghi, báo app tự tải lại · đọc vẫn cho
       if ((m.t === 'w' || m.t === 'x') && C.buildLt(sess.build, store.get('system/minBuild'))) { if (!sess.oldWarned || Date.now() - sess.oldWarned > 60000) { sess.oldWarned = Date.now(); console.log('[ws] chặn bản cũ ghi', sess.uid, sess.build || '(không rõ)'); try { store.set(`system/oldBuildHits/${sess.uid}`, {b: sess.build || '', at: Date.now(), p: m.t === 'x' ? m.p : ((m.w || [])[0] || [])[0] || ''}, 'sys'); } catch (e) {} } out({t: 'old', min: store.get('system/minBuild')}); return out({t: 'r', id: m.id, ok: false, err: 'old_build'}); }
       if (m.t === 'l') { if (sess.L.has(m.q)) store.removeListener(sess.L.get(m.q)); const L = {path: m.p, q: m.o || null, qid: m.q, send: out}; sess.L.set(m.q, L); store.addListener(L); return; }
