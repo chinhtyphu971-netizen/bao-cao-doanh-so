@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-25n';
+window.__APP_BUILD = '2026-12-25o';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14978,7 +14978,7 @@ document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ const el = docum
 const SI_FIELDS = [['fullName','Họ và tên đầy đủ','text',1],['phone','SĐT cá nhân (số riêng của bạn — không phải số Zalo công ty)','tel',1],['birthday','Ngày sinh','date',1],['cccd','Số CCCD (12 số)','text',1],['cccdDate','Ngày cấp CCCD','date',0],
   ['homeAddr','Địa chỉ thường trú (theo CCCD)','text',1],['liveAddr','Nơi ở hiện tại (để xét phụ cấp đi lại)','text',1],['kmToWork','Số km từ nơi ở hiện tại đến công ty','number',1],['gmail','Gmail','email',1],
   ['emgName','Người liên hệ khi cần (tên, quan hệ)','text',0],['emgPhone','SĐT người liên hệ','tel',0]];
-let siMine = null, siAll = null, siAllow = null, siSubbed = false, siFilter = 'all', siBannerShown = false;
+let siMine = null, siAll = null, siAllow = null, siSubbed = false, siFilter = 'all', siBannerShown = false, siSearch = '';
 function siMissing(v){ v = v || {}; return SI_FIELDS.filter(f=>f[3] && !String(v[f[0]]||'').trim()).map(f=>f[1]).concat(SI_ID_SIDES.filter(([k])=>!(v[k] && v[k].url)).map(([, l])=>'Ảnh CCCD ' + l)).concat(v.bankQr && v.bankQr.url ? [] : ['Ảnh mã QR chuyển khoản']); }
 const SI_ID_SIDES = [['idFront', 'mặt trước'], ['idBack', 'mặt sau']];
 const SI_PHOTO_NAME = {idFront: 'CCCD mặt trước', idBack: 'CCCD mặt sau', bankQr: 'mã QR chuyển khoản'}; /* 💳 25/12: + ảnh mã QR chuyển khoản (chụp màn hình QR trong app ngân hàng) */
@@ -15058,16 +15058,18 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
   const isMiss = x=>x.u.role!=='general_manager' && x.u.role!=='packer' && siMissing(x.v).length > 0, isBday = x=>x.v && x.v.birthday && x.v.birthday.slice(5, 7)===mon;
   /* 🎂 25/12: sắp theo ngày sinh — người sinh THÁNG NÀY lên đầu (theo ngày), rồi tháng sau, tháng sau nữa… · chưa điền ngày sinh xuống cuối */
   const curM = Number(mon), bKey = x=>{ const b = x.v && x.v.birthday; if(!b) return 9999; const m = Number(b.slice(5, 7)), d = Number(b.slice(8, 10)); return ((m - curM + 12) % 12) * 100 + d; };
-  const list = all.filter(siFilter==='miss' ? isMiss : siFilter==='bday' ? isBday : ()=>true).sort((a, b)=>bKey(a) - bKey(b) || String(a.u.name).localeCompare(String(b.u.name), 'vi'));
+  const q = siSearch.trim().toLowerCase(), qd = q.replace(/\D/g, ''), siHit = x=>{ if(!q) return true; const v = x.v || {}; return [x.u.name, v.fullName, v.gmail].some(t=>String(t||'').toLowerCase().includes(q)) || (qd.length >= 3 && [v.phone, v.cccd].some(t=>String(t||'').includes(qd))); };
+  const list = all.filter(siFilter==='miss' ? isMiss : siFilter==='bday' ? isBday : ()=>true).filter(siHit).sort((a, b)=>bKey(a) - bKey(b) || String(a.u.name).localeCompare(String(b.u.name), 'vi'));
   const soon = all.map(x=>({x, d: siBdayDays(x.v && x.v.birthday, today)})).filter(o=>o.d!==null && o.d <= 7).sort((a, b)=>a.d - b.d);
   const chip = (k, l, n)=>`<div class="chip ${siFilter===k ? 'selected' : ''}" onclick="siFilter='${k}'; renderStaffPage()">${l} (${n})</div>`;
   const cell = v=>v ? escHtml(v) : '<span style="color:#ff8a80;">—</span>';
   box.innerHTML = `<div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><div class="chip-row" style="margin:0;">${chip('all', 'Tất cả', all.length)}${chip('miss', '⚠️ Thiếu thông tin', all.filter(isMiss).length)}${chip('bday', '🎂 Sinh nhật tháng ' + mon, all.filter(isBday).length)}</div>
-      <div><button class="btn-ghost btn-small" onclick="siExport()">📤 Xuất Excel</button> <button class="btn-ghost btn-small" onclick="pfUnlockUntil=0; renderStaffPage()">🔒 Khoá</button></div></div>
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;"><input id="siSearchBox" type="search" placeholder="🔍 Tìm tên, SĐT, CCCD…" value="${escHtml(siSearch)}" style="width:210px; height:32px;" oninput="siSearch=this.value; clearTimeout(window.__siT); window.__siT=setTimeout(()=>{ renderStaffPage(); const i=document.getElementById('siSearchBox'); if(i){ i.focus(); const n=i.value.length; i.setSelectionRange(n,n); } }, 250)"><button class="btn-ghost btn-small" onclick="siExport()">📤 Xuất Excel</button> <button class="btn-ghost btn-small" onclick="pfUnlockUntil=0; renderStaffPage()">🔒 Khoá</button></div></div>
     ${soon.length ? `<p class="loyal-alert" style="margin:10px 0 0;">🎂 Sinh nhật 7 ngày tới: ${soon.map(o=>`<b>${escHtml(o.x.u.name)}</b> ${o.x.v.birthday.slice(8, 10)}/${o.x.v.birthday.slice(5, 7)}${o.d===0 ? ' (hôm nay)' : o.d===1 ? ' (mai)' : ''}`).join(' · ')}</p>` : ''}
-    <div style="margin-top:10px;"><table class="si-table" style="table-layout:fixed; width:100%;"><colgroup><col style="width:11%"><col style="width:13%"><col style="width:8%"><col style="width:12%"><col style="width:17%"><col style="width:6%"><col style="width:14%"><col style="width:12%"><col style="width:7%"></colgroup><thead><tr><th>Nhân viên</th><th>Họ tên · SĐT cá nhân</th><th>Ngày sinh</th><th>CCCD</th><th>Thường trú / Nơi ở</th><th>Km tới cty</th><th>Gmail · QR chuyển khoản</th><th>Phụ cấp</th><th>Trạng thái</th></tr></thead><tbody>
-    ${list.map(x=>{ const v = x.v || {}, a = (siAllow || {})[x.u.id] || {}, miss = siMissing(v); return `<tr>
+    <div style="margin-top:10px;"><table class="si-table" style="table-layout:fixed; width:100%;"><colgroup><col style="width:3.5%"><col style="width:10.5%"><col style="width:13%"><col style="width:8%"><col style="width:11%"><col style="width:16%"><col style="width:6%"><col style="width:14%"><col style="width:11%"><col style="width:7%"></colgroup><thead><tr><th>#</th><th>Nhân viên</th><th>Họ tên · SĐT cá nhân</th><th>Ngày sinh</th><th>CCCD</th><th>Thường trú / Nơi ở</th><th>Km tới cty</th><th>Gmail · QR chuyển khoản</th><th>Phụ cấp</th><th>Trạng thái</th></tr></thead><tbody>
+    ${list.map((x, ix)=>{ const v = x.v || {}, a = (siAllow || {})[x.u.id] || {}, miss = siMissing(v); return `<tr>
+      <td data-label="#" style="text-align:center; color:var(--ink-soft);">${ix + 1}</td>
       <td data-label="Nhân viên"><b>${escHtml(x.u.name)}</b><div class="lk-sub">${escHtml(roleLabel(x.u.role) || '')}</div></td>
       <td data-label="Họ tên · SĐT">${cell(v.fullName)}<div>${v.phone ? `<a href="tel:${escHtml(v.phone)}" style="color:#8fd0ff; font-weight:600;">${escHtml(v.phone)}</a>` : cell('')}</div>${v.emgName || v.emgPhone ? `<div class="lk-sub">Liên hệ: ${escHtml(v.emgName || '')} ${escHtml(v.emgPhone || '')}</div>` : ''}</td>
       <td data-label="Ngày sinh">${v.birthday ? (isBday(x) ? `<b style="color:#ffb347;">🎂 ${fmtDate(v.birthday)}</b>` : fmtDate(v.birthday)) : cell('')}</td>
@@ -15076,7 +15078,7 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
       <td data-label="Km tới cty" style="text-align:center; white-space:nowrap;">${v.kmToWork ? `<b>${escHtml(v.kmToWork)}</b> km` : cell('')}</td>
       <td data-label="Gmail · QR">${v.gmail ? `<a href="mailto:${escHtml(v.gmail)}" style="color:#8fd0ff; word-break:break-all;">${escHtml(v.gmail)}</a>` : cell('')}<br>${v.bankQr && v.bankQr.url ? `<a href="javascript:void 0" onclick="siView(this.dataset.u)" data-u="${escHtml(v.bankQr.url)}" title="Mã QR chuyển khoản"><img src="${escHtml(v.bankQr.url)}" style="width:52px; height:52px; object-fit:cover; border-radius:4px; margin-top:4px;"></a>` : '<span class="badge badge-warn">QR ✗</span>'}</td>
       <td data-label="Phụ cấp"><input type="text" inputmode="numeric" style="width:100%;" placeholder="0đ" value="${a.amt ? fmtMoney(a.amt) : ''}" onchange="siSetAllow('${x.u.id}','amt',this.value)"><input type="text" style="width:100%; margin-top:4px;" placeholder="Ghi chú (xăng xe…)" value="${escHtml(a.note || '')}" onchange="siSetAllow('${x.u.id}','note',this.value)"></td>
-      <td data-label="Trạng thái">${x.u.role==='general_manager' && (!x.v || miss.length) ? '<span class="badge" title="Quản lý chung không bắt buộc">Không bắt buộc</span>' : !x.v ? '<span class="badge badge-warn">Chưa điền</span>' : miss.length ? `<span class="badge badge-warn" title="${escHtml(miss.join(', '))}">Thiếu ${miss.length}</span>` : '<span class="badge badge-ok">Đủ</span>'}${v.updatedAt ? `<div class="lk-sub">${new Date(v.updatedAt).toLocaleDateString('vi-VN')}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="9" class="empty-note">Không có ai</td></tr>'}
+      <td data-label="Trạng thái">${x.u.role==='general_manager' && (!x.v || miss.length) ? '<span class="badge" title="Quản lý chung không bắt buộc">Không bắt buộc</span>' : !x.v ? '<span class="badge badge-warn">Chưa điền</span>' : miss.length ? `<span class="badge badge-warn" title="${escHtml(miss.join(', '))}">Thiếu ${miss.length}</span>` : '<span class="badge badge-ok">Đủ</span>'}${v.updatedAt ? `<div class="lk-sub">${new Date(v.updatedAt).toLocaleDateString('vi-VN')}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="10" class="empty-note">${q ? 'Không tìm thấy ai khớp «' + escHtml(siSearch) + '»' : 'Không có ai'}</td></tr>'}
     </tbody></table></div></div>`; }
 function pfVnDate(ms){ return new Date(Number(ms) + 7*3600000).toISOString().slice(0,10); }
 function pfCode(c){ return String(c||'').trim().toUpperCase().replace(/[.#$\[\]\/]/g,'_'); }
@@ -19718,7 +19720,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-25n';
+const APP_BUILD = '2026-12-25o';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
