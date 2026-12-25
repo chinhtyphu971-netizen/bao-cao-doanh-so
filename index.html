@@ -14973,15 +14973,30 @@ const SI_FIELDS = [['fullName','Họ và tên đầy đủ','text',1],['phone','
   ['homeAddr','Địa chỉ thường trú (theo CCCD)','text',1],['liveAddr','Nơi ở hiện tại (để xét phụ cấp đi lại)','text',1],['bankName','Ngân hàng','text',1],['bankAcc','Số tài khoản','text',1],['bankOwner','Tên chủ tài khoản','text',1],
   ['emgName','Người liên hệ khi cần (tên, quan hệ)','text',0],['emgPhone','SĐT người liên hệ','tel',0]];
 let siMine = null, siAll = null, siAllow = null, siSubbed = false, siFilter = 'all', siBannerShown = false;
-function siMissing(v){ v = v || {}; return SI_FIELDS.filter(f=>f[3] && !String(v[f[0]]||'').trim()).map(f=>f[1]); }
+function siMissing(v){ v = v || {}; return SI_FIELDS.filter(f=>f[3] && !String(v[f[0]]||'').trim()).map(f=>f[1]).concat(SI_ID_SIDES.filter(([k])=>!(v[k] && v[k].url)).map(([, l])=>'Ảnh CCCD ' + l)); }
+const SI_ID_SIDES = [['idFront', 'mặt trước'], ['idBack', 'mặt sau']];
+/* 📸 ảnh 2 mặt CCCD (bắt buộc) → file trên VPS staffId/<uid>/… (máy chủ chỉ cho chính bạn đó tải lên), link có mã bí mật chỉ nằm trong staffInfo (đã khoá) */
+function siIdPick(side){ const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment'); inp.onchange = ()=>{ const f = inp.files && inp.files[0]; if(f) siIdUpload(side, f); }; inp.click(); }
+function siIdUpload(side, f){ const me = currentUser(); if(!me) return; const box = document.getElementById('si_' + side + '_box'); if(box) box.innerHTML = '⏳ Đang tải ảnh lên…';
+  const rd = new FileReader(); rd.onload = ()=>{ const img = new Image(); img.onload = async ()=>{ try{ const sc = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      let q = 0.82, data = cv.toDataURL('image/jpeg', q); while(data.length > 700000 && q > 0.4){ q -= 0.08; data = cv.toDataURL('image/jpeg', q); }
+      const r = await stgUpload(`staffId/${me.id}/${side}_${nowMs()}.jpg`, data); const old = (siMine || {})[side];
+      await fbRoot.child(`staffInfo/${me.id}/${side}`).set({url: r.url, sp: r.sp, b: r.b || 'vps', at: nowMs()}); siMine = Object.assign({}, siMine, {[side]: {url: r.url, sp: r.sp, at: nowMs()}});
+      if(old && old.sp){ try{ const st = stgOf(old.b || stgBucket || STG_BUCKETS[0]); if(st) st.ref(old.sp).delete().catch(()=>{}); }catch(e){} }
+      showToast('📸 Đã lưu ảnh CCCD ' + (side==='idFront' ? 'mặt trước' : 'mặt sau')); if(box) box.innerHTML = siIdThumb(siMine[side]); siCheckDone(); }
+    catch(e){ console.error(e); if(box) box.innerHTML = '<span style="color:#ff8a80;">Chưa tải được ảnh — kiểm tra mạng rồi chụp lại</span>'; } }; img.onerror = ()=>{ if(box) box.innerHTML = '<span style="color:#ff8a80;">File không phải ảnh</span>'; }; img.src = rd.result; }; rd.readAsDataURL(f); }
+function siIdThumb(p){ return p && p.url ? `<a href="${escHtml(p.url)}" target="_blank"><img src="${escHtml(p.url)}" style="max-width:100%; max-height:140px; border-radius:8px; display:block;"></a>` : '<span class="lk-sub">Chưa có ảnh</span>'; }
+function siCheckDone(){ if(!siMissing(siMine).length){ const b = document.getElementById('siBanner'); if(b) b.remove(); } }
 function siOpenMine(){ const me = currentUser(); if(!me) return; let m = document.getElementById('siModal'); if(!m){ m = document.createElement('div'); m.id = 'siModal'; m.className = 'modal-backdrop'; m.addEventListener('click', e=>{ if(e.target===m) m.classList.remove('show'); }); document.body.appendChild(m); }
   m.innerHTML = '<div class="modal" style="max-width:560px; width:100%;"><div class="empty-note">⏳ Đang tải…</div></div>'; m.classList.add('show');
   fbRoot.child('staffInfo/' + me.id).once('value').then(sn=>{ siMine = sn.val() || {}; const v = siMine;
     m.innerHTML = `<div class="modal" style="max-width:560px; width:100%; max-height:92vh; overflow-y:auto;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><h2 style="margin:0;">🪪 Thông tin của tôi</h2><button class="btn-ghost btn-small" onclick="document.getElementById('siModal').classList.remove('show')">Đóng</button></div>
-      <p class="lk-sub" style="margin:6px 0 12px;">Để công ty làm lương, chuyển khoản, xét phụ cấp và chúc mừng sinh nhật bạn 🎂. <b>Chỉ bạn và Quản lý (anh Thiện, chị Thảo, anh Chính) xem được.</b> Mục có * là bắt buộc.</p>
+      <p class="lk-sub" style="margin:6px 0 12px;">Để công ty làm lương, chuyển khoản, xét phụ cấp và chúc mừng sinh nhật bạn 🎂. <b>Chỉ bạn và Quản lý (anh Thiện, chị Thảo, anh Chính) xem được.</b> Mục có * là bắt buộc, gồm cả <b>ảnh chụp 2 mặt CCCD</b>.</p>
       ${SI_FIELDS.map(([k, l, t, req])=>`<div class="field" style="margin-bottom:8px;"><label>${l}${req ? ' *' : ''}</label><input id="si_${k}" type="${t}" value="${escHtml(v[k] || (k==='phone' ? (me.zaloPhone || '') : ''))}" ${t==='tel' ? 'inputmode="numeric"' : ''}></div>`).join('')}
-      <button class="btn-primary" style="width:100%; margin-top:8px;" onclick="siSaveMine()">💾 Lưu thông tin</button>
+      <div class="field" style="margin:10px 0 4px;"><label>📸 Ảnh chụp 2 mặt CCCD *</label></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">${SI_ID_SIDES.map(([k, l])=>`<div style="border:1px dashed var(--line,#445); border-radius:10px; padding:8px; text-align:center;"><div style="font-weight:600; margin-bottom:6px;">Mặt ${l.replace('mặt ', '')}</div><div id="si_${k}_box" style="min-height:60px;">${siIdThumb(v[k])}</div><button class="btn-ghost btn-small" style="margin-top:6px;" onclick="siIdPick('${k}')">${v[k] && v[k].url ? '🔄 Chụp lại' : '📷 Chụp / chọn ảnh'}</button></div>`).join('')}</div>
+      <button class="btn-primary" style="width:100%; margin-top:12px;" onclick="siSaveMine()">💾 Lưu thông tin</button>
       ${v.updatedAt ? `<div class="lk-sub" style="margin-top:6px; text-align:center;">Cập nhật lần cuối: ${new Date(v.updatedAt).toLocaleString('vi-VN')}</div>` : ''}</div>`; })
   .catch(()=>{ m.innerHTML = '<div class="modal"><div class="empty-note">Chưa tải được — kiểm tra mạng rồi thử lại.</div></div>'; }); }
 function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
@@ -14992,7 +15007,7 @@ function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
   if(v.bankAcc && !/^\d{5,20}$/.test(dg(v.bankAcc))) return showToast('Số tài khoản chỉ gồm số (5–20 số)');
   if(v.birthday && (v.birthday < '1950-01-01' || v.birthday > todayStr())) return showToast('Ngày sinh chưa đúng');
   v.phone = dg(v.phone); v.cccd = dg(v.cccd); v.bankAcc = dg(v.bankAcc); v.emgPhone = dg(v.emgPhone); v.bankOwner = v.bankOwner.toUpperCase();
-  Object.keys(v).forEach(k=>{ if(!v[k]) v[k] = null; }); v.name = me.name || ''; v.updatedAt = nowMs();
+  Object.keys(v).forEach(k=>{ if(!v[k]) v[k] = null; }); v.name = me.name || ''; v.updatedAt = nowMs(); SI_ID_SIDES.forEach(([k])=>{ if(siMine && siMine[k]) v[k] = siMine[k]; }); /* giữ ảnh CCCD đã tải */
   fbRoot.child('staffInfo/' + me.id).set(v).then(()=>{ siMine = v; const miss = siMissing(v); showToast(miss.length ? `💾 Đã lưu · còn thiếu: ${miss.join(', ')}` : '✅ Đã lưu đủ thông tin — cảm ơn bạn!');
     if(!miss.length){ const b = document.getElementById('siBanner'); if(b) b.remove(); document.getElementById('siModal').classList.remove('show'); } }).catch(e=>showToast('Chưa lưu được: ' + (e && e.message || e))); }
 function siFloatCard(id, html){ let el = document.getElementById(id); if(!el){ el = document.createElement('div'); el.id = id; el.style.cssText = 'position:fixed; left:12px; z-index:9700; max-width:340px; background:var(--card,#1d2433); border:1px solid rgba(255,179,71,.6); border-radius:12px; padding:10px 12px; font-size:13px; line-height:1.45; box-shadow:0 6px 18px rgba(0,0,0,.35);'; document.body.appendChild(el); }
@@ -15013,7 +15028,7 @@ function siSetAllow(uid, field, val){ const me = currentUser(); if(!canCostUser(
   const cur = Object.assign({}, (siAllow || {})[uid] || {}); if(field==='amt') cur.amt = Math.round(Number(String(val).replace(/[^\d]/g, '')) || 0); else cur.note = String(val || '').slice(0, 200);
   cur.by = me.name || ''; cur.at = nowMs(); fbRoot.child('staffAllow/' + uid).set(cur.amt || cur.note ? cur : null).then(()=>showToast('💾 Đã lưu phụ cấp')).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
 function siExport(){ const rows = siRows().map(x=>{ const v = x.v || {}, a = (siAllow || {})[x.u.id] || {}; const o = {'Nhân viên (app)': x.u.name, 'Vai trò': x.u.role};
-    SI_FIELDS.forEach(([k, l])=>{ o[l] = (k==='birthday' || k==='cccdDate') && v[k] ? fmtDate(v[k]) : (v[k] || ''); }); o['Phụ cấp'] = a.amt || ''; o['Ghi chú phụ cấp'] = a.note || ''; return o; });
+    SI_FIELDS.forEach(([k, l])=>{ o[l] = (k==='birthday' || k==='cccdDate') && v[k] ? fmtDate(v[k]) : (v[k] || ''); }); o['Ảnh CCCD mặt trước'] = (v.idFront && v.idFront.url) || ''; o['Ảnh CCCD mặt sau'] = (v.idBack && v.idBack.url) || ''; o['Phụ cấp'] = a.amt || ''; o['Ghi chú phụ cấp'] = a.note || ''; return o; });
   const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ho so nhan vien'); XLSX.writeFile(wb, 'Ho so nhan vien ' + todayStr() + '.xlsx'); }
 function siRows(){ return state.users.filter(u=>!u.loginBlocked && u.active!==false).map(u=>({u, v: (siAll || {})[u.id] || null})).sort((a, b)=>String(a.u.name).localeCompare(String(b.u.name), 'vi')); }
 function renderStaffPage(){ const box = document.getElementById('staffBox'); if(!box) return; const me = currentUser();
@@ -15035,7 +15050,7 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
       <td data-label="Nhân viên"><b>${escHtml(x.u.name)}</b><div class="lk-sub">${escHtml(x.u.role || '')}</div></td>
       <td data-label="Họ tên · SĐT">${cell(v.fullName)}<div>${v.phone ? `<a href="tel:${escHtml(v.phone)}">${escHtml(v.phone)}</a>` : cell('')}</div>${v.emgName || v.emgPhone ? `<div class="lk-sub">Liên hệ: ${escHtml(v.emgName || '')} ${escHtml(v.emgPhone || '')}</div>` : ''}</td>
       <td data-label="Ngày sinh">${v.birthday ? fmtDate(v.birthday) : cell('')}</td>
-      <td data-label="CCCD">${cell(v.cccd)}${v.cccdDate ? `<div class="lk-sub">cấp ${fmtDate(v.cccdDate)}</div>` : ''}</td>
+      <td data-label="CCCD">${cell(v.cccd)}${v.cccdDate ? `<div class="lk-sub">cấp ${fmtDate(v.cccdDate)}</div>` : ''}<div style="display:flex; gap:4px; margin-top:4px;">${SI_ID_SIDES.map(([k, l])=>v[k] && v[k].url ? `<a href="${escHtml(v[k].url)}" target="_blank" title="Ảnh ${l}"><img src="${escHtml(v[k].url)}" style="width:56px; height:38px; object-fit:cover; border-radius:4px;"></a>` : `<span class="badge badge-warn" title="Thiếu ảnh ${l}">${l==='mặt trước' ? 'Trước' : 'Sau'} ✗</span>`).join('')}</div></td>
       <td data-label="Địa chỉ" style="max-width:220px;">${cell(v.homeAddr)}<div class="lk-sub">Ở: ${v.liveAddr ? escHtml(v.liveAddr) : '—'}</div></td>
       <td data-label="Ngân hàng · STK">${cell(v.bankName)}<div>${cell(v.bankAcc)}</div><div class="lk-sub">${escHtml(v.bankOwner || '')}</div></td>
       <td data-label="Phụ cấp"><input type="text" inputmode="numeric" style="width:100px;" placeholder="0đ" value="${a.amt ? fmtMoney(a.amt) : ''}" onchange="siSetAllow('${x.u.id}','amt',this.value)"><input type="text" style="width:130px; margin-top:4px;" placeholder="Ghi chú (xăng xe…)" value="${escHtml(a.note || '')}" onchange="siSetAllow('${x.u.id}','note',this.value)"></td>

@@ -166,10 +166,13 @@ async function handleUpload(req, res) {
   let body; try { body = await readJson(req, 25 * 1024 * 1024); } catch (e) { return send(res, 400, {error: 'Ảnh không hợp lệ'}); }
   const rel = safeRel(body.path || ''); const m = /^data:([\w/+.-]+);base64,(.+)$/s.exec(String(body.dataUrl || ''));
   if (!rel || !m) return send(res, 400, {error: 'Thiếu đường dẫn hoặc ảnh'});
+  if (!idPathOk(rel, a) && !isAdmin(req)) return send(res, 403, {error: 'Không được tải ảnh vào hồ sơ người khác'}); /* 🪪 25/12: ảnh CCCD chỉ tải vào thư mục của chính mình */
   const file = path.join(FILES_DIR, rel); fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, Buffer.from(m[2], 'base64'));
   return send(res, 200, {ok: true, url: `https://${PUBLIC_HOST}/files/${rel}?t=${fileTok(rel)}`, sp: rel});
 }
-function handleDeleteFile(req, res, rel) { const a = authOf(req); if (!a && !isAdmin(req)) return send(res, 401, {error: 'Chưa đăng nhập'}); try { fs.unlinkSync(path.join(FILES_DIR, safeRel(rel))); } catch (e) {} return send(res, 200, {ok: true}); }
+/* 🪪 25/12: ảnh CCCD nằm ở staffId/<uid>/… — chỉ chính bạn đó (hoặc người trong costViewers) được tải lên / xoá */
+const idPathOk = (rel, a) => { const s = C.splitPath(rel); return s[0] !== 'staffId' || (!!a && (s[1] === a.uid || store.get('costViewers/' + a.uid) === true)); };
+function handleDeleteFile(req, res, rel) { const a = authOf(req); if (!a && !isAdmin(req)) return send(res, 401, {error: 'Chưa đăng nhập'}); if (!idPathOk(safeRel(rel), a) && !isAdmin(req)) return send(res, 403, {error: 'Không được xoá'}); try { fs.unlinkSync(path.join(FILES_DIR, safeRel(rel))); } catch (e) {} return send(res, 200, {ok: true}); }
 const MIME = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', pdf: 'application/pdf'};
 function serveFile(req, res, rel, url) {
   const sr = safeRel(rel), file = path.join(FILES_DIR, sr); if (!file.startsWith(FILES_DIR)) return send(res, 403, {});
