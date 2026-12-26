@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27e';
+window.__APP_BUILD = '2026-12-27f';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14992,8 +14992,8 @@ function siEdDraw(){ const el = document.getElementById('siLightbox'); if(!el ||
     <div style="position:relative; touch-action:none;"><canvas id="siEdCv" width="${Math.round(src.width * sc)}" height="${Math.round(src.height * sc)}" style="border-radius:8px; background:#fff; cursor:crosshair; display:block;"></canvas></div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;"><button class="btn-ghost" onclick="siEdRot(-90)">⟲ Xoay trái</button><button class="btn-ghost" onclick="siEdRot(90)">⟳ Xoay phải</button><button class="btn-ghost" onclick="siEdApply()" style="border-color:#4f8cff; color:#8fd0ff;">✂️ Cắt theo khung</button><button class="btn-ghost" onclick="siEdUndo()">↩ Ảnh gốc</button><button class="btn-primary" onclick="siEdSave()">💾 Lưu ảnh</button><button class="btn-ghost" onclick="document.getElementById('siLightbox').remove()">Huỷ</button></div></div>`;
   const cv = document.getElementById('siEdCv'); let st = null; const pt = e=>{ const r = cv.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return {x: Math.max(0, Math.min(cv.width, t.clientX - r.left)), y: Math.max(0, Math.min(cv.height, t.clientY - r.top))}; };
-  const dn = e=>{ e.preventDefault(); st = pt(e); siEd.crop = {x: st.x, y: st.y, w: 0, h: 0}; }, mv = e=>{ if(!st) return; e.preventDefault(); const p = pt(e); siEd.crop = {x: Math.min(st.x, p.x), y: Math.min(st.y, p.y), w: Math.abs(p.x - st.x), h: Math.abs(p.y - st.y)}; siEdPaint(); }, up = ()=>{ st = null; if(siEd.crop && (siEd.crop.w < 12 || siEd.crop.h < 12)) siEd.crop = null; siEdPaint(); };
-  cv.addEventListener('mousedown', dn); cv.addEventListener('mousemove', mv); window.addEventListener('mouseup', up); cv.addEventListener('touchstart', dn, {passive: false}); cv.addEventListener('touchmove', mv, {passive: false}); cv.addEventListener('touchend', up); siEdPaint(); }
+  const dn = e=>{ e.preventDefault(); st = pt(e); siEd.crop = {x: st.x, y: st.y, w: 0, h: 0}; }, mv = e=>{ if(!st) return; e.preventDefault(); const p = pt(e); siEd.crop = {x: Math.min(st.x, p.x), y: Math.min(st.y, p.y), w: Math.abs(p.x - st.x), h: Math.abs(p.y - st.y)}; siEdPaint(); }, up = ()=>{ if(!st) return; st = null; if(!siEd || !document.getElementById('siEdCv')) return; if(siEd.crop && (siEd.crop.w < 12 || siEd.crop.h < 12)) siEd.crop = null; siEdPaint(); }; /* 26/12: chỉ xử lý khi đang kéo, editor đã đóng thì bỏ qua (tránh lỗi 'crop' of null) */
+  cv.addEventListener('mousedown', dn); cv.addEventListener('mousemove', mv); if(window.__siEdUp) window.removeEventListener('mouseup', window.__siEdUp); window.__siEdUp = up; window.addEventListener('mouseup', up); cv.addEventListener('touchstart', dn, {passive: false}); cv.addEventListener('touchmove', mv, {passive: false}); cv.addEventListener('touchend', up); siEdPaint(); }
 function siEdPaint(){ const cv = document.getElementById('siEdCv'); if(!cv || !siEd) return; const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(siEd.src, 0, 0, cv.width, cv.height); const c = siEd.crop; if(c){ g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 0, cv.width, c.y); g.fillRect(0, c.y + c.h, cv.width, cv.height - c.y - c.h); g.fillRect(0, c.y, c.x, c.h); g.fillRect(c.x + c.w, c.y, cv.width - c.x - c.w, c.h); g.strokeStyle = '#4f8cff'; g.lineWidth = 2; g.strokeRect(c.x, c.y, c.w, c.h); } }
 async function siEdApply(){ if(!siEd || !siEd.crop) return showToast('Kéo chuột trên ảnh để khoanh vùng cần giữ trước'); const {src, sc, crop} = siEd; const c = document.createElement('canvas'); c.width = Math.round(crop.w / sc); c.height = Math.round(crop.h / sc); c.getContext('2d').drawImage(src, crop.x / sc, crop.y / sc, crop.w / sc, crop.h / sc, 0, 0, c.width, c.height);
   siEd.orig = siEd.orig || siEd.bm; siEd.bm = await createImageBitmap(c); siEd.rot = 0; siEd.crop = null; siEdDraw(); showToast('✂️ Đã cắt — bấm 💾 Lưu ảnh để lưu'); }
@@ -20012,7 +20012,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27e';
+const APP_BUILD = '2026-12-27f';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
