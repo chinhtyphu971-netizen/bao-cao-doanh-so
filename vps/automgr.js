@@ -23,7 +23,9 @@ function note(msg) { const s = new Date(Date.now() + VN).toISOString().slice(11,
 // ---------- dữ liệu dùng chung (giống state.* của app) ----------
 function snap(today) {
   const users = list('users'), branches = list('branches');
-  return {today, users, branches, leads: list('leads'),
+  /* ⚡ 26/12: danh sách khách (44k) chỉ chép ra khi THẬT SỰ cần chia — trước đây mỗi 15 giây chép cả 44k khách (1,2–2,5 giây/lần, ~5–7 giây CPU mỗi phút, cả ban đêm) → máy chủ đứng (sysLagLog: automgr.js:213) */
+  let L = null;
+  return {today, users, branches, get leads() { return L || (L = list('leads')); }, set leads(v) { L = v; },
     checkins: obj(G('checkins/' + today)), confirms: obj(G('managerConfirms/' + today)),
     rotation: G('dailyRotation/' + today) || null, perks: cp(G('luckyPerks/' + today)),
     penaltyToday: G('dataPenalty/' + today) || null, skips: cp(G('dataSkips/' + today)),
@@ -197,9 +199,10 @@ function tick() {
     if (m >= DIST_START_MIN - (apply ? 0 : 1)) {
       // 🔒 10/12: khoá chung với app + chờ thêm nếu vừa có máy khác chia (ghi của máy đó có thể chưa về hết) → không chia trùng
       const lock = Number(G('system/distributionLock')) || 0;
-      const lastOther = S.leads.reduce((m, l) => (l.assignedAt && l.distBy !== 'vps' && Number(l.assignedAt) > m) ? Number(l.assignedAt) : m, 0);
+      /* ⚡ 26/12: quét thẳng cây dữ liệu (không chép) — vài ms thay vì 1–2 giây */
+      const raw = obj(store.get('leads')); let unassigned = false, lastOther = 0;
+      for (const k in raw) { const l = raw[k]; if (!l || typeof l !== 'object') continue; if (!l.assignedTo) unassigned = true; else if (l.assignedAt && l.distBy !== 'vps') { const a = Number(l.assignedAt); if (a > lastOther) lastOther = a; } }
       if (Math.abs(Date.now() - lock) >= 8000 && Date.now() - lastOther >= 12000) {
-        const unassigned = S.leads.some(l => !l.assignedTo);
         if (unassigned) { if (apply) store.set('system/distributionLock', Date.now(), 'automgr');
           const r = distribute(S, apply); if (r.n || r.why) log.dist = {n: r.n, why: r.why, list: (r.out || []).slice(0, 400)}; st.lastAssigned = r.n; }
       }
