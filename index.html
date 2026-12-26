@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27y';
+window.__APP_BUILD = '2026-12-28a';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -2330,8 +2330,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <div class="nav-item" onclick="advOpenMine()"><span class="label">💸 Xin tạm ứng lương</span></div>
       <div id="navProfit" style="display:none;">
         <div class="nav-item" data-page="profit" onclick="goPage('profit')"><span class="label">💰 Giá vốn &amp; Lợi nhuận</span></div>
-        <div class="nav-item" data-page="staff" onclick="goPage('staff')"><span class="label" id="navStaffLabel">🪪 Hồ sơ nhân viên</span></div>
-        <div class="nav-item" data-page="payroll" onclick="goPage('payroll')"><span class="label">💵 Bảng lương <span id="advBadge" class="badge badge-warn" style="display:none;"></span></span></div>
+        <div class="nav-item" data-page="staff" onclick="goPage('staff')" style="display:none;"><span class="label" id="navStaffLabel">🪪 Hồ sơ nhân viên</span></div> <!-- 26/12: gộp vào trang Bảng lương (nút chuyển cạnh tiêu đề) -->
+        <div class="nav-item" data-page="payroll" onclick="goPage('payroll')"><span class="label">💵 Bảng lương &amp; Hồ sơ <span id="advBadge" class="badge badge-warn" style="display:none;"></span></span></div>
       </div>
       <div id="navGoals" style="display:none;">
         <div class="nav-item" data-page="goals" onclick="goPage('goals')"><span class="label">🎯 Mục tiêu</span></div>
@@ -2468,11 +2468,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         <div id="profitBox"></div>
       </div>
       <div id="page-payroll" class="page" style="display:none;">
-        <div class="page-head"><div><h1>💵 Bảng lương</h1><p>Tự tính từ chấm công · doanh số Abit · data MKT — chỉ anh Thiện · thảo lớn · chính xem được · mở bằng mã PIN</p></div></div>
+        <div class="page-head"><div><h1>💵 Bảng lương</h1><p>Tự tính từ chấm công · doanh số Abit · data MKT — chỉ anh Thiện · thảo lớn · chính xem được · mở bằng mã PIN</p><div class="chip-row" style="margin:6px 0 0;"><div class="chip selected" onclick="goPage('payroll')">💵 Bảng lương</div><div class="chip " onclick="goPage('staff')">🪪 Hồ sơ nhân viên <span id="navStaffBadgeP" class="navStaffBadge"></span></div></div></div></div>
         <div id="payrollBox"></div>
       </div>
       <div id="page-staff" class="page" style="display:none;">
-        <div class="page-head"><div><h1>🪪 Hồ sơ nhân viên</h1><p>Chỉ anh Thiện · thảo lớn · chính xem được · mỗi lần mở cần nhập mã PIN</p></div></div>
+        <div class="page-head"><div><h1>🪪 Hồ sơ nhân viên</h1><p>Chỉ anh Thiện · thảo lớn · chính xem được · mỗi lần mở cần nhập mã PIN</p><div class="chip-row" style="margin:6px 0 0;"><div class="chip " onclick="goPage('payroll')">💵 Bảng lương</div><div class="chip selected" onclick="goPage('staff')">🪪 Hồ sơ nhân viên <span id="navStaffBadgeS" class="navStaffBadge"></span></div></div></div></div>
         <div id="staffBox"></div>
       </div>
       <div id="page-goals" class="page" style="display:none;">
@@ -15156,7 +15156,7 @@ function siBdayDays(b, today){ if(!b) return null; today = today || todayStr(); 
   return Math.round((Date.parse(d + 'T12:00:00') - Date.parse(today + 'T12:00:00')) / 864e5); }
 function siBdayNotify(){ fbRoot.child('staffInfo').once('value').then(sn=>{ const all = sn.val() || {}; const act = new Map(state.users.filter(u=>!u.loginBlocked && u.active!==false).map(u=>[u.id, u]));
   const up = Object.entries(all).filter(([id])=>act.has(id)).map(([id, v])=>({u: act.get(id), d: siBdayDays(v && v.birthday), b: v && v.birthday})).filter(x=>x.d!==null && x.d <= 2).sort((a, b)=>a.d - b.d);
-  const lb = document.getElementById('navStaffLabel'); if(lb) lb.textContent = '🪪 Hồ sơ nhân viên' + (up.length ? ' 🎂' + up.length : '');
+  const lb = document.getElementById('navStaffLabel'); if(lb) lb.textContent = '🪪 Hồ sơ nhân viên' + (up.length ? ' 🎂' + up.length : ''); document.querySelectorAll('.navStaffBadge').forEach(b=>{ b.textContent = up.length ? '🎂' + up.length : ''; });
   if(up.length) siFloatCard('siBday', `🎂 <b>Sắp sinh nhật</b><br>${up.map(x=>`${escHtml(x.u.name)} — ${x.b.slice(8, 10)}/${x.b.slice(5, 7)} (${x.d===0 ? '<b>hôm nay</b>' : x.d===1 ? 'ngày mai' : 'còn 2 ngày'})`).join('<br>')}<br><span style="opacity:.8;">Đúng ngày, bạn ấy được tặng 1 lượt quay 🎁</span>`); }).catch(()=>{}); }
 function siSub(){ if(siSubbed) return; siSubbed = true;
   fbRoot.child('staffInfo').on('value', sn=>{ siAll = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); if(currentPageId==='payroll') renderPayrollPage(); try{ advBadgeSet(); advCheckNew(); }catch(e){} }, e=>{ siAll = {}; siSubbed = false; showToast('🔒 Không đọc được hồ sơ: ' + (e && e.message || e)); });
@@ -20096,7 +20096,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27y';
+const APP_BUILD = '2026-12-28a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -21016,7 +21016,7 @@ function goPage(pageId){
   document.querySelectorAll('.page').forEach(p=>p.style.display='none');
   document.getElementById('page-'+pageId).style.display='block';
   if(pageId!=='mktRevenue') mktRevenueViewUserId = null;
-  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.page===pageId || (pageId==='mgrSelfLeadsList' && n.dataset.page==='mgrLeadsList') || (pageId==='mktRevenue' && mktRevenueViewUserId && n.dataset.page===((currentUser()||{}).role==='mkt_manager' ? 'mktReportsAdmin' : 'mktOverview'))));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.page===pageId || (pageId==='staff' && n.dataset.page==='payroll') || (pageId==='mgrSelfLeadsList' && n.dataset.page==='mgrLeadsList') || (pageId==='mktRevenue' && mktRevenueViewUserId && n.dataset.page===((currentUser()||{}).role==='mkt_manager' ? 'mktReportsAdmin' : 'mktOverview'))));
   if(pageId==='timeClock') renderTimeClockCard();
   if(pageId==='staffReport') renderStaffReport();
   if(pageId==='staffHistory') renderStaffHistory();
