@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27b';
+window.__APP_BUILD = '2026-12-27c';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15116,7 +15116,8 @@ function siBdayNotify(){ fbRoot.child('staffInfo').once('value').then(sn=>{ cons
   if(up.length) siFloatCard('siBday', `🎂 <b>Sắp sinh nhật</b><br>${up.map(x=>`${escHtml(x.u.name)} — ${x.b.slice(8, 10)}/${x.b.slice(5, 7)} (${x.d===0 ? '<b>hôm nay</b>' : x.d===1 ? 'ngày mai' : 'còn 2 ngày'})`).join('<br>')}<br><span style="opacity:.8;">Đúng ngày, bạn ấy được tặng 1 lượt quay 🎁</span>`); }).catch(()=>{}); }
 function siSub(){ if(siSubbed) return; siSubbed = true;
   fbRoot.child('staffInfo').on('value', sn=>{ siAll = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); if(currentPageId==='payroll') renderPayrollPage(); try{ advBadgeSet(); }catch(e){} }, e=>{ siAll = {}; siSubbed = false; showToast('🔒 Không đọc được hồ sơ: ' + (e && e.message || e)); });
-  fbRoot.child('staffAllow').on('value', sn=>{ siAllow = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); }, ()=>{ siAllow = {}; }); }
+  fbRoot.child('staffAllow').on('value', sn=>{ siAllow = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); }, ()=>{ siAllow = {}; });
+  if(payCfg === null){ payCfg = {}; fbRoot.child('payroll/_cfg').on('value', sn=>{ payCfg = sn.val() || {}; if(currentPageId==='payroll') renderPayrollPage(); if(currentPageId==='staff') renderStaffPage(); }, ()=>{}); } }
 function siSetAllow(uid, field, val){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderStaffPage(); }
   const cur = Object.assign({}, (siAllow || {})[uid] || {}); if(field==='amt') cur.amt = Math.round(Number(String(val).replace(/[^\d]/g, '')) || 0); else cur.note = String(val || '').slice(0, 200);
   cur.by = me.name || ''; cur.at = nowMs(); fbRoot.child('staffAllow/' + uid).set(cur.amt || cur.note ? cur : null).then(()=>showToast('💾 Đã lưu phụ cấp')).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
@@ -15153,7 +15154,7 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
       <td data-label="Địa chỉ">${cell(v.homeAddr)}<div class="lk-sub">Ở: ${v.liveAddr ? escHtml(v.liveAddr) : '—'}</div></td>
       <td data-label="Km tới cty" style="text-align:center; white-space:nowrap;">${v.kmToWork ? `<b>${escHtml(v.kmToWork)}</b> km` : cell('')}</td>
       <td data-label="Gmail · QR">${v.gmail ? `<a href="mailto:${escHtml(v.gmail)}" style="color:#8fd0ff; word-break:break-all;">${escHtml(v.gmail)}</a>` : cell('')}<br>${v.bankQr && v.bankQr.url ? `<a href="javascript:void 0" onclick="siView(this.dataset.u, '${x.u.id}', 'bankQr')" data-u="${escHtml(v.bankQr.url)}" title="Mã QR chuyển khoản"><img src="${escHtml(v.bankQr.url)}" style="width:52px; height:52px; object-fit:cover; border-radius:4px; margin-top:4px;"></a>` : '<span class="badge badge-warn">QR ✗</span>'}</td>
-      <td data-label="Phụ cấp"><input type="text" inputmode="numeric" style="width:100%;" placeholder="0đ" value="${a.amt ? fmtMoney(a.amt) : ''}" onchange="siSetAllow('${x.u.id}','amt',this.value)"><input type="text" style="width:100%; margin-top:4px;" placeholder="Ghi chú (xăng xe…)" value="${escHtml(a.note || '')}" onchange="siSetAllow('${x.u.id}','note',this.value)"></td>
+      <td data-label="Phụ cấp">${(()=>{ const ka = payKmAllow(Number(String(v.kmToWork || '').replace(',', '.')) || 0); return `<input type="text" inputmode="numeric" style="width:100%;${!a.amt && ka ? ' color:#7ee787;' : ''}" placeholder="${ka ? fmtMoney(ka) + ' (tự theo km)' : '0đ'}" value="${a.amt ? fmtMoney(a.amt) : ''}" onchange="siSetAllow('${x.u.id}','amt',this.value)" title="Để trống = tự tính theo km (mốc ở Bảng lương)">${!a.amt && ka ? `<div class="lk-sub" style="color:#7ee787;">tự theo km: ${fmtMoney(ka)}</div>` : ''}`; })()}<input type="text" style="width:100%; margin-top:4px;" placeholder="Ghi chú (xăng xe…)" value="${escHtml(a.note || '')}" onchange="siSetAllow('${x.u.id}','note',this.value)"></td>
       <td data-label="Trạng thái">${x.u.role==='general_manager' && (!x.v || miss.length) ? '<span class="badge" title="Quản lý chung không bắt buộc">Không bắt buộc</span>' : !x.v ? '<span class="badge badge-warn">Chưa điền</span>' : miss.length ? `<span class="badge badge-warn" title="${escHtml(miss.join(', '))}">Thiếu ${miss.length}</span>` : '<span class="badge badge-ok">Đủ</span>'}${v.updatedAt ? `<div class="lk-sub">${new Date(v.updatedAt).toLocaleDateString('vi-VN')}</div>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="10" class="empty-note">${q ? 'Không tìm thấy ai khớp «' + escHtml(siSearch) + '»' : 'Không có ai'}</td></tr>`}
     </tbody></table></div></div>`; }
 /* 💵 26/12: BẢNG LƯƠNG TỰ TÍNH — chỉ costViewers (anh Thiện · thảo lớn · chính), mở bằng mã PIN (dùng chung 30 phút với Giá vốn / Hồ sơ)
@@ -20001,7 +20002,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27b';
+const APP_BUILD = '2026-12-27c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
