@@ -32,6 +32,9 @@ module.exports = async function (t) {
     r = await fetch(`${base}/api/abit-webhook?key=wk`, {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'invoice_no=AB77&tracking_no=SPX123&donvi_vc=SPX&invoice_status=Delivering'});
     const ps = await get('packStatus/inv1');
     t.ok(r.status === 200 && ps && ps.ship && JSON.stringify(ps.ship).includes('SPX123'), 'webhook Abit → điền mã vận đơn vào kho VPS');
+    r = await fetch(`${base}/api/abit-webhook?key=wk`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({invoice_no: 'AB77', invoice_status: 'Daphatthanhcong', total: 413000, sub_total: 513000, ecom_doanhso: 413000, nhanvien: 'Anh356@@'})});
+    const abt = (await get('invoices/inv1/abit')) || {};
+    t.ok(r.status === 200 && abt.total === 413000 && abt.doanhso === 413000 && abt.nv === 'Anh356@@' && abt.status === 'Daphatthanhcong', '💵 webhook Abit → lưu tiền theo Abit (total, doanh số, nhân viên) để tính lương');
     r = await fetch(`${base}/api/abit-webhook?key=sai`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}); t.ok(r.status === 403, 'webhook sai khoá → từ chối');
 
     // Đẩy đơn sang Abit chạy THẲNG trên VPS (không chuyển sang Vercel nữa)

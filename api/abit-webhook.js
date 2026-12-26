@@ -131,6 +131,12 @@ async function handleOne(D, o, now){
              if(tracking) upd['invoices/' + id + '/abit/parts/' + kk + '/tracking'] = codeSet.length > 1 ? codeSet.join(', ') : tracking; result.part = Number(kk); }
     }
   }
+  { /* 💵 26/12: LƯU TIỀN THEO ABIT (để tính lương đúng số Abit): total, doanh số (ecom_doanhso), nhân viên Abit — đơn tách kiện thì lưu theo từng kiện */
+    const num = v=>{ if(v === null || v === undefined || v === '') return null; const n = Number(String(v).replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : null; };
+    const tot = num(o.total), ds = num(o.ecom_doanhso), nv = o.nhanvien ? String(o.nhanvien).slice(0, 40) : null;
+    const base = 'invoices/' + id + '/abit/' + (result.part ? 'parts/' + result.part + '/' : '');
+    if(tot !== null) upd[base + 'total'] = tot; if(ds !== null) upd[base + 'doanhso'] = ds; if(nv) upd[base + 'nv'] = nv;
+    if(tot !== null || ds !== null) result.total = tot; }
   if(Object.keys(upd).length) await D.ref().update(stampDelta(upd));
   return result;
 }
