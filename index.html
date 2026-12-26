@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27d';
+window.__APP_BUILD = '2026-12-27e';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -12146,6 +12146,7 @@ const TONE_EVENTS = [
   {key:'packChange', label:'Sale sửa đơn sau khi in', who:'Kho', roles: KHO_ROLES},
   {key:'printNew', label:'Có đơn in mới', who:'Thợ in', roles: ['printer']},
   {key:'attAlert', label:'⏰ Có người vào muộn / về sớm trên 20 phút', who:'Quản lý chung', roles: ['general_manager']},
+  {key:'advReq', label:'💸 Có người xin tạm ứng lương', who:'Anh Thiện · thảo lớn · chính', roles: ['general_manager']},
   {key:'earlyUse', label:'🕐 Có người dùng phiếu về sớm', who:'Quản lý chung (tất cả) · quản lý team (người trong team)', roles: ['general_manager','team_manager','mkt_manager']},
   {key:'breakStart', label:'☕ Bắt đầu giải lao', who:'Mọi người (chấm công)', roles: null},
   {key:'breakEnd', label:'⏰ Hết giờ giải lao — vào làm', who:'Mọi người (chấm công)', roles: null},
@@ -15061,7 +15062,13 @@ function advSubmit(){ const me = currentUser(); if(!me) return; const mon = toda
 function advCancel(id){ const me = currentUser(); if(!me || !confirm('Huỷ yêu cầu tạm ứng này?')) return; fbRoot.child(`staffInfo/${me.id}/advReq/${id}/status`).set('cancel').then(()=>{ const r = (advMine || []).find(x=>x.id===id); if(r) r.status = 'cancel'; advRenderMine(); }); }
 function advAllReqs(){ const out = []; Object.entries(siAll || {}).forEach(([uid, v])=>Object.entries((v && v.advReq) || {}).forEach(([id, r])=>{ if(r) out.push(Object.assign({id, uid}, r)); })); return out.sort((a, b)=>b.at - a.at); }
 function advBadgeSet(){ const b = document.getElementById('advBadge'); if(!b) return; const n = advAllReqs().filter(r=>r.status==='pending').length; b.style.display = n ? 'inline-block' : 'none'; b.textContent = n ? '💸' + n : ''; }
-function advNotify(){ try{ siSub(); }catch(e){} setTimeout(()=>{ const n = advAllReqs().filter(r=>r.status==='pending').length; if(n) showToast(`💸 Có ${n} yêu cầu tạm ứng chờ duyệt — vào Bảng lương`); advBadgeSet(); }, 4000); }
+function advNotify(){ try{ siSub(); }catch(e){} }
+/* 🔔 26/12: có yêu cầu tạm ứng MỚI → chuông + thông báo như phiếu về sớm (chỉ quản lý costViewers, mỗi yêu cầu báo 1 lần / máy) */
+function advCheckNew(){ const me = currentUser(); if(!me || !canCostUser(me)) return; let seen = 0; try{ seen = Number(localStorage.getItem('advSeen_' + me.id)) || 0; }catch(e){}
+  const L = advAllReqs().filter(r=>r.status==='pending' && Number(r.at) > seen); if(!L.length) return; const mx = Math.max(...L.map(r=>Number(r.at) || 0)); try{ localStorage.setItem('advSeen_' + me.id, String(mx)); }catch(e){}
+  const nm = uid=>((state.users || []).find(u=>u.id===uid) || {}).name || '?';
+  breakBellShow('💸', L.length > 1 ? `${L.length} bạn xin tạm ứng lương` : 'Có bạn xin tạm ứng lương', L.map(r=>`${nm(r.uid)} — ${fmtMoney(r.amt)}đ${r.note ? ' (' + r.note + ')' : ''} lúc ${new Date(Number(r.at) || 0).toTimeString().slice(0, 5)}`).join(' · ') + ' — vào 💵 Bảng lương để duyệt');
+  try{ playEventTone('advReq'); }catch(e){} }
 function advDecide(uid, id, ok){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderPayrollPage(); }
   const r = (((siAll || {})[uid] || {}).advReq || {})[id]; if(!r) return; const u = (state.users || []).find(x=>x.id===uid) || {}; const mon = r.mon || todayStr().slice(0, 7);
   if(!confirm(`${ok ? 'DUYỆT' : 'TỪ CHỐI'} tạm ứng ${fmtMoney(r.amt)}đ cho ${u.name || r.name || ''}?`)) return;
@@ -15118,7 +15125,7 @@ function siBdayNotify(){ fbRoot.child('staffInfo').once('value').then(sn=>{ cons
   const lb = document.getElementById('navStaffLabel'); if(lb) lb.textContent = '🪪 Hồ sơ nhân viên' + (up.length ? ' 🎂' + up.length : '');
   if(up.length) siFloatCard('siBday', `🎂 <b>Sắp sinh nhật</b><br>${up.map(x=>`${escHtml(x.u.name)} — ${x.b.slice(8, 10)}/${x.b.slice(5, 7)} (${x.d===0 ? '<b>hôm nay</b>' : x.d===1 ? 'ngày mai' : 'còn 2 ngày'})`).join('<br>')}<br><span style="opacity:.8;">Đúng ngày, bạn ấy được tặng 1 lượt quay 🎁</span>`); }).catch(()=>{}); }
 function siSub(){ if(siSubbed) return; siSubbed = true;
-  fbRoot.child('staffInfo').on('value', sn=>{ siAll = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); if(currentPageId==='payroll') renderPayrollPage(); try{ advBadgeSet(); }catch(e){} }, e=>{ siAll = {}; siSubbed = false; showToast('🔒 Không đọc được hồ sơ: ' + (e && e.message || e)); });
+  fbRoot.child('staffInfo').on('value', sn=>{ siAll = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); if(currentPageId==='payroll') renderPayrollPage(); try{ advBadgeSet(); advCheckNew(); }catch(e){} }, e=>{ siAll = {}; siSubbed = false; showToast('🔒 Không đọc được hồ sơ: ' + (e && e.message || e)); });
   fbRoot.child('staffAllow').on('value', sn=>{ siAllow = sn.val() || {}; if(currentPageId==='staff') renderStaffPage(); }, ()=>{ siAllow = {}; });
   if(payCfg === null){ payCfg = {}; fbRoot.child('payroll/_cfg').on('value', sn=>{ payCfg = sn.val() || {}; if(currentPageId==='payroll') renderPayrollPage(); if(currentPageId==='staff') renderStaffPage(); }, ()=>{}); } }
 function siSetAllow(uid, field, val){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderStaffPage(); }
@@ -20005,7 +20012,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27d';
+const APP_BUILD = '2026-12-27e';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
