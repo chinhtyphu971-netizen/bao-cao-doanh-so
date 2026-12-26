@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-26o';
+window.__APP_BUILD = '2026-12-26p';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15158,7 +15158,9 @@ function payAbitPanel(lk){ const ab = (payData || {})._abit; const btn = lk ? ''
 function payRow(u, mon, ex){ const m = (payData || {})[u.id] || {}, pv = (payPrev || {})[u.id] || {}, mk = payIsMkt(u), from = mon + '-01', to = mon + '-31';
   const num = (v, d)=>v === undefined || v === null || v === '' ? d : Number(v) || 0;
   const r = {uid: u.id, name: u.name, team: u.branchId ? branchName(u.branchId) : (u.mktBranchId ? mktBranchName(u.mktBranchId) : ''), mkt: mk, left: !!u.loginBlocked, extra: ex || null};
-  r.cong = ex && m.cong != null ? num(m.cong, 0) : payCong(u.id, mon); /* dòng thêm tay: công nhập tay */ r.base = num(m.base, num(pv.base, mk ? 6000000 : 5000000)); r.congPay = Math.round(r.base * r.cong / 28);
+  r.cong = ex && m.cong != null ? num(m.cong, 0) : payCong(u.id, mon); /* dòng thêm tay: công nhập tay */ r.base = num(m.base, num(pv.base, 5000000)); r.congPay = Math.round(r.base * r.cong / 28);
+  /* 26/12: MKT lương CB 5tr, sau 30 ngày công (cộng dồn từ chấm công) lên 6tr — tháng vượt mốc tính tách: phần trong 30 công đầu ×5tr, phần sau ×6tr. Gõ tay ô Lương CB = cố định */
+  if(mk && (m.base == null || m.base === '')){ const cb = payCongBefore(u.id, mon); r.cumBefore = cb; if(cb >= 30){ r.base = 6000000; r.congPay = Math.round(r.base * r.cong / 28); } else { const a = Math.max(0, Math.min(r.cong, 30 - cb)), b = Math.max(0, r.cong - a); r.base = b > 0 ? 6000000 : 5000000; r.congPay = Math.round((a * 5000000 + b * 6000000) / 28); r.baseNote = b > 0 ? `${String(a).replace('.', ',')} công ×5tr + ${String(b).replace('.', ',')} ×6tr` : `5tr · còn ${String(30 - cb - r.cong).replace('.', ',')} công lên 6tr`; } }
   /* 26/12: PHỤ CẤP = mức tháng × công ÷ 28 (như lương CB). Mức tháng: ô nhập tay trên bảng lương → phụ cấp riêng ở Hồ sơ → tự theo km (mốc phụ cấp đi lại) */
   r.km = Number((((siAll || {})[u.id]) || {}).kmToWork) || 0; const kmAmt = payKmAllow(r.km), sa = Number(((siAllow || {})[u.id] || {}).amt) || 0;
   /* ô Phụ cấp hiện SỐ ĐÃ TÍNH theo công; gõ tay vào ô = số chốt cuối (không nhân nữa), xoá trắng = tự tính lại */
@@ -15177,6 +15179,10 @@ function payRow(u, mon, ex){ const m = (payData || {})[u.id] || {}, pv = (payPre
   return r; }
 /* 26/12: chỉ hiện người CÓ CHẤM CÔNG trong tháng · người không có trong bảng công → "➕ Thêm dòng" (payroll/{tháng}/_extra/{key} = {uid | name, mkt}) */
 let payAbitBy = null;
+/* công cộng dồn TRƯỚC tháng mon. Người có chấm công ngay từ tháng đầu tiên app có dữ liệu = nhân viên cũ → coi như đã qua 30 công */
+function payCongBefore(uid, mon){ const all = payAtt || {}; let first = ''; Object.values(all).forEach(v=>Object.keys(v || {}).forEach(k=>{ if(/^\d{4}-\d{2}$/.test(k) && (!first || k < first)) first = k; }));
+  const mine = Object.keys(all[uid] || {}).filter(k=>/^\d{4}-\d{2}$/.test(k) && k < mon).sort(); if(!mine.length) return 0; if(mine[0] === first && !(((payCfg || {}).newStaff || {})[uid])) return Infinity;
+  return mine.reduce((s, k)=>s + (Number(payCong(uid, k)) || 0), 0); }
 function payRows(mon){ const lk = (payData || {})._lock; if(lk && lk.rows) return Object.values(lk.rows); payAbitBy = payAbitMapOf();
   const ext = Object.entries((payData || {})._extra || {}).filter(([, e])=>e), extUids = new Set(ext.map(([, e])=>e.uid).filter(Boolean));
   const base = state.users.filter(u=>PAY_ROLES.includes(u.role) && !extUids.has(u.id)).map(u=>payRow(u, mon)).filter(r=>r.cong > 0);
@@ -15240,7 +15246,7 @@ function renderPayrollPageInner(box, me){
       ${lk ? '' : '<button class="btn-ghost btn-small" onclick="payAddTier()">+ mốc</button><button class="btn-primary btn-small" onclick="paySaveTiers()">💾 Lưu mốc</button>'}<span class="lk-sub">Ô Phụ cấp từng dòng = số đã tính theo công (gõ số = chốt tay, xoá trắng = tự tính lại). Mức tháng riêng từng người đặt ở trang Hồ sơ.</span></div>
     ${payTab==='mkt' ? '' : payAbitPanel(lk)}
     <div id="payScroll" style="overflow-x:auto;"><table class="si-table pay-table" style="min-width:${payTab==='mkt' ? 1650 : payTab==='all' ? 1450 : 1400}px; table-layout:auto;"><thead><tr><th>#</th>${th('Nhân viên', 'name', ' min-width:130px;')}${th('Công', 'cong')}${th('Lương CB', 'base')}${th('Theo công', 'congPay')}${th('Phụ cấp', 'allow')}${head}${th('View video', 'view')}${th('DV chính', 'actM')}${th('DV phụ', 'actS')}${th('Trách nhiệm', 'resp')}${th('Thưởng team', 'teamB')}${th('Tạm ứng', 'adv')}${th('Tổng lương', 'total')}${th('Thực nhận', 'net')}${th('Quỹ CĐ', 'union')}${th('Chuyển khoản', 'final')}</tr></thead><tbody>
-    ${list.map((r, i)=>`<tr><td>${i + 1}</td><td><b>${escHtml(r.name)}</b>${r.left ? ' <span class="lk-sub">(nghỉ)</span>' : ''}${r.extra && !ro ? ` <span title="Bỏ dòng" style="cursor:pointer; opacity:.7;" onclick="payDelRow('${r.extra.key}','${r.uid}')">✕</span>` : ''}<div class="lk-sub">${r.extra ? '➕ thêm tay' : escHtml(r.team)}</div></td><td>${r.extra ? inp(r, 'cong', r.cong, 44) : String(r.cong).replace('.', ',')}</td><td>${inp(r, 'base', r.base, 84)}</td><td>${money(r.congPay)}</td><td>${inp(r, 'allow', r.allow, 76)}${r.allowManual ? `<div class="lk-sub" title="Xoá trắng ô để tự tính lại">✍️ đặt tay${r.allowFull ? ' · tự tính ' + fmtMoney(r.allowCalc) : ''}</div>` : r.allowFull ? `<div class="lk-sub" title="Mức tháng × công ÷ 28">${fmtMoney(r.allowFull)}/th × ${String(Math.min(r.cong, 28)).replace('.', ',')}/28</div>` : (r.km ? `<div class="lk-sub">${r.km} km</div>` : '')}</td>${cells(r)}
+    ${list.map((r, i)=>`<tr><td>${i + 1}</td><td><b>${escHtml(r.name)}</b>${r.left ? ' <span class="lk-sub">(nghỉ)</span>' : ''}${r.extra && !ro ? ` <span title="Bỏ dòng" style="cursor:pointer; opacity:.7;" onclick="payDelRow('${r.extra.key}','${r.uid}')">✕</span>` : ''}<div class="lk-sub">${r.extra ? '➕ thêm tay' : escHtml(r.team)}</div></td><td>${r.extra ? inp(r, 'cong', r.cong, 44) : String(r.cong).replace('.', ',')}</td><td>${inp(r, 'base', r.base, 84)}${r.baseNote ? `<div class="lk-sub">${r.baseNote}</div>` : ''}</td><td>${money(r.congPay)}</td><td>${inp(r, 'allow', r.allow, 76)}${r.allowManual ? `<div class="lk-sub" title="Xoá trắng ô để tự tính lại">✍️ đặt tay${r.allowFull ? ' · tự tính ' + fmtMoney(r.allowCalc) : ''}</div>` : r.allowFull ? `<div class="lk-sub" title="Mức tháng × công ÷ 28">${fmtMoney(r.allowFull)}/th × ${String(Math.min(r.cong, 28)).replace('.', ',')}/28</div>` : (r.km ? `<div class="lk-sub">${r.km} km</div>` : '')}</td>${cells(r)}
       <td>${inp(r, 'view', r.view, 70)}</td><td>${inp(r, 'actM', r.actM, 36)}</td><td>${inp(r, 'actS', r.actS, 36)}</td><td>${inp(r, 'resp', r.resp, 76)}</td><td>${inp(r, 'team', r.teamB, 70)}</td><td>${inp(r, 'adv', r.adv, 76)}</td>
       <td><b>${money(r.total)}</b></td><td>${money(r.net)}</td><td>${inp(r, 'union', r.union, 60)}</td><td><b style="color:#7ee787;">${money(r.final)}</b></td></tr>`).join('') || '<tr><td colspan="30" class="empty-note">Chưa có ai</td></tr>'}
     <tr style="font-weight:700; border-top:2px solid var(--line,#445);"><td></td><td>Tổng (${list.length})</td><td>${String(sum('cong')).replace('.', ',')}</td><td></td><td>${money(sum('congPay'))}</td><td>${money(sum('allow'))}</td>${payTab==='all' ? `<td></td><td>${money(list.reduce((t, r)=>t + (r.mkt ? r.dsMkt : r.ds) || t, 0))}</td><td>${money(list.reduce((t, r)=>t + (r.mkt ? (r.kpi || 0) + (r.dsBonus || 0) : (r.hh || 0)), 0))}</td>` : payTab==='mkt' ? `<td>${sum('data')}</td><td>${sum('closed')}</td><td></td><td>${sum('dataPay')}</td><td></td><td>${money(sum('kpi'))}</td><td>${money(sum('dsMkt'))}</td><td></td><td>${money(sum('dsBonus'))}</td>` : `<td>${money(sum('ds'))}</td><td></td><td>${money(sum('hh'))}</td>`}<td>${money(sum('view'))}</td><td>${sum('actM')}</td><td>${sum('actS')}</td><td>${money(sum('resp'))}</td><td>${money(sum('teamB'))}</td><td>${money(sum('adv'))}</td><td>${money(sum('total'))}</td><td>${money(sum('net'))}</td><td>${money(sum('union'))}</td><td>${money(sum('final'))}</td></tr>
@@ -19889,7 +19895,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-26o';
+const APP_BUILD = '2026-12-26p';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
