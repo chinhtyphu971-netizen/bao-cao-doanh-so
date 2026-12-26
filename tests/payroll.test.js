@@ -13,6 +13,11 @@ module.exports = async function (t) {
   t.eq(F.payMktData(0, 0), 0, 'không có data → 0');
   const sp = new Function(html.slice(html.indexOf('function paySaleTiers('), html.indexOf('function paySaveSaleTiers(')) + '\nreturn paySalePct;')();
   t.eq(sp(69999999), 1.5, 'HH Sale: dưới 70tr → 1,5%'); t.eq(sp(70000000), 1.7, '70tr → 1,7%'); t.eq(sp(100000000), 1.7, '100tr → 1,7%'); t.eq(sp(100000001), 2, 'trên 100tr → 2%');
+  const VQ = new Function(html.slice(html.indexOf('const VQ_BANKS'), html.indexOf('const vqCache')) + '\nreturn {vqParse, vqBuild, vqCrc};')();
+  const vb = '00020101021138540010A00000072701240006970422011001234567890208QRIBFTTA53037045802VN6304', vq = VQ.vqParse(vb + VQ.vqCrc(vb));
+  t.ok(vq && vq.acc==='0123456789' && vq.bank==='MB Bank', 'QR chuyển khoản: đọc đúng ngân hàng + STK');
+  t.ok(!VQ.vqParse(vb + 'ABCD'), 'QR sai mã kiểm tra (CRC) → không dùng');
+  const nb = VQ.vqBuild(vq, 1234000, 'Luong T12 TEST'); t.ok(nb.includes('54071234000') && !!VQ.vqParse(nb), 'QR mới có sẵn số tiền + CRC đúng');
   const dt = html.slice(html.indexOf('const PAY_DATA_TIERS'), html.indexOf('function payMktData('));
   const D = new Function(dt + '\nreturn payDataTier;')();
   t.eq(D(99).rate, 0, 'thưởng data MKT: dưới 100 data → 0');

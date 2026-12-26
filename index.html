@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27k';
+window.__APP_BUILD = '2026-12-27l';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15281,10 +15281,36 @@ function payQr(uid){ const r = payRows(payMon).find(x=>x.uid===uid); if(!r) retu
   let el = document.getElementById('payQrBox'); if(!el){ el = document.createElement('div'); el.id = 'payQrBox'; el.className = 'modal-backdrop'; el.addEventListener('click', e=>{ if(e.target===el) el.classList.remove('show'); }); document.body.appendChild(el); }
   el.innerHTML = `<div class="modal" style="max-width:420px; width:100%; text-align:center;"><h2 style="margin:0 0 4px;">📱 Chuyển lương T${payMon.slice(5)}/${payMon.slice(0, 4)}</h2><div style="font-size:15px;"><b>${escHtml(r.name)}</b>${v.fullName ? ` · ${escHtml(v.fullName)}` : ''}</div>
     <div style="font-size:30px; font-weight:800; color:#7ee787; margin:8px 0;">${fmtMoney(r.final)}đ</div><div class="lk-sub" style="margin-bottom:8px;">Nội dung gợi ý: <b>Luong T${payMon.slice(5)} ${escHtml(payNorm(r.name).toUpperCase())}</b></div>
-    ${qr ? `<img src="${escHtml(qr)}" style="max-width:100%; max-height:52vh; border-radius:10px; background:#fff; cursor:zoom-in;" onclick="siView(this.src)">` : '<div class="empty-note">Bạn này chưa có ảnh QR chuyển khoản trong Hồ sơ</div>'}
+    ${qr ? `<div id="payQrImg" data-uid="${uid}"><img src="${escHtml(qr)}" style="max-width:100%; max-height:46vh; border-radius:10px; background:#fff; cursor:zoom-in;" onclick="siView(this.src)"><div class="lk-sub">⏳ Đang đọc mã để gắn sẵn số tiền…</div></div>` : '<div class="empty-note">Bạn này chưa có ảnh QR chuyển khoản trong Hồ sơ</div>'}
     <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:12px;"><button class="btn-ghost" onclick="navigator.clipboard.writeText('${r.final}').then(()=>showToast('📋 Đã copy số tiền ${fmtMoney(r.final)}'))">📋 Copy số tiền</button><button class="btn-ghost" onclick="navigator.clipboard.writeText('Luong T${payMon.slice(5)} ${escHtml(payNorm(r.name).toUpperCase())}').then(()=>showToast('📋 Đã copy nội dung'))">📋 Copy nội dung</button>
     ${pd ? `<span class="badge badge-ok" style="align-self:center;">✓ Đã chuyển ${new Date(pd.at).toLocaleString('vi-VN')} · ${escHtml(pd.by || '')}</span><button class="btn-ghost" onclick="paySetPaid('${uid}', false)">Bỏ đánh dấu</button>` : `<button class="btn-primary" onclick="paySetPaid('${uid}', true)">✅ Đã chuyển</button>`}</div>
-    <div style="margin-top:10px;"><button class="btn-ghost" onclick="document.getElementById('payQrBox').classList.remove('show')">Đóng</button></div></div>`; el.classList.add('show'); }
+    <div style="margin-top:10px;"><button class="btn-ghost" onclick="document.getElementById('payQrBox').classList.remove('show')">Đóng</button></div></div>`; el.classList.add('show'); if(qr) payQrFill(uid).then(()=>{ const s2 = document.querySelector('#payQrImg .lk-sub'); if(s2 && /Đang đọc/.test(s2.textContent)) s2.remove(); }); }
+/* 💳 26/12: QR CÓ SẴN SỐ TIỀN — đọc ảnh QR (chuẩn VietQR/EMVCo) của bạn đó → kiểm tra CRC → tạo mã mới kèm số tiền + nội dung. Không đọc được / sai CRC → dùng ảnh gốc */
+const VQ_BANKS = {970436:'Vietcombank',970415:'VietinBank',970418:'BIDV',970405:'Agribank',970422:'MB Bank',970407:'Techcombank',970416:'ACB',970432:'VPBank',970423:'TPBank',970403:'Sacombank',970437:'HDBank',970441:'VIB',970443:'SHB',970431:'Eximbank',970426:'MSB',970448:'OCB',970454:'Bản Việt',970429:'SCB',970440:'SeABank',970449:'LPBank',970412:'PVcomBank',970427:'VietABank',970409:'Bắc Á',970425:'ABBank',970428:'Nam Á',970430:'PG Bank',970433:'VietBank',970438:'BaoViet Bank',970400:'Saigonbank',970419:'NCB',970406:'DongA Bank',970414:'OceanBank',970452:'KienlongBank',970424:'Shinhan',970458:'UOB',970439:'Public Bank',970457:'Woori',422589:'CIMB',970434:'Indovina',546034:'CAKE',546035:'Ubank',668888:'KBank',963388:'Timo',971005:'Viettel Money',971011:'VNPT Money',970410:'Standard Chartered',458761:'HSBC'};
+function vqTlv(s){ const o = []; let i = 0; while(i + 4 <= s.length){ const id = s.substr(i, 2), n = parseInt(s.substr(i + 2, 2), 10); if(isNaN(n) || i + 4 + n > s.length) return null; o.push({id, v: s.substr(i + 4, n)}); i += 4 + n; } return i===s.length ? o : null; }
+function vqCrc(s){ let c = 0xFFFF; for(let i = 0; i < s.length; i++){ c ^= s.charCodeAt(i) << 8; for(let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c.toString(16).toUpperCase().padStart(4, '0'); }
+function vqF(id, v){ v = String(v); return id + String(v.length).padStart(2, '0') + v; }
+function vqParse(txt){ txt = String(txt || '').trim(); const t = vqTlv(txt); if(!t) return null; const g = id=>(t.find(x=>x.id===id) || {}).v; if(g('00')!=='01') return null;
+  const crc = g('63'); if(!crc || vqCrc(txt.slice(0, -4)) !== crc.toUpperCase()) return null; const m38 = g('38'); if(!m38) return null; const a = vqTlv(m38); if(!a) return null; const sub = (a.find(x=>x.id==='01') || {}).v; if(!sub) return null; const b = vqTlv(sub); if(!b) return null;
+  const bin = (b.find(x=>x.id==='00') || {}).v, acc = (b.find(x=>x.id==='01') || {}).v; if(!bin || !acc) return null; return {bin, acc, bank: VQ_BANKS[bin] || ('Ngân hàng ' + bin), m38, name: g('59') || ''}; }
+function vqBuild(p, amt, note){ let s = vqF('00', '01') + vqF('01', '12') + vqF('38', p.m38) + vqF('53', '704') + (amt > 0 ? vqF('54', String(Math.round(amt))) : '') + vqF('58', 'VN') + (note ? vqF('62', vqF('08', note)) : '') + '6304'; return s + vqCrc(s); }
+const vqCache = {};
+async function vqRead(url){ if(vqCache[url] !== undefined) return vqCache[url]; let out = null;
+  try{ const bl = await fetch(url + (url.includes('?') ? '&' : '?') + 'cv=' + nowMs(), {mode: 'cors', cache: 'no-store'}).then(r=>{ if(!r.ok) throw 0; return r.blob(); }); const bm = await createImageBitmap(bl);
+    const tryAt = async mx=>{ const k = Math.min(1, mx / Math.max(bm.width, bm.height)), w = Math.round(bm.width * k), h = Math.round(bm.height * k), c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(bm, 0, 0, w, h);
+      if('BarcodeDetector' in window){ try{ const d = await new BarcodeDetector({formats: ['qr_code']}).detect(c); for(const x of d){ const p = vqParse(x.rawValue); if(p) return p; } }catch(e){} }
+      if(typeof jsQR==='function'){ const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, {inversionAttempts: 'attemptBoth'}); if(r){ const p = vqParse(r.data); if(p) return p; } } return null; };
+    for(const mx of [1000, 1600, 700, 2400]){ out = await tryAt(mx); if(out) break; } }catch(e){ out = null; }
+  vqCache[url] = out; return out; }
+async function payQrFill(uid){ const box = document.getElementById('payQrImg'); if(!box) return; const r = payRows(payMon).find(x=>x.uid===uid), v = (siAll || {})[uid] || {}, url = v.bankQr && v.bankQr.url; if(!r || !url) return;
+  const p = await vqRead(url); const box2 = document.getElementById('payQrImg'); if(!box2 || box2.dataset.uid !== uid) return;
+  if(!p){ box2.insertAdjacentHTML('beforeend', '<div class="lk-sub" style="color:#ffb347; margin-top:4px;">⚠ Không đọc được mã trong ảnh — quét ảnh gốc rồi nhập số tiền tay</div>'); return; }
+  const note = ('Luong T' + payMon.slice(5) + ' ' + payNorm(r.name).toUpperCase()).slice(0, 25), q = qrcode(0, 'M'); q.addData(vqBuild(p, r.final, note)); q.make();
+  box2.innerHTML = `<div style="background:#fff; border-radius:10px; padding:8px; display:inline-block; width:min(300px, 80vw);">${q.createSvgTag({cellSize: 4, margin: 8, scalable: true})}</div>
+    <div style="margin-top:6px; font-size:14px;"><b>${escHtml(p.bank)}</b> · STK <b>${escHtml(p.acc)}</b> <span style="cursor:pointer;" title="Copy số tài khoản" onclick="navigator.clipboard.writeText('${escHtml(p.acc)}').then(()=>showToast('📋 Đã copy STK'))">📋</span>${p.name ? `<div class="lk-sub">${escHtml(p.name)}</div>` : ''}</div>
+    <div class="lk-sub" style="color:#7ee787;">✓ Mã đã có sẵn số tiền ${fmtMoney(r.final)}đ + nội dung "${escHtml(note)}" — quét là chuyển</div>
+    <div class="lk-sub"><span style="cursor:pointer; text-decoration:underline;" onclick="siView('${escHtml(url)}')">Xem ảnh QR gốc của bạn</span></div>`; }
+async function payQrScanAll(){ const L = Object.entries(siAll || {}).filter(([, v])=>v && v.bankQr && v.bankQr.url); const ok = [], bad = []; for(const [uid, v] of L){ const p = await vqRead(v.bankQr.url); const n = ((state.users || []).find(u=>u.id===uid) || {}).name || uid; (p ? ok : bad).push(p ? n + ' · ' + p.bank : n); } return {ok, bad}; }
 function paySetPaid(uid, on){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderPayrollPage(); } const r = payRows(payMon).find(x=>x.uid===uid);
   fbRoot.child(`payroll/${payMon}/${uid}/paid`).set(on ? {at: nowMs(), by: me.name || '', amt: r ? r.final : 0} : null).then(()=>{ showToast(on ? '✅ Đã đánh dấu đã chuyển lương' : 'Đã bỏ đánh dấu'); const el = document.getElementById('payQrBox'); if(el) el.classList.remove('show'); }).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
 /* 26/12: DIỄN VIÊN — kho diễn viên (state.actors) là tên riêng → ghép với nhân viên app (tự đoán theo tên + (Sale)/(MKT), chọn tay lưu payroll/_cfg/actorMap/{actorId} = uid | '-') */
@@ -20023,7 +20049,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27k';
+const APP_BUILD = '2026-12-27l';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
