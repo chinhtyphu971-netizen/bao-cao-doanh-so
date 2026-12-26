@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27m';
+window.__APP_BUILD = '2026-12-27n';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15275,6 +15275,7 @@ function payRow(u, mon, ex){ const m = (payData || {})[u.id] || {}, pv = (payPre
   r.total = r.congPay + r.allow + (mk ? r.kpi + r.dsBonus : r.hh) + r.view + r.act + r.resp + r.teamB; r.net = r.total - r.adv; r.final = r.net - r.union; r.note = m.note || '';
   return r; }
 /* 26/12: chỉ hiện người CÓ CHẤM CÔNG trong tháng · người không có trong bảng công → "➕ Thêm dòng" (payroll/{tháng}/_extra/{key} = {uid | name, mkt}) */
+function payIsMan(r, f){ const m = ((payData || {})[r.uid] || {})[f]; return m != null && m !== '' && !(r.extra && f==='cong'); }
 let payAbitBy = null, payActBy = null;
 /* 📱 26/12: CHUYỂN KHOẢN LƯƠNG — bấm QR ở cột Chuyển khoản → hiện mã QR ngân hàng của bạn đó (Hồ sơ) + số tiền to + copy số tiền + Đã chuyển (payroll/{tháng}/{uid}/paid) */
 function payQr(uid){ const r = payRows(payMon).find(x=>x.uid===uid); if(!r) return; const v = (siAll || {})[uid] || {}, qr = v.bankQr && v.bankQr.url, pd = ((payData || {})[uid] || {}).paid;
@@ -15381,7 +15382,8 @@ function renderPayrollPageInner(box, me){
   if(!payMon) payMon = todayStr().slice(0, 7); paySub(payMon);
   if(payData === null || payAtt === null){ box.innerHTML = '<div class="card"><div class="empty-note">⏳ Đang tải dữ liệu lương (chấm công, hoá đơn Abit)…</div></div>'; return; }
   const lk = payData._lock, rows = payRows(payMon), list = payTab==='all' ? rows : rows.filter(r=>payTab==='mkt' ? r.mkt : !r.mkt), /* 26/12: + tab Toàn bộ */ mo = (d)=>{ const [y, m] = payMon.split('-').map(Number); const t = new Date(y, m - 1 + d, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; };
-  const ro = !!lk, inp = (r, f, v, w)=>ro ? `<span>${v ? (f==='pct' || f==='mktPct' ? v + '%' : fmtMoney(v)) : '—'}</span>` : `<input type="text" inputmode="decimal" value="${v ? (f==='pct' || f==='mktPct' || f==='actM' || f==='actS' || f==='cong' ? v : fmtMoney(v)) : ''}" placeholder="0" style="width:${w || 78}px;" onchange="paySet('${r.uid}','${f}',this.value)">`;
+  const ro = !!lk, inp = (r, f, v, w)=>ro ? `<span>${v ? (f==='pct' || f==='mktPct' ? v + '%' : fmtMoney(v)) : '—'}</span>` : `<input type="text" inputmode="decimal" value="${v ? (f==='pct' || f==='mktPct' || f==='actM' || f==='actS' || f==='cong' ? v : fmtMoney(v)) : ''}" placeholder="0" style="width:${w || 78}px;${payIsMan(r, f) ? ' border:1.5px solid #ffb347; background:rgba(255,179,71,.13); color:#ffd59a; font-weight:600;' : ''}" ${payIsMan(r, f) ? 'title="✍️ Đã nhập tay — xoá trắng ô để app tự tính lại"' : ''} onchange="paySet('${r.uid}','${f}',this.value)">`;
+  /* 26/12: ô đã NHẬP TAY (có giá trị lưu trong payroll/{tháng}/{uid}/{ô}) → viền cam để dễ nhận ra */
   const sum = k=>list.reduce((s, r)=>s + (Number(r[k]) || 0), 0), money = v=>v ? fmtMoney(v) : '<span class="lk-sub">0</span>';
   const appWarn = list.reduce((s, r)=>s + (r.dsApp || 0), 0);
   const th = (label, k, st)=>`<th style="cursor:pointer; user-select:none; white-space:nowrap;${st || ''}" onclick="paySortBy('${k}')" title="Bấm để sắp xếp">${label} <span style="opacity:${paySort.k===k ? 1 : .35};">${paySort.k===k ? (paySort.dir===1 ? '▲' : '▼') : '↕'}</span></th>`;
@@ -20049,7 +20051,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27m';
+const APP_BUILD = '2026-12-27n';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
