@@ -32,9 +32,9 @@ function attWeekKey(d) { return dayShift(d, -((dow(d) + 6) % 7)); }
 function attTeamKey(u) { return u ? (u.branchId ? 'b:' + u.branchId : (u.mktBranchId ? 'm:' + u.mktBranchId : '')) : ''; }
 function attOutLim(c) { return {ao: attMin(c.outNoon || '11:30'), po: attMin(c.outTime || '17:00')}; }
 function attPickPass(pool, d, ses) { if (!pool) return null; const e = Object.entries(pool).find(([k, p]) => p && p.use === d && !p.used && !p._take && (!p.ses || !ses || p.ses === ses)); if (!e) return null; e[1]._take = 1; return e[0]; }
-/* ⏰ 26/12: ĐI MUỘN QUÁ 10 PHÚT (so giờ vào ca, từ 27/12) → trừ 3 lượt thay vì 2 */
+/* ⏰ 26/12: ĐI MUỘN hoặc VỀ SỚM QUÁ 10 PHÚT (so giờ ca, từ 27/12) → trừ 3 lượt thay vì 2 */
 const ATT_LATE_BIG_MIN = 10, ATT_LATE_BIG_PEN = 3, ATT_LATE_BIG_FROM = '2026-12-27';
-function attPen(r, c) { if (r.s === 'late' && r.d >= ATT_LATE_BIG_FROM && (r.ses === 'am' || r.ses === 'pm')) { const t = r.v && r.v[r.ses]; c = c || Object.assign({}, LUCKY_DEFAULT_ATT, obj(G('luckyCfgAtt'))); const base = attMin(r.ses === 'am' ? (c.inTime || '07:30') : (c.inNoon || '13:00')); if (t && attMin(t) - base > ATT_LATE_BIG_MIN) return ATT_LATE_BIG_PEN; } return 2; }
+function attPen(r, c) { if (r.s === 'early' && r.d >= ATT_LATE_BIG_FROM && Number(r.early) > ATT_LATE_BIG_MIN) return ATT_LATE_BIG_PEN; /* 26/12: về sớm quá 10 phút cũng −3 */ if (r.s === 'late' && r.d >= ATT_LATE_BIG_FROM && (r.ses === 'am' || r.ses === 'pm')) { const t = r.v && r.v[r.ses]; c = c || Object.assign({}, LUCKY_DEFAULT_ATT, obj(G('luckyCfgAtt'))); const base = attMin(r.ses === 'am' ? (c.inTime || '07:30') : (c.inNoon || '13:00')); if (t && attMin(t) - base > ATT_LATE_BIG_MIN) return ATT_LATE_BIG_PEN; } return 2; }
 function attPts(r, c) { const isIn = r.ses === 'am' || r.ses === 'pm'; return r.s === 'ok' ? (isIn ? 1 : 0) : (['off', 'skip', 'pass', 'absent'].includes(r.s) ? 0 : -attPen(r, c)); }
 
 // ---------- 📅 Chủ nhật nghỉ chung (goalSundayMode / goalOffSundays của app) ----------
