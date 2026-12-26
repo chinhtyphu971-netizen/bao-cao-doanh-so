@@ -32,7 +32,10 @@ function attWeekKey(d) { return dayShift(d, -((dow(d) + 6) % 7)); }
 function attTeamKey(u) { return u ? (u.branchId ? 'b:' + u.branchId : (u.mktBranchId ? 'm:' + u.mktBranchId : '')) : ''; }
 function attOutLim(c) { return {ao: attMin(c.outNoon || '11:30'), po: attMin(c.outTime || '17:00')}; }
 function attPickPass(pool, d, ses) { if (!pool) return null; const e = Object.entries(pool).find(([k, p]) => p && p.use === d && !p.used && !p._take && (!p.ses || !ses || p.ses === ses)); if (!e) return null; e[1]._take = 1; return e[0]; }
-function attPts(r) { const isIn = r.ses === 'am' || r.ses === 'pm'; return r.s === 'ok' ? (isIn ? 1 : 0) : (['off', 'skip', 'pass', 'absent'].includes(r.s) ? 0 : -2); }
+/* ⏰ 26/12: ĐI MUỘN QUÁ 10 PHÚT (so giờ vào ca, từ 27/12) → trừ 3 lượt thay vì 2 */
+const ATT_LATE_BIG_MIN = 10, ATT_LATE_BIG_PEN = 3, ATT_LATE_BIG_FROM = '2026-12-27';
+function attPen(r, c) { if (r.s === 'late' && r.d >= ATT_LATE_BIG_FROM && (r.ses === 'am' || r.ses === 'pm')) { const t = r.v && r.v[r.ses]; c = c || Object.assign({}, LUCKY_DEFAULT_ATT, obj(G('luckyCfgAtt'))); const base = attMin(r.ses === 'am' ? (c.inTime || '07:30') : (c.inNoon || '13:00')); if (t && attMin(t) - base > ATT_LATE_BIG_MIN) return ATT_LATE_BIG_PEN; } return 2; }
+function attPts(r, c) { const isIn = r.ses === 'am' || r.ses === 'pm'; return r.s === 'ok' ? (isIn ? 1 : 0) : (['off', 'skip', 'pass', 'absent'].includes(r.s) ? 0 : -attPen(r, c)); }
 
 // ---------- 📅 Chủ nhật nghỉ chung (goalSundayMode / goalOffSundays của app) ----------
 function shiftMonth(m, k) { let [y, mo] = m.split('-').map(Number); mo += k; while (mo > 12) { mo -= 12; y++; } while (mo < 1) { mo += 12; y--; } return `${y}-${String(mo).padStart(2, '0')}`; }
@@ -109,11 +112,11 @@ function attApply(S, todo, apply) {
     L.forEach(r => { if (r.ses === 'duty') { left += 1; return; } // chỉ cộng bù trực nhật, không đổi chuỗi
       if (r.s === 'absent') { streak = 0; return; } if (['off', 'skip', 'pass'].includes(r.s)) return; if (r.duty) left += 1;
       if (r.s === 'ok') { if (r.ses === 'am' || r.ses === 'pm') { left += 1; streak += 1; if (streak >= ATT_VIP_STREAK) { gained += 1; streak = 0; } } }
-      else { left = Math.max(-maxNeg, left - 2); streak = 0; } });
+      else { left = Math.max(-maxNeg, left - attPen(r, c)); streak = 0; } });
     cur.left = left; cur.streak = streak; cur.vip = toSale ? vip : vip + gained;
     const up = {}; up['attBal/' + uid] = cur;
     if (gained && toSale) up[`luckyBonus/${uid}/left`] = (Number(store.get(`luckyBonus/${uid}/left`)) || 0) + gained;
-    L.forEach(r => { const k = `attDays/${r.d}/${uid}/`; if (r.ses === 'duty') { up[k + 'dutyD'] = 1; up[k + 'dutyAt'] = now; return; } up[k + r.ses] = r.v[ATT_VKEY[r.ses]] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = attPts(r); if (r.duty) up[k + 'dutyD'] = 1; if (r.early) up[k + r.ses + 'E'] = r.early;
+    L.forEach(r => { const k = `attDays/${r.d}/${uid}/`; if (r.ses === 'duty') { up[k + 'dutyD'] = 1; up[k + 'dutyAt'] = now; return; } up[k + r.ses] = r.v[ATT_VKEY[r.ses]] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = attPts(r, c); if (r.duty) up[k + 'dutyD'] = 1; if (r.early) up[k + r.ses + 'E'] = r.early;
       if (r.pass) { up[`earlyPasses/${uid}/${r.pass}/used`] = r.d; up[`earlyPasses/${uid}/${r.pass}/usedAt`] = now; } up[k + 'mid'] = r.mid; up[k + 'at'] = now; up[k + 'by'] = '🤖 VPS'; });
     if (apply) store.update('/', up, 'attauto');
     out.push({u: uu.name || uid, rows: L.map(r => `${r.d.slice(5)} ${r.ses}:${r.s}${r.duty ? '+trực' : ''}`).join(' '), left: `${left0}→${left}`, gained: gained || undefined});
