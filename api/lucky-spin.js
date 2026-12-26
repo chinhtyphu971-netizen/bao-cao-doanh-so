@@ -7,9 +7,10 @@ const {admin, db, onVps} = require('./_shared');
 // 🪪 25/12: CHƯA ĐIỀN ĐỦ "Thông tin của tôi" → không quay được vòng nào (lượt vẫn giữ). Chỉ khối văn phòng: Quản lý chung và bộ phận đóng gói không cần điền.
 //   staffInfo chỉ nằm trên VPS (không chép lên Firebase) → chỉ kiểm tra khi chạy trên VPS (onVps); phải khớp SI_FIELDS / ảnh trong index.html
 const INFO_REQ = {fullName: 'Họ tên', phone: 'SĐT cá nhân', birthday: 'Ngày sinh', cccd: 'Số CCCD', homeAddr: 'Địa chỉ thường trú', liveAddr: 'Nơi ở hiện tại', kmToWork: 'Số km tới công ty', gmail: 'Gmail'};
+const INFO_ROLES = new Set(['staff', 'team_manager', 'mkt', 'mkt_manager']);
 const INFO_PH = {idFront: 'Ảnh CCCD mặt trước', idBack: 'Ảnh CCCD mặt sau', bankQr: 'Ảnh QR chuyển khoản'};
 function infoMissing(v) { v = v || {}; return Object.keys(INFO_REQ).filter(k => !String(v[k] == null ? '' : v[k]).trim()).map(k => INFO_REQ[k]).concat(Object.keys(INFO_PH).filter(k => !(v[k] && v[k].url)).map(k => INFO_PH[k])); }
-async function infoGate(D, uid, u, vps) { if (!(vps === undefined ? onVps : vps) || !u || u.role === 'general_manager' || u.role === 'packer') return null; /* chỉ khối văn phòng — bộ phận đóng gói (packer) không bắt buộc */ const v = (await D.ref('staffInfo/' + uid).once('value')).val(); const miss = infoMissing(v); return miss.length ? miss : null; }
+async function infoGate(D, uid, u, vps) { if (!(vps === undefined ? onVps : vps) || !u || !INFO_ROLES.has(u.role)) return null; /* 26/12: chỉ khối văn phòng (Sale, trưởng nhóm, MKT) — Quản lý chung, đóng gói, kho, in không bắt buộc */ const v = (await D.ref('staffInfo/' + uid).once('value')).val(); const miss = infoMissing(v); return miss.length ? miss : null; }
 const DEF = [
   {key:'jackpot', name:'Jackpot: tặng 50 sao', short:'50 sao', kind:'manual', w:3},
   {key:'data10', name:'+10 data ưu tiên', short:'+10 data', kind:'data', n:10, w:15},

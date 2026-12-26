@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-25o';
+window.__APP_BUILD = '2026-12-26a';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14981,6 +14981,7 @@ const SI_FIELDS = [['fullName','Họ và tên đầy đủ','text',1],['phone','
 let siMine = null, siAll = null, siAllow = null, siSubbed = false, siFilter = 'all', siBannerShown = false, siSearch = '';
 function siMissing(v){ v = v || {}; return SI_FIELDS.filter(f=>f[3] && !String(v[f[0]]||'').trim()).map(f=>f[1]).concat(SI_ID_SIDES.filter(([k])=>!(v[k] && v[k].url)).map(([, l])=>'Ảnh CCCD ' + l)).concat(v.bankQr && v.bankQr.url ? [] : ['Ảnh mã QR chuyển khoản']); }
 const SI_ID_SIDES = [['idFront', 'mặt trước'], ['idBack', 'mặt sau']];
+const SI_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager']; /* 26/12: chỉ khối văn phòng phải điền — đóng gói, kho, in, quản lý chung không bắt buộc (khớp INFO_ROLES ở api/lucky-spin.js) */
 const SI_PHOTO_NAME = {idFront: 'CCCD mặt trước', idBack: 'CCCD mặt sau', bankQr: 'mã QR chuyển khoản'}; /* 💳 25/12: + ảnh mã QR chuyển khoản (chụp màn hình QR trong app ngân hàng) */
 /* 📸 ảnh 2 mặt CCCD (bắt buộc) → file trên VPS staffId/<uid>/… (máy chủ chỉ cho chính bạn đó tải lên), link có mã bí mật chỉ nằm trong staffInfo (đã khoá) */
 function siIdPick(side){ const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; /* không ép camera: điện thoại cho chọn Chụp ảnh / Thư viện / Tệp, máy tính chọn file */ inp.onchange = ()=>{ const f = inp.files && inp.files[0]; if(f) siIdUpload(side, f); }; inp.click(); }
@@ -15029,7 +15030,7 @@ function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
     if(!miss.length){ const b = document.getElementById('siBanner'); if(b) b.remove(); document.getElementById('siModal').classList.remove('show'); } }).catch(e=>showToast('Chưa lưu được: ' + (e && e.message || e))); }
 function siFloatCard(id, html){ let el = document.getElementById(id); if(!el){ el = document.createElement('div'); el.id = id; el.style.cssText = 'position:fixed; left:12px; z-index:9700; max-width:340px; background:var(--card,#1d2433); border:1px solid rgba(255,179,71,.6); border-radius:12px; padding:10px 12px; font-size:13px; line-height:1.45; box-shadow:0 6px 18px rgba(0,0,0,.35);'; document.body.appendChild(el); }
   el.style.bottom = (id==='siBanner' ? 12 : 100) + 'px'; el.innerHTML = html + `<span onclick="this.parentNode.remove()" style="position:absolute; top:4px; right:8px; cursor:pointer; opacity:.7;">✕</span>`; }
-setInterval(()=>{ try{ const me = currentUser(); if(siBannerShown || !me || !fbRoot || me.role==='general_manager' || me.role==='packer') return; siBannerShown = true; /* Quản lý chung không bắt buộc điền */
+setInterval(()=>{ try{ const me = currentUser(); if(siBannerShown || !me || !fbRoot || !SI_ROLES.includes(me.role)) return; siBannerShown = true; /* Quản lý chung không bắt buộc điền */
   fbRoot.child('staffInfo/' + me.id).once('value').then(sn=>{ siMine = sn.val() || {}; const miss = siMissing(siMine); if(!miss.length) return;
     siFloatCard('siBanner', `🪪 <b>Bạn chưa điền đủ thông tin nhân viên</b> — <b style="color:#ffb347;">chưa điền đủ thì chưa quay được vòng quay</b> (lượt vẫn giữ)<br><span style="opacity:.85;">Còn thiếu: ${escHtml(miss.slice(0, 4).join(', '))}${miss.length > 4 ? '…' : ''}</span><br><button class="btn-primary btn-small" style="margin-top:6px;" onclick="siOpenMine()">Điền ngay</button>`); }).catch(()=>{ siBannerShown = false; }); }catch(e){} }, 5000);
 function siBdayDays(b, today){ if(!b) return null; today = today || todayStr(); const y = Number(today.slice(0, 4)); let d = `${y}${b.slice(4, 10)}`; if(d < today) d = `${y + 1}${b.slice(4, 10)}`;
@@ -15047,7 +15048,7 @@ function siSetAllow(uid, field, val){ const me = currentUser(); if(!canCostUser(
 function siExport(){ const rows = siRows().map(x=>{ const v = x.v || {}, a = (siAllow || {})[x.u.id] || {}; const o = {'Nhân viên (app)': x.u.name, 'Vai trò': roleLabel(x.u.role)};
     SI_FIELDS.forEach(([k, l])=>{ o[l] = (k==='birthday' || k==='cccdDate') && v[k] ? fmtDate(v[k]) : (v[k] || ''); }); o['Ảnh CCCD mặt trước'] = (v.idFront && v.idFront.url) || ''; o['Ảnh CCCD mặt sau'] = (v.idBack && v.idBack.url) || ''; o['Ảnh QR chuyển khoản'] = (v.bankQr && v.bankQr.url) || ''; o['Phụ cấp'] = a.amt || ''; o['Ghi chú phụ cấp'] = a.note || ''; return o; });
   const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ho so nhan vien'); XLSX.writeFile(wb, 'Ho so nhan vien ' + todayStr() + '.xlsx'); }
-function siRows(){ return state.users.filter(u=>!u.loginBlocked && u.active!==false && u.role!=='packer') /* chỉ khối văn phòng */.map(u=>({u, v: (siAll || {})[u.id] || null})).sort((a, b)=>String(a.u.name).localeCompare(String(b.u.name), 'vi')); }
+function siRows(){ return state.users.filter(u=>!u.loginBlocked && u.active!==false && (SI_ROLES.includes(u.role) || u.role==='general_manager')) /* chỉ khối văn phòng (+ quản lý chung, không bắt buộc) */.map(u=>({u, v: (siAll || {})[u.id] || null})).sort((a, b)=>String(a.u.name).localeCompare(String(b.u.name), 'vi')); }
 /* cột cố định: chữ dài tự xuống dòng trong ô, không kéo dài bảng */
 (()=>{ try{ const st = document.createElement('style'); st.textContent = '.si-table td,.si-table th{white-space:normal; word-break:break-word; overflow-wrap:anywhere; vertical-align:top; padding:4px 5px; font-size:12px; line-height:1.35;} .si-table{border-collapse:collapse;} .si-table .badge{white-space:nowrap; font-size:10.5px; padding:1px 6px; line-height:1.5; min-height:0;} .si-table td input{height:26px; min-height:26px; padding:2px 6px; font-size:12px; border-radius:6px;} .si-table td input + input{margin-top:3px !important;} .si-table td input{max-width:100%; box-sizing:border-box;} .si-table img{max-width:100%;}'; document.head.appendChild(st); }catch(e){} })();
 function renderStaffPage(){ const box = document.getElementById('staffBox'); if(!box) return; const me = currentUser();
@@ -15055,7 +15056,7 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
   if(nowMs() > pfUnlockUntil){ box.innerHTML = `<div class="card" style="text-align:center; padding:30px;"><div style="font-size:40px;">🔒</div><div style="margin:8px 0 14px;">Hồ sơ nhân viên có CCCD, mã QR chuyển khoản, địa chỉ — thông tin mật. Nhập mã PIN đăng nhập của bạn để mở (tự khoá sau 30 phút, dùng chung với trang Giá vốn).</div><button class="btn-primary" onclick="askConfirmWithPin('Mở Hồ sơ nhân viên','Nhập mã PIN đăng nhập của bạn để mở (tự khoá lại sau 30 phút).', ()=>{ pfUnlockUntil = nowMs() + 30*60000; renderStaffPage(); })">🔓 Nhập mã PIN để mở</button></div>`; return; }
   if(siAll===null){ box.innerHTML = '<div class="card"><div class="empty-note">⏳ Đang tải hồ sơ…</div></div>'; siSub(); return; }
   const all = siRows(), today = todayStr(), mon = today.slice(5, 7);
-  const isMiss = x=>x.u.role!=='general_manager' && x.u.role!=='packer' && siMissing(x.v).length > 0, isBday = x=>x.v && x.v.birthday && x.v.birthday.slice(5, 7)===mon;
+  const isMiss = x=>SI_ROLES.includes(x.u.role) && siMissing(x.v).length > 0, isBday = x=>x.v && x.v.birthday && x.v.birthday.slice(5, 7)===mon;
   /* 🎂 25/12: sắp theo ngày sinh — người sinh THÁNG NÀY lên đầu (theo ngày), rồi tháng sau, tháng sau nữa… · chưa điền ngày sinh xuống cuối */
   const curM = Number(mon), bKey = x=>{ const b = x.v && x.v.birthday; if(!b) return 9999; const m = Number(b.slice(5, 7)), d = Number(b.slice(8, 10)); return ((m - curM + 12) % 12) * 100 + d; };
   const q = siSearch.trim().toLowerCase(), qd = q.replace(/\D/g, ''), siHit = x=>{ if(!q) return true; const v = x.v || {}; return [x.u.name, v.fullName, v.gmail].some(t=>String(t||'').toLowerCase().includes(q)) || (qd.length >= 3 && [v.phone, v.cccd].some(t=>String(t||'').includes(qd))); };
@@ -19720,7 +19721,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-25o';
+const APP_BUILD = '2026-12-26a';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

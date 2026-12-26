@@ -8,7 +8,8 @@ module.exports = async function (t) {
   t.eq(await I.infoGate(D(full), 'u1', {role: 'staff'}), null, 'đủ thông tin → quay được');
   t.ok((await I.infoGate(D(Object.assign({}, full, {bankQr: null})), 'u1', {role: 'staff'})).includes('Ảnh QR chuyển khoản'), 'thiếu ảnh QR → chặn, báo rõ thiếu gì');
   t.ok((await I.infoGate(D(null), 'u1', {role: 'mkt'})).length === 11, 'chưa điền gì → thiếu 11 mục');
-  t.eq(await I.infoGate(D(null), 'u1', {role: 'packer'}), null, 'bộ phận đóng gói không bắt buộc');
+  for (const r of ['packer', 'warehouse', 'printer']) t.eq(await I.infoGate(D(null), 'u1', {role: r}), null, `${r} (đóng gói / kho / in) không bắt buộc`);
+  t.ok(/SI_ROLES = \['staff', 'team_manager', 'mkt', 'mkt_manager'\]/.test(fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8')), 'app và máy chủ cùng danh sách vai trò phải điền');
   t.eq(await I.infoGate(D(null), 'u1', {role: 'general_manager'}), null, 'Quản lý chung không bắt buộc');
   t.eq(await I.infoGate(D(null), 'u1', {role: 'staff'}, false), null, 'chạy trên Vercel (không có staffInfo) → không chặn nhầm');
   const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
