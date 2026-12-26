@@ -11,7 +11,7 @@ module.exports = async function (t) {
   t.eq(F.payMktData(1000, 52), 1000, 'tỉ lệ 5,2% → giữ nguyên 1.000');
   t.eq(F.payMktData(1000, 70), 1273, 'tỉ lệ 7% → cộng lên 1.273 (làm tròn)');
   t.eq(F.payMktData(0, 0), 0, 'không có data → 0');
-  const sp = new Function(html.slice(html.indexOf('function paySalePct('), html.indexOf('const PAY_RESP_LEAD')) + '\nreturn paySalePct;')();
+  const sp = new Function(html.slice(html.indexOf('function paySaleTiers('), html.indexOf('function paySaveSaleTiers(')) + '\nreturn paySalePct;')();
   t.eq(sp(69999999), 1.5, 'HH Sale: dưới 70tr → 1,5%'); t.eq(sp(70000000), 1.7, '70tr → 1,7%'); t.eq(sp(100000000), 1.7, '100tr → 1,7%'); t.eq(sp(100000001), 2, 'trên 100tr → 2%');
   const dt = html.slice(html.indexOf('const PAY_DATA_TIERS'), html.indexOf('function payMktData('));
   const D = new Function(dt + '\nreturn payDataTier;')();
