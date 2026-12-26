@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27q';
+window.__APP_BUILD = '2026-12-27r';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15086,7 +15086,7 @@ async function advApproveOpen(uid, id){ const r = (((siAll || {})[uid] || {}).ad
     <div style="margin:10px 0 4px;" class="lk-sub">Bạn xin ${fmtMoney(r.amt)}đ — sửa số nếu duyệt số khác:</div><input id="advOkAmt" type="text" inputmode="numeric" value="${fmtMoney(r.amt)}" style="font-size:24px; font-weight:800; text-align:center; width:220px; color:#7ee787;" oninput="this.value=fmtMoney(Number(this.value.replace(/\\D/g,''))||''); clearTimeout(window.__advQrT); window.__advQrT=setTimeout(()=>advApproveQr('${uid}','${id}'),400)">
     <div id="advQrImg" style="margin-top:10px;">${url ? `<img src="${escHtml(url)}" style="max-width:100%; max-height:40vh; border-radius:10px; background:#fff;"><div class="lk-sub">⏳ Đang đọc mã để gắn sẵn số tiền…</div>` : '<div class="empty-note">Bạn này chưa có ảnh QR trong hồ sơ — chuyển theo cách khác</div>'}</div>
     <div class="lk-sub" style="margin-top:8px;">① Quét mã bằng app ngân hàng → ② chuyển tiền → ③ bấm nút xanh bên dưới</div>
-    <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;"><button class="btn-primary" onclick="advApproveDo('${uid}','${id}', true)">✅ Đã chuyển &amp; duyệt</button><button class="btn-ghost" onclick="advApproveDo('${uid}','${id}', false)">Duyệt, chuyển sau</button><button class="btn-ghost" onclick="document.getElementById('payQrBox').classList.remove('show')">Huỷ</button></div></div>`;
+    <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;"><button class="btn-primary" onclick="advApproveDo('${uid}','${id}', true)">✅ Đã chuyển &amp; duyệt</button><button class="btn-ghost" onclick="document.getElementById('payQrBox').classList.remove('show')">Huỷ</button></div></div>`;
   el.classList.add('show'); advApproveQr(uid, id); }
 async function advApproveQr(uid, id){ const v = (siAll || {})[uid] || {}, url = v.bankQr && v.bankQr.url; if(!url) return; const r = (((siAll || {})[uid] || {}).advReq || {})[id] || {}; const nm = ((state.users || []).find(u=>u.id===uid) || {}).name || r.name || '';
   const amt = Math.round(Number(String((document.getElementById('advOkAmt') || {}).value || '').replace(/\D/g, '')) || 0); const p = await vqRead(url); const box = document.getElementById('advQrImg'); if(!box) return;
@@ -20082,7 +20082,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27q';
+const APP_BUILD = '2026-12-27r';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
