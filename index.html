@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-26l';
+window.__APP_BUILD = '2026-12-26m';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15106,6 +15106,9 @@ function payKmAllow(km){ let a = 0; payTiers().forEach(t=>{ if(km >= t.km) a = t
 function paySaveTiers(){ const rows = [...document.querySelectorAll('.pay-tier')].map(el=>({km: Number(String(el.querySelector('.pt-km').value).replace(',', '.')) || 0, amt: Number(String(el.querySelector('.pt-amt').value).replace(/\D/g, '')) || 0})).filter(x=>x.km > 0);
   fbRoot.child('payroll/_cfg/tiers').set(rows.length ? rows : null).then(()=>showToast('💾 Đã lưu mốc phụ cấp đi lại')).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
 function payAddTier(){ const t = payTiers(); t.push({km: (t.length ? t[t.length - 1].km : 7) + 5, amt: 0}); payCfg = Object.assign({}, payCfg, {tiers: t}); renderPayrollPage(); }
+/* 26/12: THƯỞNG DATA MKT theo mốc (data tính thưởng, đã chỉnh 5%–5,5%) — dưới 100: 0 · 100–2.999: ×250đ · từ mốc trở lên: data × (tiền mốc ÷ data mốc) */
+const PAY_DATA_TIERS = [[3000, 1000000], [4000, 2500000], [5000, 4000000], [8000, 10000000], [10000, 20000000], [30000, 100000000]];
+function payDataTier(n){ n = Number(n) || 0; if(n < 100) return {min: 0, rate: 0}; let t = {min: 100, rate: 250}; PAY_DATA_TIERS.forEach(([d, a])=>{ if(n >= d) t = {min: d, rate: a / d}; }); return t; }
 function payMktData(cnt, closed){ if(!cnt) return 0; const r = closed / cnt; if(r < 0.05) return Math.round(closed / 0.05); if(r > 0.055) return Math.round(closed / 0.055); return cnt; }
 function payInvAbit(inv, mon){ /* → {amt, app} nếu đơn giao thành công trong tháng mon theo Abit, null nếu không */
   const a = inv && inv.abit; if(!a || inv.shopCancelled) return null;
@@ -15165,7 +15168,7 @@ function payRow(u, mon, ex){ const m = (payData || {})[u.id] || {}, pv = (payPre
   else { const own = (state.leads || []).filter(l=>l.createdBy===u.id && (()=>{ const d = toLocalDateStr(new Date(l.importedAt || 0)); return d >= from && d <= to; })()).length;
     r.data = own + legacyDataCountFor(u.id, from, to) + outsideDataCountFor(u.id, from, to);
     const cs = closedStatsForSources(u.assignedSources || [], from, to); r.closed = cs.orders; r.dsMkt = cs.revenue; r.rate = r.data ? r.closed / r.data * 100 : 0;
-    r.dataPay = payMktData(r.data, r.closed); r.unit = num(m.rate, num(pv.rate, 0)); r.kpi = Math.round(r.dataPay * r.unit);
+    r.dataPay = payMktData(r.data, r.closed); const tr = payDataTier(r.dataPay); r.tierMin = tr.min; r.unitAuto = tr.rate; r.unitManual = m.rate != null && m.rate !== ''; r.unit = r.unitManual ? num(m.rate, 0) : tr.rate; r.kpi = Math.round(r.dataPay * r.unit);
     r.mktPct = num(m.mktPct, num(pv.mktPct, 0.5)); r.dsBonus = Math.round(r.dsMkt * r.mktPct / 100); const ab = payAbitBy && payAbitBy[u.id]; r.abitLe = ab ? ab.tt : 0; /* MKT có đơn bán lẻ trên Abit (vd Dũng) — chỉ hiện, chưa tính tiền */ }
   r.view = num(m.view, 0); r.actM = num(m.actM, 0); r.actS = num(m.actS, 0); r.act = r.actM * PAY_ACT_MAIN + r.actS * PAY_ACT_SUB;
   r.resp = num(m.resp, 0); r.teamB = num(m.team, 0); r.adv = num(m.adv, 0); r.union = num(m.union, r.cong > 0 ? (u.role==='team_manager' || u.role==='mkt_manager' ? 100000 : 50000) : 0);
@@ -15223,7 +15226,7 @@ function renderPayrollPageInner(box, me){
   const th = (label, k, st)=>`<th style="cursor:pointer; user-select:none; white-space:nowrap;${st || ''}" onclick="paySortBy('${k}')" title="Bấm để sắp xếp">${label} <span style="opacity:${paySort.k===k ? 1 : .35};">${paySort.k===k ? (paySort.dir===1 ? '▲' : '▼') : '↕'}</span></th>`;
   if(paySort.k){ const f = PAY_SORTV[paySort.k] || (r=>r[paySort.k]); list.sort((a, b)=>{ const x = f(a), y = f(b); return (typeof x === 'string' || typeof y === 'string' ? String(x || '').localeCompare(String(y || ''), 'vi') : (Number(x) || 0) - (Number(y) || 0)) * paySort.dir; }); }
   const head = payTab==='all' ? th('Bộ phận', '_dept') + th('Doanh số', '_ds') + th('Hoa hồng / Thưởng', '_bonus') : payTab==='mkt' ? th('Data', 'data') + th('Chốt', 'closed') + th('Tỉ lệ', 'rate') + th('Data tính', 'dataPay') + th('Đơn giá', 'unit') + th('Thưởng KPI', 'kpi') + th('DS MKT', 'dsMkt') + th('%DS', 'mktPct') + th('Thưởng DS', 'dsBonus') : th('Doanh số Abit', 'ds') + th('% HH', 'pct') + th('Hoa hồng', 'hh');
-  const cells = r=>payTab==='all' ? `<td>${r.mkt ? 'MKT' : 'Sale'}</td><td>${money(r.mkt ? r.dsMkt : r.ds)}</td><td>${money(r.mkt ? (r.kpi || 0) + (r.dsBonus || 0) : r.hh)}</td>` : payTab==='mkt' ? `<td>${r.data}</td><td>${r.closed}</td><td style="color:${r.rate < 5 ? '#ff8a80' : r.rate > 5.5 ? '#7ee787' : 'inherit'};">${r.rate.toFixed(2)}%</td><td><b>${r.dataPay}</b>${r.dataPay !== r.data ? `<div class="lk-sub">${r.dataPay > r.data ? '+' : ''}${r.dataPay - r.data}</div>` : ''}</td><td>${inp(r, 'rate', r.unit, 60)}</td><td>${money(r.kpi)}</td><td>${money(r.dsMkt)}${r.abitLe ? `<div class="lk-sub" title="Thực thu Abit (bán lẻ) — chưa cộng vào lương">bán lẻ Abit ${fmtMoney(r.abitLe)}</div>` : ''}</td><td>${inp(r, 'mktPct', r.mktPct, 44)}</td><td>${money(r.dsBonus)}</td>`
+  const cells = r=>payTab==='all' ? `<td>${r.mkt ? 'MKT' : 'Sale'}</td><td>${money(r.mkt ? r.dsMkt : r.ds)}</td><td>${money(r.mkt ? (r.kpi || 0) + (r.dsBonus || 0) : r.hh)}</td>` : payTab==='mkt' ? `<td>${r.data}</td><td>${r.closed}</td><td style="color:${r.rate < 5 ? '#ff8a80' : r.rate > 5.5 ? '#7ee787' : 'inherit'};">${r.rate.toFixed(2)}%</td><td><b>${r.dataPay}</b>${r.dataPay !== r.data ? `<div class="lk-sub">${r.dataPay > r.data ? '+' : ''}${r.dataPay - r.data}</div>` : ''}</td><td>${inp(r, 'rate', r.unitManual ? r.unit : Math.round(r.unit * 100) / 100, 60)}<div class="lk-sub">${r.unitManual ? '✍️ đặt tay' : r.tierMin ? 'mốc ' + fmtMoney(r.tierMin) : 'dưới 100'}</div></td><td>${money(r.kpi)}</td><td>${money(r.dsMkt)}${r.abitLe ? `<div class="lk-sub" title="Thực thu Abit (bán lẻ) — chưa cộng vào lương">bán lẻ Abit ${fmtMoney(r.abitLe)}</div>` : ''}</td><td>${inp(r, 'mktPct', r.mktPct, 44)}</td><td>${money(r.dsBonus)}</td>`
     : `<td>${money(r.ds)}<div class="lk-sub">${r.dsAbit ? `<span title="Abit: ${escHtml(r.dsAbit)}">thực thu Abit · ${r.dsN} đơn</span>` : r.dsN + ' đơn'}${r.dsApp ? ` · <span style="color:#ffb347;" title="Đơn chưa có tiền Abit (trước 26/12) — tạm lấy tiền hoá đơn app">⚠ ${r.dsApp} tạm</span>` : ''}</div></td><td>${inp(r, 'pct', r.pct, 44)}</td><td>${money(r.hh)}</td>`;
   box.innerHTML = `<div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -19885,7 +19888,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-26l';
+const APP_BUILD = '2026-12-26m';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));

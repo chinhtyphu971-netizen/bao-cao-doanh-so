@@ -11,6 +11,12 @@ module.exports = async function (t) {
   t.eq(F.payMktData(1000, 52), 1000, 'tỉ lệ 5,2% → giữ nguyên 1.000');
   t.eq(F.payMktData(1000, 70), 1273, 'tỉ lệ 7% → cộng lên 1.273 (làm tròn)');
   t.eq(F.payMktData(0, 0), 0, 'không có data → 0');
+  const dt = html.slice(html.indexOf('const PAY_DATA_TIERS'), html.indexOf('function payMktData('));
+  const D = new Function(dt + '\nreturn payDataTier;')();
+  t.eq(D(99).rate, 0, 'thưởng data MKT: dưới 100 data → 0');
+  t.eq(Math.round(2999 * D(2999).rate), 749750, '2.999 data × 250đ');
+  t.eq(Math.round(3500 * D(3500).rate), 1166667, '3.500 data × (1tr ÷ 3.000)');
+  t.eq(Math.round(10000 * D(10000).rate), 20000000, '10.000 data → 20tr');
   const tiers = html.slice(html.indexOf('let payCfg = null'), html.indexOf('function paySaveTiers('));
   const K = new Function(tiers + '\nreturn {payKmAllow, set: c=>{ payCfg = c; }};')();
   t.eq(K.payKmAllow(6.9), 0, 'phụ cấp đi lại: dưới 7 km → 0');
