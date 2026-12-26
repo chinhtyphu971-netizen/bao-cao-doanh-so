@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27p';
+window.__APP_BUILD = '2026-12-27q';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15072,13 +15072,34 @@ function advCheckNew(){ const me = currentUser(); if(!me || !canCostUser(me)) re
 function advDecide(uid, id, ok){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderPayrollPage(); }
   const r = (((siAll || {})[uid] || {}).advReq || {})[id]; if(!r) return; const u = (state.users || []).find(x=>x.id===uid) || {}; const mon = r.mon || todayStr().slice(0, 7);
   let amt = Number(r.amt) || 0;
-  if(ok){ /* 26/12: duyệt được SỐ KHÁC số bạn xin (sửa số trong ô) */ const t = prompt(`DUYỆT tạm ứng cho ${u.name || r.name || ''}\nBạn xin: ${fmtMoney(r.amt)}đ — sửa số dưới đây nếu muốn duyệt số khác:`, String(amt)); if(t===null) return; amt = Math.round(Number(String(t).replace(/[^\d]/g, '')) || 0); if(amt <= 0) return showToast('Số tiền không hợp lệ'); }
-  else if(!confirm(`TỪ CHỐI tạm ứng ${fmtMoney(r.amt)}đ cho ${u.name || r.name || ''}?`)) return;
+  if(ok) return advApproveOpen(uid, id); /* 26/12: bấm Duyệt → mở màn QR (sửa số được) → quét chuyển xong mới bấm xác nhận */
+  if(!confirm(`TỪ CHỐI tạm ứng ${fmtMoney(r.amt)}đ cho ${u.name || r.name || ''}?`)) return;
   const up = {[`staffInfo/${uid}/advReq/${id}/status`]: ok ? 'approved' : 'rejected', [`staffInfo/${uid}/advReq/${id}/decidedBy`]: me.name || '', [`staffInfo/${uid}/advReq/${id}/decidedAt`]: nowMs()};
   if(ok){ up[`staffInfo/${uid}/advReq/${id}/okAmt`] = amt; up[`payroll/${mon}/_adv/${id}`] = {uid, name: u.name || r.name || '', amt, reqAmt: Number(r.amt) || 0, note: r.note || '', at: r.at, by: me.name || '', okAt: nowMs()}; }
   fbRoot.update(up).then(()=>showToast(ok ? '✅ Đã duyệt — đã cộng vào cột Tạm ứng' : 'Đã từ chối')).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
 function advPaid(uid, id){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil) return renderPayrollPage(); const r = (((siAll || {})[uid] || {}).advReq || {})[id]; if(!r) return; const mon = r.mon || todayStr().slice(0, 7);
   fbRoot.update({[`staffInfo/${uid}/advReq/${id}/status`]: 'paid', [`staffInfo/${uid}/advReq/${id}/paidAt`]: nowMs(), [`payroll/${mon}/_adv/${id}/paid`]: nowMs()}).then(()=>showToast('💰 Đã đánh dấu đã chuyển')); }
+/* 26/12: MÀN DUYỆT TẠM ỨNG — số tiền sửa được, QR có sẵn số tiền tự đổi theo, chuyển xong bấm "Đã chuyển & duyệt" */
+async function advApproveOpen(uid, id){ const r = (((siAll || {})[uid] || {}).advReq || {})[id]; if(!r) return; const v = (siAll || {})[uid] || {}, url = v.bankQr && v.bankQr.url, nm = ((state.users || []).find(u=>u.id===uid) || {}).name || r.name || '';
+  let el = document.getElementById('payQrBox'); if(!el){ el = document.createElement('div'); el.id = 'payQrBox'; el.className = 'modal-backdrop'; el.addEventListener('click', e=>{ if(e.target===el) el.classList.remove('show'); }); document.body.appendChild(el); }
+  el.innerHTML = `<div class="modal" style="max-width:440px; width:100%; text-align:center;"><h2 style="margin:0 0 4px;">💸 Duyệt tạm ứng</h2><div><b>${escHtml(nm)}</b>${v.fullName ? ' · ' + escHtml(v.fullName) : ''}${r.note ? `<div class="lk-sub">Lý do: ${escHtml(r.note)}</div>` : ''}</div>
+    <div style="margin:10px 0 4px;" class="lk-sub">Bạn xin ${fmtMoney(r.amt)}đ — sửa số nếu duyệt số khác:</div><input id="advOkAmt" type="text" inputmode="numeric" value="${fmtMoney(r.amt)}" style="font-size:24px; font-weight:800; text-align:center; width:220px; color:#7ee787;" oninput="this.value=fmtMoney(Number(this.value.replace(/\\D/g,''))||''); clearTimeout(window.__advQrT); window.__advQrT=setTimeout(()=>advApproveQr('${uid}','${id}'),400)">
+    <div id="advQrImg" style="margin-top:10px;">${url ? `<img src="${escHtml(url)}" style="max-width:100%; max-height:40vh; border-radius:10px; background:#fff;"><div class="lk-sub">⏳ Đang đọc mã để gắn sẵn số tiền…</div>` : '<div class="empty-note">Bạn này chưa có ảnh QR trong hồ sơ — chuyển theo cách khác</div>'}</div>
+    <div class="lk-sub" style="margin-top:8px;">① Quét mã bằng app ngân hàng → ② chuyển tiền → ③ bấm nút xanh bên dưới</div>
+    <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;"><button class="btn-primary" onclick="advApproveDo('${uid}','${id}', true)">✅ Đã chuyển &amp; duyệt</button><button class="btn-ghost" onclick="advApproveDo('${uid}','${id}', false)">Duyệt, chuyển sau</button><button class="btn-ghost" onclick="document.getElementById('payQrBox').classList.remove('show')">Huỷ</button></div></div>`;
+  el.classList.add('show'); advApproveQr(uid, id); }
+async function advApproveQr(uid, id){ const v = (siAll || {})[uid] || {}, url = v.bankQr && v.bankQr.url; if(!url) return; const r = (((siAll || {})[uid] || {}).advReq || {})[id] || {}; const nm = ((state.users || []).find(u=>u.id===uid) || {}).name || r.name || '';
+  const amt = Math.round(Number(String((document.getElementById('advOkAmt') || {}).value || '').replace(/\D/g, '')) || 0); const p = await vqRead(url); const box = document.getElementById('advQrImg'); if(!box) return;
+  if(!p){ const s2 = box.querySelector('.lk-sub'); if(s2) s2.textContent = '⚠ Không đọc được mã — quét ảnh gốc rồi nhập số tiền tay'; return; }
+  const note = ('Tam ung ' + payNorm(nm).toUpperCase()).slice(0, 25), q = qrcode(0, 'M'); q.addData(vqBuild(p, amt, note)); q.make();
+  box.innerHTML = `<div style="background:#fff; border-radius:10px; padding:8px; display:inline-block; width:min(280px, 78vw);">${q.createSvgTag({cellSize: 4, margin: 8, scalable: true})}</div><div style="margin-top:6px;"><b>${escHtml(p.bank)}</b> · STK <b>${escHtml(p.acc)}</b></div><div class="lk-sub" style="color:#7ee787;">✓ Mã có sẵn ${fmtMoney(amt)}đ + nội dung "${escHtml(note)}"</div>`; }
+function advApproveDo(uid, id, paid){ const me = currentUser(); if(!canCostUser(me) || nowMs() > pfUnlockUntil){ showToast('🔒 Hết thời gian mở — nhập lại mã PIN'); return renderPayrollPage(); }
+  const r = (((siAll || {})[uid] || {}).advReq || {})[id]; if(!r) return; const u = (state.users || []).find(x=>x.id===uid) || {}, mon = r.mon || todayStr().slice(0, 7);
+  const amt = Math.round(Number(String((document.getElementById('advOkAmt') || {}).value || '').replace(/\D/g, '')) || 0); if(amt <= 0) return showToast('Số tiền không hợp lệ');
+  const t = nowMs(), up = {[`staffInfo/${uid}/advReq/${id}/status`]: paid ? 'paid' : 'approved', [`staffInfo/${uid}/advReq/${id}/decidedBy`]: me.name || '', [`staffInfo/${uid}/advReq/${id}/decidedAt`]: t, [`staffInfo/${uid}/advReq/${id}/okAmt`]: amt,
+    [`payroll/${mon}/_adv/${id}`]: Object.assign({uid, name: u.name || r.name || '', amt, reqAmt: Number(r.amt) || 0, note: r.note || '', at: r.at, by: me.name || '', okAt: t}, paid ? {paid: t} : {})};
+  if(paid) up[`staffInfo/${uid}/advReq/${id}/paidAt`] = t;
+  fbRoot.update(up).then(()=>{ const el = document.getElementById('payQrBox'); if(el) el.classList.remove('show'); showToast(paid ? `✅ Đã duyệt + đã chuyển ${fmtMoney(amt)}đ — đã trừ vào cột Tạm ứng` : `✅ Đã duyệt ${fmtMoney(amt)}đ — nhớ chuyển và bấm Đã chuyển`); }).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
 async function advQr(uid, id){ const r = (((siAll || {})[uid] || {}).advReq || {})[id]; const v = (siAll || {})[uid] || {}, url = v.bankQr && v.bankQr.url; if(!r) return; if(!url) return showToast('Bạn này chưa có ảnh QR chuyển khoản trong hồ sơ');
   const amt = Number(r.okAmt != null ? r.okAmt : r.amt) || 0, nm = ((state.users || []).find(u=>u.id===uid) || {}).name || r.name || ''; const note = ('Tam ung ' + payNorm(nm).toUpperCase()).slice(0, 25);
   let el = document.getElementById('payQrBox'); if(!el){ el = document.createElement('div'); el.id = 'payQrBox'; el.className = 'modal-backdrop'; el.addEventListener('click', e=>{ if(e.target===el) el.classList.remove('show'); }); document.body.appendChild(el); }
@@ -20061,7 +20082,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27p';
+const APP_BUILD = '2026-12-27q';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
