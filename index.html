@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-26k';
+window.__APP_BUILD = '2026-12-26l';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15095,7 +15095,9 @@ function renderStaffPage(){ const box = document.getElementById('staffBox'); if(
      tỉ lệ chốt < 5% → data tính = chốt ÷ 5% · > 5,5% → chốt ÷ 5,5% · còn lại giữ nguyên (làm tròn) · thưởng = data tính × đơn giá (quản lý nhập) + DS MKT × % */
 const PAY_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager'], PAY_DONE = ['Daphatthanhcong', 'CODDathutien', 'Dathutien', 'Dadoisoat', 'Muatructiep'];
 const PAY_ACT_MAIN = 200000, PAY_ACT_SUB = 20000;
-let payMon = null, payData = null, payPrev = null, payAtt = null, paySubMon = null, payTab = 'all', payAttAt = 0;
+let payMon = null, payData = null, payPrev = null, payAtt = null, paySubMon = null, payTab = 'all', payAttAt = 0, paySort = {k: '', dir: 1}; /* 26/12: bấm tiêu đề cột để sắp xếp */
+const PAY_SORTV = {_dept: r=>r.mkt ? 1 : 0, _ds: r=>r.mkt ? r.dsMkt : r.ds, _bonus: r=>r.mkt ? (r.kpi || 0) + (r.dsBonus || 0) : r.hh};
+function paySortBy(k){ paySort = paySort.k===k ? (paySort.dir===1 ? {k, dir: -1} : {k: '', dir: 1}) : {k, dir: k==='name' ? 1 : -1}; renderPayrollPage(); }
 const payIsMkt = u=>u && (u.role==='mkt' || u.role==='mkt_manager');
 const payVnDate = ms=>{ const d = new Date(Number(ms) + 7*3600000); return d.toISOString().slice(0, 10); };
 let payCfg = null; /* payroll/_cfg = {tiers: [{km, amt}]} — mốc phụ cấp đi lại (mặc định từ 7 km → 350.000đ) */
@@ -15218,7 +15220,9 @@ function renderPayrollPageInner(box, me){
   const ro = !!lk, inp = (r, f, v, w)=>ro ? `<span>${v ? (f==='pct' || f==='mktPct' ? v + '%' : fmtMoney(v)) : '—'}</span>` : `<input type="text" inputmode="decimal" value="${v ? (f==='pct' || f==='mktPct' || f==='actM' || f==='actS' || f==='cong' ? v : fmtMoney(v)) : ''}" placeholder="0" style="width:${w || 78}px;" onchange="paySet('${r.uid}','${f}',this.value)">`;
   const sum = k=>list.reduce((s, r)=>s + (Number(r[k]) || 0), 0), money = v=>v ? fmtMoney(v) : '<span class="lk-sub">0</span>';
   const appWarn = list.reduce((s, r)=>s + (r.dsApp || 0), 0);
-  const head = payTab==='all' ? '<th>Bộ phận</th><th>Doanh số</th><th>Hoa hồng / Thưởng</th>' : payTab==='mkt' ? '<th>Data</th><th>Chốt</th><th>Tỉ lệ</th><th>Data tính</th><th>Đơn giá</th><th>Thưởng KPI</th><th>DS MKT</th><th>%DS</th><th>Thưởng DS</th>' : '<th>Doanh số Abit</th><th>% HH</th><th>Hoa hồng</th>';
+  const th = (label, k, st)=>`<th style="cursor:pointer; user-select:none; white-space:nowrap;${st || ''}" onclick="paySortBy('${k}')" title="Bấm để sắp xếp">${label} <span style="opacity:${paySort.k===k ? 1 : .35};">${paySort.k===k ? (paySort.dir===1 ? '▲' : '▼') : '↕'}</span></th>`;
+  if(paySort.k){ const f = PAY_SORTV[paySort.k] || (r=>r[paySort.k]); list.sort((a, b)=>{ const x = f(a), y = f(b); return (typeof x === 'string' || typeof y === 'string' ? String(x || '').localeCompare(String(y || ''), 'vi') : (Number(x) || 0) - (Number(y) || 0)) * paySort.dir; }); }
+  const head = payTab==='all' ? th('Bộ phận', '_dept') + th('Doanh số', '_ds') + th('Hoa hồng / Thưởng', '_bonus') : payTab==='mkt' ? th('Data', 'data') + th('Chốt', 'closed') + th('Tỉ lệ', 'rate') + th('Data tính', 'dataPay') + th('Đơn giá', 'unit') + th('Thưởng KPI', 'kpi') + th('DS MKT', 'dsMkt') + th('%DS', 'mktPct') + th('Thưởng DS', 'dsBonus') : th('Doanh số Abit', 'ds') + th('% HH', 'pct') + th('Hoa hồng', 'hh');
   const cells = r=>payTab==='all' ? `<td>${r.mkt ? 'MKT' : 'Sale'}</td><td>${money(r.mkt ? r.dsMkt : r.ds)}</td><td>${money(r.mkt ? (r.kpi || 0) + (r.dsBonus || 0) : r.hh)}</td>` : payTab==='mkt' ? `<td>${r.data}</td><td>${r.closed}</td><td style="color:${r.rate < 5 ? '#ff8a80' : r.rate > 5.5 ? '#7ee787' : 'inherit'};">${r.rate.toFixed(2)}%</td><td><b>${r.dataPay}</b>${r.dataPay !== r.data ? `<div class="lk-sub">${r.dataPay > r.data ? '+' : ''}${r.dataPay - r.data}</div>` : ''}</td><td>${inp(r, 'rate', r.unit, 60)}</td><td>${money(r.kpi)}</td><td>${money(r.dsMkt)}${r.abitLe ? `<div class="lk-sub" title="Thực thu Abit (bán lẻ) — chưa cộng vào lương">bán lẻ Abit ${fmtMoney(r.abitLe)}</div>` : ''}</td><td>${inp(r, 'mktPct', r.mktPct, 44)}</td><td>${money(r.dsBonus)}</td>`
     : `<td>${money(r.ds)}<div class="lk-sub">${r.dsAbit ? `<span title="Abit: ${escHtml(r.dsAbit)}">thực thu Abit · ${r.dsN} đơn</span>` : r.dsN + ' đơn'}${r.dsApp ? ` · <span style="color:#ffb347;" title="Đơn chưa có tiền Abit (trước 26/12) — tạm lấy tiền hoá đơn app">⚠ ${r.dsApp} tạm</span>` : ''}</div></td><td>${inp(r, 'pct', r.pct, 44)}</td><td>${money(r.hh)}</td>`;
   box.innerHTML = `<div class="card">
@@ -15231,7 +15235,7 @@ function renderPayrollPageInner(box, me){
       ${payTiers().map(t=>`<span class="pay-tier" style="display:inline-flex; gap:4px; align-items:center;">từ <input class="pt-km" type="text" inputmode="decimal" value="${t.km}" style="width:44px;" ${lk ? 'disabled' : ''}> km → <input class="pt-amt" type="text" inputmode="numeric" value="${fmtMoney(t.amt)}" style="width:86px;" ${lk ? 'disabled' : ''}>đ</span>`).join('<span class="lk-sub">·</span>')}
       ${lk ? '' : '<button class="btn-ghost btn-small" onclick="payAddTier()">+ mốc</button><button class="btn-primary btn-small" onclick="paySaveTiers()">💾 Lưu mốc</button>'}<span class="lk-sub">Ô Phụ cấp từng dòng = số đã tính theo công (gõ số = chốt tay, xoá trắng = tự tính lại). Mức tháng riêng từng người đặt ở trang Hồ sơ.</span></div>
     ${payTab==='mkt' ? '' : payAbitPanel(lk)}
-    <div id="payScroll" style="overflow-x:auto;"><table class="si-table pay-table" style="min-width:${payTab==='mkt' ? 1650 : payTab==='all' ? 1450 : 1400}px; table-layout:auto;"><thead><tr><th>#</th><th style="min-width:130px;">Nhân viên</th><th>Công</th><th>Lương CB</th><th>Theo công</th><th>Phụ cấp</th>${head}<th>View video</th><th>DV chính</th><th>DV phụ</th><th>Trách nhiệm</th><th>Thưởng team</th><th>Tạm ứng</th><th>Tổng lương</th><th>Thực nhận</th><th>Quỹ CĐ</th><th>Chuyển khoản</th></tr></thead><tbody>
+    <div id="payScroll" style="overflow-x:auto;"><table class="si-table pay-table" style="min-width:${payTab==='mkt' ? 1650 : payTab==='all' ? 1450 : 1400}px; table-layout:auto;"><thead><tr><th>#</th>${th('Nhân viên', 'name', ' min-width:130px;')}${th('Công', 'cong')}${th('Lương CB', 'base')}${th('Theo công', 'congPay')}${th('Phụ cấp', 'allow')}${head}${th('View video', 'view')}${th('DV chính', 'actM')}${th('DV phụ', 'actS')}${th('Trách nhiệm', 'resp')}${th('Thưởng team', 'teamB')}${th('Tạm ứng', 'adv')}${th('Tổng lương', 'total')}${th('Thực nhận', 'net')}${th('Quỹ CĐ', 'union')}${th('Chuyển khoản', 'final')}</tr></thead><tbody>
     ${list.map((r, i)=>`<tr><td>${i + 1}</td><td><b>${escHtml(r.name)}</b>${r.left ? ' <span class="lk-sub">(nghỉ)</span>' : ''}${r.extra && !ro ? ` <span title="Bỏ dòng" style="cursor:pointer; opacity:.7;" onclick="payDelRow('${r.extra.key}','${r.uid}')">✕</span>` : ''}<div class="lk-sub">${r.extra ? '➕ thêm tay' : escHtml(r.team)}</div></td><td>${r.extra ? inp(r, 'cong', r.cong, 44) : String(r.cong).replace('.', ',')}</td><td>${inp(r, 'base', r.base, 84)}</td><td>${money(r.congPay)}</td><td>${inp(r, 'allow', r.allow, 76)}${r.allowManual ? `<div class="lk-sub" title="Xoá trắng ô để tự tính lại">✍️ đặt tay${r.allowFull ? ' · tự tính ' + fmtMoney(r.allowCalc) : ''}</div>` : r.allowFull ? `<div class="lk-sub" title="Mức tháng × công ÷ 28">${fmtMoney(r.allowFull)}/th × ${String(Math.min(r.cong, 28)).replace('.', ',')}/28</div>` : (r.km ? `<div class="lk-sub">${r.km} km</div>` : '')}</td>${cells(r)}
       <td>${inp(r, 'view', r.view, 70)}</td><td>${inp(r, 'actM', r.actM, 36)}</td><td>${inp(r, 'actS', r.actS, 36)}</td><td>${inp(r, 'resp', r.resp, 76)}</td><td>${inp(r, 'team', r.teamB, 70)}</td><td>${inp(r, 'adv', r.adv, 76)}</td>
       <td><b>${money(r.total)}</b></td><td>${money(r.net)}</td><td>${inp(r, 'union', r.union, 60)}</td><td><b style="color:#7ee787;">${money(r.final)}</b></td></tr>`).join('') || '<tr><td colspan="30" class="empty-note">Chưa có ai</td></tr>'}
@@ -19881,7 +19885,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-26k';
+const APP_BUILD = '2026-12-26l';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
