@@ -10,7 +10,7 @@ const C = require('./core');
 const st = {mode: 'full', fromFbNodes: {}, enabled: false, ready: false, nodes: 0, readyNodes: 0, fromFb: 0, toFb: 0, toFbErr: 0, cas: 0, casFail: 0, lastErr: null, startedAt: 0, readyAt: 0, removedOnStart: 0};
 let store = null, cfgFile = null, app = null, db = null, pollTimer = null;
 const attached = new Map(); // tên nhánh → hàm gỡ
-const KEEP_LOCAL = new Set(['_vpsTest', 'productCosts', 'invoiceCosts', 'productCostLog', 'costViewers', 'staffInfo', 'staffAllow']); /* 🪪 25/12: + thông tin nhân viên */ // 🔒 23/12: giá vốn chỉ ở VPS, không chép lên Firebase
+const KEEP_LOCAL = new Set(['_vpsTest', 'productCosts', 'invoiceCosts', 'productCostLog', 'costViewers', 'staffInfo', 'staffAllow', 'payroll']); /* 🪪 25/12: + thông tin nhân viên */ // 🔒 23/12: giá vốn chỉ ở VPS, không chép lên Firebase
 
 const same = (a, b) => C.hashOf(a) === C.hashOf(b);
 function fromFb(p, val) { // ghi thay đổi từ Firebase vào kho VPS (không đẩy ngược)
