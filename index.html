@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-27n';
+window.__APP_BUILD = '2026-12-27o';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15052,13 +15052,13 @@ function advRenderMine(){ const me = currentUser(), m = document.getElementById(
   m.innerHTML = `<div class="modal" style="max-width:480px; width:100%; max-height:92vh; overflow-y:auto;"><h2 style="margin-top:0;">💸 Xin tạm ứng lương</h2>
     ${can ? `<div class="field"><label>Số tiền muốn ứng</label><input type="text" id="advAmt" inputmode="numeric" placeholder="VD: 1.000.000" oninput="this.value=fmtMoney(Number(this.value.replace(/\\D/g,''))||'')"></div>
     <div class="field"><label>Lý do (không bắt buộc)</label><input type="text" id="advNote" maxlength="150"></div>
-    <button class="btn-primary" onclick="advSubmit()">📨 Gửi yêu cầu</button>` : `<div class="empty-note">${L.times >= ADV_MAX_TIMES ? 'Bạn đã xin đủ số lần tạm ứng trong tháng này.' : 'Hiện chưa thể tạm ứng.'}</div>`}
+    <button class="btn-primary" onclick="advSubmit()">📨 Gửi yêu cầu</button><div class="lk-sub" style="margin-top:6px; color:#ffb347;">👉 Gửi xong nhớ nhắn tin cho quản lý <b>Thảo</b> để được duyệt</div>` : `<div class="empty-note">${L.times >= ADV_MAX_TIMES ? 'Bạn đã xin đủ số lần tạm ứng trong tháng này.' : 'Hiện chưa thể tạm ứng.'}</div>`}
     <h3 style="margin:14px 0 6px;">Lịch sử</h3>${(advMine || []).length ? `<table class="rtable"><tbody>${advMine.slice(0, 12).map(r=>`<tr><td>${new Date(r.at).toLocaleDateString('vi-VN')}</td><td style="text-align:right;"><b>${fmtMoney(r.amt)}</b></td><td>${st[r.status] || r.status}</td><td>${r.status==='pending' ? `<span style="cursor:pointer;" onclick="advCancel('${r.id}')">Huỷ</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="lk-sub">Chưa có lần ứng nào.</div>'}
     <div style="text-align:right; margin-top:12px;"><button class="btn-ghost" onclick="document.getElementById('advModal').classList.remove('show')">Đóng</button></div></div>`; }
 function advSubmit(){ const me = currentUser(); if(!me) return; const mon = todayStr().slice(0, 7), L = advLimitInfo(me.id, advMine || [], mon); const amt = Math.round(Number(String((document.getElementById('advAmt') || {}).value || '').replace(/\D/g, '')) || 0);
   if(amt < ADV_MIN) return showToast('Số tiền tối thiểu ' + fmtMoney(ADV_MIN) + 'đ'); if(amt > L.left) return showToast('Số tiền vượt mức được ứng — tối đa ' + fmtMoney(L.left) + 'đ'); if(L.times >= ADV_MAX_TIMES) return showToast('Đã đủ số lần trong tháng');
   const id = fbRoot.child('staffInfo/' + me.id + '/advReq').push().key; const r = {amt, note: String((document.getElementById('advNote') || {}).value || '').trim().slice(0, 150), at: nowMs(), mon, status: 'pending', name: me.name || ''};
-  fbRoot.child(`staffInfo/${me.id}/advReq/${id}`).set(r).then(()=>{ advMine = [Object.assign({id}, r)].concat(advMine || []); advRenderMine(); showToast('📨 Đã gửi — chờ quản lý duyệt'); }).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
+  fbRoot.child(`staffInfo/${me.id}/advReq/${id}`).set(r).then(()=>{ advMine = [Object.assign({id}, r)].concat(advMine || []); advRenderMine(); showToast('📨 Đã gửi yêu cầu — bạn nhớ NHẮN TIN cho quản lý Thảo để được duyệt nhé!'); try{ alert('📨 Đã gửi yêu cầu tạm ứng ' + fmtMoney(amt) + 'đ.\n\n👉 Bạn nhớ NHẮN TIN cho quản lý THẢO để được duyệt nhé!'); }catch(e){} }).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
 function advCancel(id){ const me = currentUser(); if(!me || !confirm('Huỷ yêu cầu tạm ứng này?')) return; fbRoot.child(`staffInfo/${me.id}/advReq/${id}/status`).set('cancel').then(()=>{ const r = (advMine || []).find(x=>x.id===id); if(r) r.status = 'cancel'; advRenderMine(); }); }
 function advAllReqs(){ const out = []; Object.entries(siAll || {}).forEach(([uid, v])=>Object.entries((v && v.advReq) || {}).forEach(([id, r])=>{ if(r) out.push(Object.assign({id, uid}, r)); })); return out.sort((a, b)=>b.at - a.at); }
 function advBadgeSet(){ const b = document.getElementById('advBadge'); if(!b) return; const n = advAllReqs().filter(r=>r.status==='pending').length; b.style.display = n ? 'inline-block' : 'none'; b.textContent = n ? '💸' + n : ''; }
@@ -20051,7 +20051,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-27n';
+const APP_BUILD = '2026-12-27o';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
