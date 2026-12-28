@@ -6,10 +6,13 @@ module.exports = async function (t) {
   const head = html.slice(html.indexOf('const PAY_ROLES'), html.indexOf('\n', html.indexOf('const PAY_ROLES')));
   const vn = html.slice(html.indexOf('const payVnDate'), html.indexOf('\n', html.indexOf('const payVnDate')));
   const body = html.slice(html.indexOf('function payInvAbit('), html.indexOf('function payCong('));
-  const F = new Function(head + '\n' + vn + '\n' + grab('payMktData') + '\n' + body + '\nreturn {payMktData, payInvAbit};')();
+  const F = new Function(head + '\n' + vn + '\n' + grab('payMktData').replace(/^/, (typeof x==='undefined'?'':'') + "const PAY_BOOST_FROM='2026-12'; function payBoostRate(mon){ return (!mon || mon >= PAY_BOOST_FROM) ? 0.053 : 0.055; }\n") + '\n' + body + '\nreturn {payMktData, payInvAbit};')();
   t.eq(F.payMktData(1000, 40), 800, 'tỉ lệ 4% → cắt còn 800 data');
   t.eq(F.payMktData(1000, 52), 1000, 'tỉ lệ 5,2% → giữ nguyên 1.000');
-  t.eq(F.payMktData(1000, 70), 1273, 'tỉ lệ 7% → cộng lên 1.273 (làm tròn)');
+  t.eq(F.payMktData(1000, 54, '2026-12'), 1019, 'tháng 12: tỉ lệ 5,4% > 5,3% → cộng lên 1.019');
+  t.eq(F.payMktData(1000, 54, '2026-11'), 1000, 'tháng 11: 5,4% vẫn giữ nguyên (mốc 5,5%)');
+  t.eq(F.payMktData(1000, 70, '2026-11'), 1273, 'tháng 11: 7% → ÷5,5% = 1.273');
+  t.eq(F.payMktData(1000, 70), 1321, 'tỉ lệ 7% → ÷5,3% = 1.321 (làm tròn)');
   t.eq(F.payMktData(0, 0), 0, 'không có data → 0');
   const sp = new Function(html.slice(html.indexOf('function paySaleTiers('), html.indexOf('function paySaveSaleTiers(')) + '\nreturn paySalePct;')();
   t.eq(sp(69999999), 1.5, 'HH Sale: dưới 70tr → 1,5%'); t.eq(sp(70000000), 1.7, '70tr → 1,7%'); t.eq(sp(100000000), 1.7, '100tr → 1,7%'); t.eq(sp(100000001), 2, 'trên 100tr → 2%');
