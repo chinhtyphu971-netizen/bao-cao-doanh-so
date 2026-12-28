@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-28j';
+window.__APP_BUILD = '2026-12-28k';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15174,9 +15174,18 @@ function vbRender(){ const m = document.getElementById('vbModal'); if(!m) return
   const opts = [0, 1, 2].map(k=>{ const d = new Date(Number(y), Number(mo) - 1 - k + 1, 1); const v = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); return v; });
   m.innerHTML = `<div class="modal" style="max-width:460px; width:100%; max-height:90vh; overflow-y:auto;"><h2 style="margin-top:0;">🎬 Thưởng video MKT</h2><div class="field"><label>Tháng</label><select onchange="vbOpen(this.value)">${[...new Set([vbMon, todayStr().slice(0, 7), payTaskMon()].filter(Boolean))].sort().reverse().map(v=>`<option value="${v}" ${v===vbMon ? 'selected' : ''}>Tháng ${v.slice(5)}/${v.slice(0, 4)}</option>`).join('')}</select></div>
     <div class="lk-sub" style="margin-bottom:6px;">Gõ số tiền thưởng (VD 500000). Để trống = 0. Bảng lương tự lấy số này vào cột "View video".</div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;"><button class="btn-ghost btn-small" onclick="vbExport()">📤 Tải file Excel</button><button class="btn-ghost btn-small" onclick="vbImportPick()">📥 Nhập lại từ Excel</button></div>
     ${L.map(u=>`<div style="display:flex; align-items:center; gap:8px; margin:5px 0;"><span style="flex:1;">${escHtml(u.name)}</span><input class="vb-in" data-uid="${u.id}" type="text" inputmode="numeric" placeholder="0" value="${vbData[u.id] ? fmtMoney(vbData[u.id]) : ''}" style="width:130px; text-align:right;" oninput="this.value=fmtMoney(Number(this.value.replace(/\\D/g,''))||'')"></div>`).join('')}
     ${vbData._done ? `<div class="lk-sub" style="color:#7ee787; margin-top:6px;">✓ Đã gửi lúc ${new Date(vbData._done).toLocaleString('vi-VN')}</div>` : ''}
     <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;"><button class="btn-ghost" onclick="document.getElementById('vbModal').classList.remove('show')">Đóng</button><button class="btn-primary" onclick="vbSave()">💾 Lưu & gửi</button></div></div>`; }
+/* 28/12: tải danh sách ra Excel (Tên · Mã · Thưởng) → điền ngoài → nhập lại 1 lần (ghép theo Mã, không có thì theo tên) */
+function vbExport(){ const L = (state.users || []).filter(u=>payIsMkt(u) && !u.loginBlocked).sort((a, b)=>a.name.localeCompare(b.name, 'vi')); const cur = {}; document.querySelectorAll('.vb-in').forEach(el=>{ cur[el.dataset.uid] = Number(String(el.value).replace(/\D/g, '')) || 0; });
+  const aoa = [['Nhân viên MKT', 'Mã (đừng sửa)', 'Thưởng video (đ)']].concat(L.map(u=>[u.name, u.id, cur[u.id] || ''])); const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{wch: 26}, {wch: 16}, {wch: 18}]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Thuong video');
+  XLSX.writeFile(wb, `Thuong_video_MKT_${vbMon}.xlsx`); }
+function vbImportPick(){ const f = document.createElement('input'); f.type = 'file'; f.accept = '.xlsx,.xls,.csv'; f.onchange = ()=>{ const file = f.files && f.files[0]; if(!file) return; const rd = new FileReader(); rd.onload = e=>{ try{ const wb = XLSX.read(new Uint8Array(e.target.result), {type: 'array'}); const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true});
+    const L = (state.users || []).filter(u=>payIsMkt(u)); let n = 0, miss = []; aoa.slice(1).forEach(r=>{ if(!r || (!r[0] && !r[1])) return; const id = String(r[1] || '').trim(); const u = L.find(x=>x.id===id) || L.find(x=>payNorm(x.name)===payNorm(r[0])); const amt = typeof r[2]==='number' ? r[2] : Number(String(r[2] || '').replace(/\D/g, '')) || 0;
+      if(!u){ if(amt) miss.push(String(r[0] || id)); return; } const el = document.querySelector(`.vb-in[data-uid="${u.id}"]`); if(el){ el.value = amt ? fmtMoney(amt) : ''; n++; } });
+    showToast(`📥 Đã điền ${n} dòng từ file${miss.length ? ' · không khớp: ' + miss.join(', ') : ''} — bấm 💾 Lưu & gửi để lưu`); }catch(er){ showToast('❌ Không đọc được file: ' + (er && er.message || er)); } }; rd.readAsArrayBuffer(file); }; f.click(); }
 function vbSave(){ const me = currentUser(); if(!me || me.id!==PAY_TASK.video) return; const v = {}; document.querySelectorAll('.vb-in').forEach(el=>{ const n = Number(String(el.value).replace(/\D/g, '')) || 0; if(n > 0) v[el.dataset.uid] = n; }); v._done = nowMs();
   fbRoot.child(`staffInfo/${me.id}/videoBonus/${vbMon}`).set(v).then(()=>{ vbData = v; vbRender(); showToast('💾 Đã lưu thưởng video tháng ' + vbMon.slice(5) + ' — đã chuyển vào Bảng lương'); }).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
 let bdayWaiveShown = false;
@@ -20134,7 +20143,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-28j';
+const APP_BUILD = '2026-12-28k';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
