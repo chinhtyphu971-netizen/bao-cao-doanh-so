@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-28n';
+window.__APP_BUILD = '2026-12-28p';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -12173,7 +12173,24 @@ function toneListen(user){
     if(currentPageId==='mgrSettings') renderRingtoneCard();
   });
 }
+/* 🎺 28/12: NHẠC CHÚC MỪNG video cán mốc 100k view — đoạn nhạc tự soạn, tổng hợp bằng Web Audio (~4,5 giây, 150 BPM, Đô trưởng):
+   giai điệu kèn sáng + hợp âm C–Am–F–G–C + bass + trống (kick 4/4, snare phách 2–4, hi-hat móc, crash mở/kết). Không dùng file nhạc ngoài. */
+let celCtx = null;
+function playCelebrateJingle(){ try{ const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return playTingSound(); celCtx = celCtx || new AC(); const ac = celCtx; if(ac.state==='suspended') ac.resume();
+  const t0 = ac.currentTime + 0.05, B = 60 / 150, comp = ac.createDynamicsCompressor(), master = ac.createGain(); master.gain.value = 0.42; master.connect(comp); comp.connect(ac.destination);
+  const f = n=>440 * Math.pow(2, (n - 69) / 12), tone = (type, midi, at, dur, vol, att = 0.01, rel = 0.12)=>{ const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f(midi); const s0 = t0 + at * B, e0 = s0 + dur * B; g.gain.setValueAtTime(0, s0); g.gain.linearRampToValueAtTime(vol, s0 + att); g.gain.setValueAtTime(vol, Math.max(s0 + att, e0 - rel)); g.gain.linearRampToValueAtTime(0, e0); o.connect(g); g.connect(master); o.start(s0); o.stop(e0 + 0.05); return o; };
+  const nb = (()=>{ const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0); for(let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; })();
+  const noise = (at, dur, vol, ftype, freq)=>{ const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = nb; fl.type = ftype; fl.frequency.value = freq; const s0 = t0 + at * B; g.gain.setValueAtTime(vol, s0); g.gain.exponentialRampToValueAtTime(0.001, s0 + dur); s.connect(fl); fl.connect(g); g.connect(master); s.start(s0); s.stop(s0 + dur + 0.02); };
+  const kick = at=>{ const o = ac.createOscillator(), g = ac.createGain(), s0 = t0 + at * B; o.frequency.setValueAtTime(150, s0); o.frequency.exponentialRampToValueAtTime(45, s0 + 0.12); g.gain.setValueAtTime(0.9, s0); g.gain.exponentialRampToValueAtTime(0.001, s0 + 0.18); o.connect(g); g.connect(master); o.start(s0); o.stop(s0 + 0.2); };
+  /* giai điệu (nốt MIDI) */ [[0,.5,67],[.5,.5,72],[1,.5,76],[1.5,.5,79],[2,.5,81],[2.5,.5,79],[3,.5,76],[3.5,.5,79],[4,.5,77],[4.5,.5,81],[5,1,84],[6,.5,83],[6.5,.5,79],[7,1,86],[8,2.2,84]].forEach(([a, d, n])=>{ tone('square', n, a, d * .95, .13); tone('sawtooth', n - 12, a, d * .95, .05); });
+  /* hợp âm */ [[0,[60,64,67]],[2,[57,60,64]],[4,[53,57,60]],[6,[55,59,62]],[8,[60,64,67,72]]].forEach(([a, ch], i)=>ch.forEach(n=>tone('triangle', n, a, i===4 ? 2.4 : 2, .07, .03, .3)));
+  /* bass */ [[0,48],[1,48],[2,45],[3,45],[4,41],[5,41],[6,43],[7,43],[8,36]].forEach(([a, n], i)=>tone('sawtooth', n, a, i===8 ? 2 : .9, .12, .01, .08));
+  for(let b = 0; b < 8; b++){ kick(b); noise(b + .5, .04, .12, 'highpass', 8000); if(b % 2) noise(b, .16, .45, 'bandpass', 1800); noise(b, .03, .08, 'highpass', 9000); }
+  kick(8); noise(0, 1.2, .25, 'highpass', 5000); noise(8, 1.8, .3, 'highpass', 4500); /* crash mở + kết */
+  [7.5, 7.75].forEach(a=>noise(a, .1, .35, 'bandpass', 2000)); /* trống dồn trước nốt kết */
+  soundMark(true); }catch(e){ try{ playTingSound(); }catch(x){} } }
 function playEventTone(key){
+  if(key==='mpCelebrate' && !((toneMetaMap.mpCelebrate || {}).libId && toneData[(toneMetaMap.mpCelebrate || {}).libId])) return playCelebrateJingle();
   if(key==='newLead') return playNewLeadSound();
   if(key==='packDone') return playPackDoneSound();
   const m = toneMetaMap[key], data = m && m.libId && toneData[m.libId];
@@ -15207,7 +15224,21 @@ function mpMilestoneCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) retur
     /* transaction trên mpMile/{bài}: chỉ MỘT máy "giành" được mốc → chỉ 1 lần thông báo + đúng 1 lượt quay VIP (anh Thiện duyệt 28/12 kèm mã) */
     fbRoot.child('mpMile/' + p.id).transaction(cur=>cur && Number(cur.k) >= k ? undefined : {k, n, at: ev.at}, (err, committed)=>{ if(err || !committed) return;
       fbRoot.child(`mpCelebrate/${p.id}_${k}`).set(ev).catch(()=>{});
-      if(p.uid) fbRoot.child(`attBal/${p.uid}/vip`).transaction(v=>(Number(v) || 0) + 1).catch(()=>{}); /* 🎁 +1 lượt quay VIP cho bạn MKT có video cán mốc */ }); }); }
+      /* (28/12: lượt quay VIP tách riêng theo mốc 50k — xem mpVipCheck) */ }); });
+  mpVipCheck(); }
+/* 🎁 28/12 (anh Thiện duyệt): MỖI 50k view = +1 lượt quay VIP cho bạn MKT. Bảng chúc mừng cả văn phòng vẫn ở mỗi 100k (MP_MILE).
+   mpVip/{bài} = số mốc 50k đã thưởng; transaction → chỉ 1 máy cộng, cộng đúng phần chênh. Mốc 50k báo riêng cho chính bạn đó (mpVipNote/{uid}). */
+const MP_VIP_STEP = 50000;
+let mpVipCache = null, mpVipLoading = false;
+function mpVipCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) return; if(mpVipCache===null){ if(mpVipLoading) return; mpVipLoading = true; fbRoot.child('mpVip').once('value').then(sn=>{ mpVipCache = sn.val() || {}; mpVipLoading = false; mpVipCheck(); }).catch(()=>{ mpVipLoading = false; }); return; }
+  state.mktPosts.forEach(p=>{ const n = Number((p.views || {}).n) || 0; if(n < MP_VIP_STEP || !p.id || !p.uid) return; const v = Math.floor(n / MP_VIP_STEP); if(v <= (Number(mpVipCache[p.id]) || 0)) return; mpVipCache[p.id] = v; let prev = 0;
+    fbRoot.child('mpVip/' + p.id).transaction(cur=>{ prev = Number(cur) || 0; return prev >= v ? undefined : v; }, (err, committed)=>{ if(err || !committed) return; const add = v - prev; if(add <= 0) return;
+      fbRoot.child(`attBal/${p.uid}/vip`).transaction(x=>(Number(x) || 0) + add).catch(()=>{});
+      fbRoot.child(`mpVipNote/${p.uid}/${p.id}_${v}`).set({at: nowMs(), pid: p.id, n, v, add, title: String(p.title || p.hook || '').slice(0, 120)}).catch(()=>{}); }); }); }
+let mpVipNoteSub = false;
+setInterval(()=>{ try{ const me = currentUser(); if(mpVipNoteSub || !me || !fbRoot) return; mpVipNoteSub = true;
+  fbRoot.child('mpVipNote/' + me.id).orderByChild('at').startAt(nowMs() - 86400000).on('child_added', sn=>{ const e = sn.val(); if(!e) return; const key = 'mpVipN_' + sn.key; try{ if(localStorage.getItem(key)) return; localStorage.setItem(key, '1'); }catch(x){}
+    showToast(`🎬 Video của bạn đã đạt ${fmtMoney(e.v * MP_VIP_STEP)} view! +${e.add} lượt quay VIP 🎁`); try{ playEventTone('mpCelebrate'); }catch(x){} }); }catch(x){} }, 5000);
 const MP_CEL_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager', 'general_manager', 'printer'];
 let mpCelSub = false, mpCelQueue = [];
 setInterval(()=>{ try{ const me = currentUser(); if(mpCelSub || !me || !fbRoot || !MP_CEL_ROLES.includes(me.role)) return; mpCelSub = true;
@@ -15217,7 +15248,7 @@ function mpCelShowNext(){ if(document.getElementById('mpCelBox') || !mpCelQueue.
     <div style="font-size:44px; line-height:1;">🎉🔥🎬</div><h2 style="margin:8px 0 4px;">Video cán mốc ${fmtMoney(e.k * MP_MILE)} view!</h2>
     <div style="font-size:15px;">Chúc mừng <b style="color:#ffd166;">${escHtml(e.name || 'MKT')}</b> 👏</div>
     <div style="font-size:30px; font-weight:800; color:#7ee787; margin:8px 0;">${fmtMoney(e.n)} <span style="font-size:15px;">lượt xem</span></div>
-    ${e.vip ? `<div style="margin:2px 0 6px; font-weight:700; color:#ffd166;">🎁 +1 lượt quay VIP cho ${escHtml(e.name || 'bạn')}</div>` : ''}${e.title ? `<div class="lk-sub" style="margin-bottom:6px;">“${escHtml(e.title)}”</div>` : ''}<div class="lk-sub">Video ${plat} · cả văn phòng cùng chúc mừng nhé!</div>
+    ${e.vip ? `<div style="margin:2px 0 6px; font-weight:700; color:#ffd166;">🎁 ${escHtml(e.name || 'Bạn')} được thưởng lượt quay VIP (mỗi 50k view = 1 lượt)</div>` : ''}${e.title ? `<div class="lk-sub" style="margin-bottom:6px;">“${escHtml(e.title)}”</div>` : ''}<div class="lk-sub">Video ${plat} · cả văn phòng cùng chúc mừng nhé!</div>
     <div style="display:flex; gap:8px; justify-content:center; margin-top:12px;">${e.link ? `<a class="btn-ghost" href="${escHtml(e.link)}" target="_blank" rel="noopener">▶ Xem video</a>` : ''}<button class="btn-primary" id="mpCelOk">Chúc mừng 🎉</button></div></div>`;
   document.body.appendChild(el); try{ playEventTone('mpCelebrate'); }catch(x){}
   const close = ()=>{ try{ localStorage.setItem('mpCel_' + key, '1'); }catch(x){} el.remove(); setTimeout(mpCelShowNext, 400); }; el.querySelector('#mpCelOk').onclick = close; el.addEventListener('click', ev=>{ if(ev.target===el) close(); }); }
@@ -20176,7 +20207,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-28n';
+const APP_BUILD = '2026-12-28p';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
