@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-28g';
+window.__APP_BUILD = '2026-12-28h';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15149,6 +15149,11 @@ function siSaveMine(){ const me = currentUser(); if(!me) return; const v = {};
     if(!miss.length){ const b = document.getElementById('siBanner'); if(b) b.remove(); document.getElementById('siModal').classList.remove('show'); } }).catch(e=>showToast('Chưa lưu được: ' + (e && e.message || e))); }
 function siFloatCard(id, html){ let el = document.getElementById(id); if(!el){ el = document.createElement('div'); el.id = id; el.style.cssText = 'position:fixed; left:12px; z-index:9700; max-width:340px; background:var(--card,#1d2433); border:1px solid rgba(255,179,71,.6); border-radius:12px; padding:10px 12px; font-size:13px; line-height:1.45; box-shadow:0 6px 18px rgba(0,0,0,.35);'; document.body.appendChild(el); }
   el.style.bottom = (id==='siBanner' ? 12 : 100) + 'px'; el.innerHTML = html + `<span onclick="this.parentNode.remove()" style="position:absolute; top:4px; right:8px; cursor:pointer; opacity:.7;">✕</span>`; }
+/* 🎂 28/12: THÔNG BÁO MIỄN PHẠT mừng sinh nhật anh Thiện — hiện cho mọi người tới hết 29/12, mỗi người bấm "Đã xem" là ẩn */
+let bdayWaiveShown = false;
+setInterval(()=>{ try{ const me = currentUser(); if(bdayWaiveShown || !me || todayStr() > '2026-12-29') return; bdayWaiveShown = true; let seen = ''; try{ seen = localStorage.getItem('bdayWaive2612_' + me.id) || ''; }catch(e){} if(seen) return;
+  siFloatCard('bdayWaive', `<div style="font-size:15px; font-weight:800; margin-bottom:4px;">🎂 Mừng sinh nhật anh Thiện!</div>Anh Thiện <b style="color:#7ee787;">miễn toàn bộ phạt cắt lượt data</b> do quên nộp báo cáo tính đến hôm nay 28/12 — các team đã được xoá hết lượt bị cắt và nhận data bình thường. 🎉<br><span style="color:#ffb347;">Từ hôm nay nhớ nộp báo cáo đầy đủ mỗi ngày nhé!</span> ❤️<div style="text-align:right; margin-top:8px;"><button class="btn-primary btn-small" onclick="try{localStorage.setItem('bdayWaive2612_${me.id}','1')}catch(e){} document.getElementById('bdayWaive').remove()">Đã xem 🎉</button></div>`);
+  const el = document.getElementById('bdayWaive'); if(el){ el.style.top = '70px'; el.style.bottom = 'auto'; el.style.borderColor = 'rgba(126,231,135,.7)'; } }catch(e){} }, 4000);
 setInterval(()=>{ try{ const me = currentUser(); if(siBannerShown || !me || !fbRoot || !siNeed(me)) return; siBannerShown = true; /* Quản lý chung không bắt buộc điền */
   fbRoot.child('staffInfo/' + me.id).once('value').then(sn=>{ siMine = sn.val() || {}; const miss = siMissing(siMine); if(!miss.length) return;
     siFloatCard('siBanner', `🪪 <b>Bạn chưa điền đủ thông tin nhân viên</b> — <b style="color:#ffb347;">chưa điền đủ thì chưa quay được vòng quay</b> (lượt vẫn giữ)<br><span style="opacity:.85;">Còn thiếu: ${escHtml(miss.slice(0, 4).join(', '))}${miss.length > 4 ? '…' : ''}</span><br><button class="btn-primary btn-small" style="margin-top:6px;" onclick="siOpenMine()">Điền ngay</button>`); }).catch(()=>{ siBannerShown = false; }); }catch(e){} }, 5000);
@@ -20099,7 +20104,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-28g';
+const APP_BUILD = '2026-12-28h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
