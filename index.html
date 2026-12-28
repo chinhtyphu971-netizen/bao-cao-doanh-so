@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-28s';
+window.__APP_BUILD = '2026-12-28t';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15226,7 +15226,7 @@ function mpMilestoneCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) retur
       fbRoot.child(`mpCelebrate/${p.id}_${k}`).set(ev).catch(()=>{});
       /* (28/12: lượt quay VIP tách riêng theo mốc 50k — xem mpVipCheck) */ }); });
   mpVipCheck(); }
-/* 🎁 28/12 (anh Thiện duyệt): MỖI 50k view = +1 lượt quay VIP cho bạn MKT. Bảng chúc mừng cả văn phòng vẫn ở mỗi 100k (MP_MILE).
+/* 🎁 28/12 (anh Thiện duyệt): MỖI 50k view = +1 lượt quay VÒNG VIP MKT (luckyBonus) cho bạn MKT. Bảng chúc mừng cả văn phòng vẫn ở mỗi 100k (MP_MILE).
    mpVip/{bài} = số mốc 50k đã thưởng; transaction → chỉ 1 máy cộng, cộng đúng phần chênh. Mốc 50k báo riêng cho chính bạn đó (mpVipNote/{uid}). */
 const MP_VIP_STEP = 50000;
 /* chống trùng: 1 video chỉ được tính 1 lần — so cả link đã nhập lẫn link gốc máy quét lấy được (link rút gọn vm.tiktok / fb share → link thật). Bài nhập SAU trùng video với bài trước → không cộng lượt, không báo mốc */
@@ -15237,12 +15237,12 @@ let mpVipCache = null, mpVipLoading = false;
 function mpVipCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) return; if(mpVipCache===null){ if(mpVipLoading) return; mpVipLoading = true; fbRoot.child('mpVip').once('value').then(sn=>{ mpVipCache = sn.val() || {}; mpVipLoading = false; mpVipCheck(); }).catch(()=>{ mpVipLoading = false; }); return; }
   state.mktPosts.forEach(p=>{ const n = Number((p.views || {}).n) || 0; if(n < MP_VIP_STEP || !p.id || !p.uid || mpRewardDup(p)) return; const v = Math.floor(n / MP_VIP_STEP); if(v <= (Number(mpVipCache[p.id]) || 0)) return; mpVipCache[p.id] = v; let prev = 0;
     fbRoot.child('mpVip/' + p.id).transaction(cur=>{ prev = Number(cur) || 0; return prev >= v ? undefined : v; }, (err, committed)=>{ if(err || !committed) return; const add = v - prev; if(add <= 0) return;
-      fbRoot.child(`attBal/${p.uid}/vip`).transaction(x=>(Number(x) || 0) + add).catch(()=>{});
+      fbRoot.child(`luckyBonus/${p.uid}/left`).transaction(x=>(Number(x) || 0) + add).catch(()=>{}); /* 28/12 (sửa): cộng vào lượt tặng của VÒNG VIP MKT (để dành, quay lúc nào cũng được) — KHÔNG phải VIP chuyên cần */
       fbRoot.child(`mpVipNote/${p.uid}/${p.id}_${v}`).set({at: nowMs(), pid: p.id, n, v, add, title: String(p.title || p.hook || '').slice(0, 120)}).catch(()=>{}); }); }); }
 let mpVipNoteSub = false;
 setInterval(()=>{ try{ const me = currentUser(); if(mpVipNoteSub || !me || !fbRoot) return; mpVipNoteSub = true;
   fbRoot.child('mpVipNote/' + me.id).orderByChild('at').startAt(nowMs() - 86400000).on('child_added', sn=>{ const e = sn.val(); if(!e) return; const key = 'mpVipN_' + sn.key; try{ if(localStorage.getItem(key)) return; localStorage.setItem(key, '1'); }catch(x){}
-    showToast(`🎬 Video của bạn đã đạt ${fmtMoney(e.v * MP_VIP_STEP)} view! +${e.add} lượt quay VIP 🎁`); try{ playEventTone('mpCelebrate'); }catch(x){} }); }catch(x){} }, 5000);
+    showToast(`🎬 Video của bạn đã đạt ${fmtMoney(e.v * MP_VIP_STEP)} view! +${e.add} lượt quay VIP MKT 🎁`); try{ playEventTone('mpCelebrate'); }catch(x){} }); }catch(x){} }, 5000);
 const MP_CEL_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager', 'general_manager', 'printer'];
 let mpCelSub = false, mpCelQueue = [];
 setInterval(()=>{ try{ const me = currentUser(); if(mpCelSub || !me || !fbRoot || !MP_CEL_ROLES.includes(me.role)) return; mpCelSub = true;
@@ -15252,7 +15252,7 @@ function mpCelShowNext(){ if(document.getElementById('mpCelBox') || !mpCelQueue.
     <div style="font-size:44px; line-height:1;">🎉🔥🎬</div><h2 style="margin:8px 0 4px;">Video cán mốc ${fmtMoney(e.k * MP_MILE)} view!</h2>
     <div style="font-size:15px;">Chúc mừng <b style="color:#ffd166;">${escHtml(e.name || 'MKT')}</b> 👏</div>
     <div style="font-size:30px; font-weight:800; color:#7ee787; margin:8px 0;">${fmtMoney(e.n)} <span style="font-size:15px;">lượt xem</span></div>
-    ${e.vip ? `<div style="margin:2px 0 6px; font-weight:700; color:#ffd166;">🎁 ${escHtml(e.name || 'Bạn')} được thưởng lượt quay VIP (mỗi 50k view = 1 lượt)</div>` : ''}${e.title ? `<div class="lk-sub" style="margin-bottom:6px;">“${escHtml(e.title)}”</div>` : ''}<div class="lk-sub">Video ${plat} · cả văn phòng cùng chúc mừng nhé!</div>
+    ${e.vip ? `<div style="margin:2px 0 6px; font-weight:700; color:#ffd166;">🎁 ${escHtml(e.name || 'Bạn')} được thưởng lượt quay VIP MKT (mỗi 50k view = 1 lượt)</div>` : ''}${e.title ? `<div class="lk-sub" style="margin-bottom:6px;">“${escHtml(e.title)}”</div>` : ''}<div class="lk-sub">Video ${plat} · cả văn phòng cùng chúc mừng nhé!</div>
     <div style="display:flex; gap:8px; justify-content:center; margin-top:12px;">${e.link ? `<a class="btn-ghost" href="${escHtml(e.link)}" target="_blank" rel="noopener">▶ Xem video</a>` : ''}<button class="btn-primary" id="mpCelOk">Chúc mừng 🎉</button></div></div>`;
   document.body.appendChild(el); try{ playEventTone('mpCelebrate'); }catch(x){}
   const close = ()=>{ try{ localStorage.setItem('mpCel_' + key, '1'); }catch(x){} el.remove(); setTimeout(mpCelShowNext, 400); }; el.querySelector('#mpCelOk').onclick = close; el.addEventListener('click', ev=>{ if(ev.target===el) close(); }); }
@@ -20218,7 +20218,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-28s';
+const APP_BUILD = '2026-12-28t';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
