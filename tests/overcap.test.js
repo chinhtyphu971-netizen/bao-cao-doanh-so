@@ -17,4 +17,13 @@ module.exports = async function (t) {
   for (let i = 0; i < 6; i++) L2.push({id: 'm' + i, createdAt: i + 1});
   const to2 = M.distribute(Object.assign({}, S, {leads: L2, users: users.map(u => Object.assign({}, u))}), false).out.filter(x => x.lead).map(x => x.to);
   t.ok(to2.every(x => x === 'A'), 'còn người chưa đủ 50 → chia cho người đó trước như cũ');
+  // 28/12: team được chia đủ 100 → mới chia sang team nghỉ (tới 100); ai cũng đủ 100 → chia đều tất cả
+  const L3 = []; ['a', 'b'].forEach(u => { for (let i = 0; i < 99; i++) L3.push({id: u + i, assignedTo: u, distributedDate: day}); }); for (let i = 0; i < 50; i++) L3.push({id: 'c' + i, assignedTo: 'c', distributedDate: day});
+  for (let i = 0; i < 6; i++) L3.push({id: 'k' + i, createdAt: i + 1});
+  const to3 = M.distribute(Object.assign({}, S, {leads: L3, users: users.map(u => Object.assign({}, u))}), false).out.filter(x => x.lead).map(x => x.to);
+  t.eq(to3.filter(x => x === 'A').length, 1, 'A chỉ thêm 1 tới mốc 100'); t.eq(to3.filter(x => x === 'B').length, 1, 'B chỉ thêm 1 tới mốc 100');
+  t.eq(to3.filter(x => x === 'C').length, 4, 'team được chia đủ 100 → phần còn lại sang C (team nghỉ)');
+  const L4 = []; ['a', 'b', 'c'].forEach(u => { for (let i = 0; i < 100; i++) L4.push({id: u + i, assignedTo: u, distributedDate: day}); }); for (let i = 0; i < 6; i++) L4.push({id: 'z' + i, createdAt: i + 1});
+  const to4 = M.distribute(Object.assign({}, S, {leads: L4, users: users.map(u => Object.assign({}, u))}), false).out.filter(x => x.lead).map(x => x.to);
+  t.eq(to4.length, 6, 'ai cũng đủ 100 vẫn chia hết'); ['A', 'B', 'C'].forEach(n => t.eq(to4.filter(x => x === n).length, 2, n + ' nhận 2 — chia đều tất cả'));
 };

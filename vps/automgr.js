@@ -10,7 +10,7 @@ const C = require('./core');
 // ⚠️ kho VPS lưu mảng dạng {0:..,1:..} → đọc qua toVal để ra mảng giống Firebase/app (8/12: thiếu bước này → xoay team sai thứ tự)
 const G = p => C.toVal(store.get(p));
 const st = {mode: 'off', runs: 0, lastRun: 0, lastAssigned: 0, lastErr: null, log: []};
-const DAILY_LEAD_CAP = 50, DIST_START_MIN = 8 * 60, ROT_PICK_MIN = 7 * 60 + 35, ROT_OFF_PER_DAY = 2, PENALTY_SKIPS = 5, PENALTY_FROM = '2026-11-26';
+const DAILY_LEAD_CAP = 50, EXTRA_LEAD_CAP = 100 /* 28/12: mốc 2 — data dư sau 50 */, DIST_START_MIN = 8 * 60, ROT_PICK_MIN = 7 * 60 + 35, ROT_OFF_PER_DAY = 2, PENALTY_SKIPS = 5, PENALTY_FROM = '2026-11-26';
 const VN = 7 * 3600e3;
 const vnNow = () => { const t = new Date(Date.now() + VN); return {d: t.toISOString().slice(0, 10), m: t.getUTCHours() * 60 + t.getUTCMinutes()}; };
 const dayShift = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') + k * 86400e3).toISOString().slice(0, 10);
@@ -131,7 +131,7 @@ function distribute(S, apply) {
   let overflowPool = null, cleanPool = null; // cleanPool: người đi làm của team KHÔNG bị phạt (không được chia hôm nay)
   const sortPool = arr => arr.sort((a, b) => lastDataAtSafe(a) - lastDataAtSafe(b));
   sortPool(pool);
-  let spillMerged = false, extraPool = null;
+  let spillMerged = false, extraPool = null, extra2Pool = null, extra3Pool = null;
   const sortExtra = arr => arr.sort((a, b) => countOf(a.id) - countOf(b.id) || lastDataAtSafe(a) - lastDataAtSafe(b));
   const spillCheck = () => { if (spillMerged || !rotation) return;
     const conf = S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && rotIds.includes(u.branchId) && eligible(u));
@@ -145,7 +145,12 @@ function distribute(S, apply) {
     spillCheck();
     if (pool.length === 0) { if (overflowPool === null) { overflowPool = buildLeadPool(otherIds); sortPool(overflowPool); } pool = overflowPool; }
     /* 24/12: mọi người (mọi team) đã đủ 50 → data dư chia ĐỀU tiếp cho người đã điểm danh của team được chia hôm nay (vượt 50, ai ít hơn nhận trước) */
-    if (pool.length === 0 && rotation) { if (extraPool === null) { extraPool = S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && rotIds.includes(u.branchId) && eligible(u)); sortExtra(extraPool); } pool = extraPool; }
+    /* 28/12 (anh Thiện): data dư sau 50 → 2 team được nhận chia tiếp tới 100/người; khi 2 team đó đều đủ 100 → mới chia sang các team còn lại (người đã được xác nhận nhận data) tới 100;
+       ai cũng đủ 100 → chia đều cho tất cả (ai ít hơn nhận trước). */
+    const extraOf = ids => S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && ids.includes(u.branchId) && eligible(u));
+    if (pool.length === 0 && rotation) { if (extraPool === null) { extraPool = extraOf(rotIds).filter(u => countOf(u.id) < EXTRA_LEAD_CAP); sortExtra(extraPool); } pool = extraPool; }
+    if (pool.length === 0 && rotation) { if (extra2Pool === null) { extra2Pool = extraOf(otherIds).filter(u => countOf(u.id) < EXTRA_LEAD_CAP); sortExtra(extra2Pool); } pool = extra2Pool; }
+    if (pool.length === 0 && rotation) { if (extra3Pool === null) { extra3Pool = extraOf(rotIds.concat(otherIds)); sortExtra(extra3Pool); } pool = extra3Pool; }
     if (pool.length === 0 && !prioAvail()) break;
     const pn = normalizePhone(leadPhone(lead)), prior = new Set(Array.isArray(lead.recalledFrom) ? lead.recalledFrom : []); if (pn && byPhone[pn]) byPhone[pn].forEach(id => prior.add(id));
     let personIndex = pool.findIndex(p => !prior.has(p.id)); if (personIndex === -1) personIndex = 0;
@@ -179,7 +184,8 @@ function distribute(S, apply) {
     if (isPrio) continue;
     recv[person.id] = countOf(person.id) + 1; person.lastDataAt = at; up['users/' + person.id + '/lastDataAt'] = at;
     personIndex = src.indexOf(person); if (personIndex >= 0) src.splice(personIndex, 1);
-    if (src === extraPool) { src.push(person); sortExtra(src); } else if (recv[person.id] < DAILY_LEAD_CAP) { src.push(person); sortPool(src); }
+    if (src === extraPool || src === extra2Pool) { if (recv[person.id] < EXTRA_LEAD_CAP) { src.push(person); sortExtra(src); } }
+    else if (src === extra3Pool) { src.push(person); sortExtra(src); } else if (recv[person.id] < DAILY_LEAD_CAP) { src.push(person); sortPool(src); }
   }
   const n = out.filter(x => x.lead).length;
   if (apply && Object.keys(up).length) store.update('/', up, 'automgr');
