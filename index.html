@@ -15203,8 +15203,11 @@ const MP_MILE = 100000;
 let mpMileCache = null, mpMileLoading = false;
 function mpMilestoneCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) return; if(mpMileCache===null){ if(mpMileLoading) return; mpMileLoading = true; fbRoot.child('mpMile').once('value').then(sn=>{ mpMileCache = sn.val() || {}; mpMileLoading = false; mpMilestoneCheck(); }).catch(()=>{ mpMileLoading = false; }); return; }
   state.mktPosts.forEach(p=>{ const n = Number((p.views || {}).n) || 0; if(n < MP_MILE || !p.id) return; const k = Math.floor(n / MP_MILE), done = Number((mpMileCache[p.id] || {}).k) || 0; if(k <= done) return;
-    mpMileCache[p.id] = {k, n, at: nowMs()}; const ev = {pid: p.id, k, n, at: nowMs(), uid: p.uid || '', name: p.name || '', title: String(p.title || p.hook || '').slice(0, 120), link: String(p.link || '').slice(0, 300)};
-    fbRoot.update({[`mpMile/${p.id}`]: {k, n, at: ev.at}, [`mpCelebrate/${p.id}_${k}`]: ev}).catch(()=>{}); }); }
+    mpMileCache[p.id] = {k, n, at: nowMs()}; const ev = {pid: p.id, k, n, at: nowMs(), uid: p.uid || '', name: p.name || '', title: String(p.title || p.hook || '').slice(0, 120), link: String(p.link || '').slice(0, 300), vip: p.uid ? 1 : 0};
+    /* transaction trên mpMile/{bài}: chỉ MỘT máy "giành" được mốc → chỉ 1 lần thông báo + đúng 1 lượt quay VIP (anh Thiện duyệt 28/12 kèm mã) */
+    fbRoot.child('mpMile/' + p.id).transaction(cur=>cur && Number(cur.k) >= k ? undefined : {k, n, at: ev.at}, (err, committed)=>{ if(err || !committed) return;
+      fbRoot.child(`mpCelebrate/${p.id}_${k}`).set(ev).catch(()=>{});
+      if(p.uid) fbRoot.child(`attBal/${p.uid}/vip`).transaction(v=>(Number(v) || 0) + 1).catch(()=>{}); /* 🎁 +1 lượt quay VIP cho bạn MKT có video cán mốc */ }); }); }
 const MP_CEL_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager', 'general_manager', 'printer'];
 let mpCelSub = false, mpCelQueue = [];
 setInterval(()=>{ try{ const me = currentUser(); if(mpCelSub || !me || !fbRoot || !MP_CEL_ROLES.includes(me.role)) return; mpCelSub = true;
@@ -15214,7 +15217,7 @@ function mpCelShowNext(){ if(document.getElementById('mpCelBox') || !mpCelQueue.
     <div style="font-size:44px; line-height:1;">🎉🔥🎬</div><h2 style="margin:8px 0 4px;">Video cán mốc ${fmtMoney(e.k * MP_MILE)} view!</h2>
     <div style="font-size:15px;">Chúc mừng <b style="color:#ffd166;">${escHtml(e.name || 'MKT')}</b> 👏</div>
     <div style="font-size:30px; font-weight:800; color:#7ee787; margin:8px 0;">${fmtMoney(e.n)} <span style="font-size:15px;">lượt xem</span></div>
-    ${e.title ? `<div class="lk-sub" style="margin-bottom:6px;">“${escHtml(e.title)}”</div>` : ''}<div class="lk-sub">Video ${plat} · cả văn phòng cùng chúc mừng nhé!</div>
+    ${e.vip ? `<div style="margin:2px 0 6px; font-weight:700; color:#ffd166;">🎁 +1 lượt quay VIP cho ${escHtml(e.name || 'bạn')}</div>` : ''}${e.title ? `<div class="lk-sub" style="margin-bottom:6px;">“${escHtml(e.title)}”</div>` : ''}<div class="lk-sub">Video ${plat} · cả văn phòng cùng chúc mừng nhé!</div>
     <div style="display:flex; gap:8px; justify-content:center; margin-top:12px;">${e.link ? `<a class="btn-ghost" href="${escHtml(e.link)}" target="_blank" rel="noopener">▶ Xem video</a>` : ''}<button class="btn-primary" id="mpCelOk">Chúc mừng 🎉</button></div></div>`;
   document.body.appendChild(el); try{ playEventTone('mpCelebrate'); }catch(x){}
   const close = ()=>{ try{ localStorage.setItem('mpCel_' + key, '1'); }catch(x){} el.remove(); setTimeout(mpCelShowNext, 400); }; el.querySelector('#mpCelOk').onclick = close; el.addEventListener('click', ev=>{ if(ev.target===el) close(); }); }
