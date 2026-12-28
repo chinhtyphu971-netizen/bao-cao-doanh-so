@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-28p';
+window.__APP_BUILD = '2026-12-28r';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15219,7 +15219,7 @@ function vbSave(){ const me = currentUser(); if(!me || me.id!==PAY_TASK.video) r
 const MP_MILE = 100000;
 let mpMileCache = null, mpMileLoading = false;
 function mpMilestoneCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) return; if(mpMileCache===null){ if(mpMileLoading) return; mpMileLoading = true; fbRoot.child('mpMile').once('value').then(sn=>{ mpMileCache = sn.val() || {}; mpMileLoading = false; mpMilestoneCheck(); }).catch(()=>{ mpMileLoading = false; }); return; }
-  state.mktPosts.forEach(p=>{ const n = Number((p.views || {}).n) || 0; if(n < MP_MILE || !p.id) return; const k = Math.floor(n / MP_MILE), done = Number((mpMileCache[p.id] || {}).k) || 0; if(k <= done) return;
+  state.mktPosts.forEach(p=>{ const n = Number((p.views || {}).n) || 0; if(n < MP_MILE || !p.id || mpRewardDup(p)) return; const k = Math.floor(n / MP_MILE), done = Number((mpMileCache[p.id] || {}).k) || 0; if(k <= done) return;
     mpMileCache[p.id] = {k, n, at: nowMs()}; const ev = {pid: p.id, k, n, at: nowMs(), uid: p.uid || '', name: p.name || '', title: String(p.title || p.hook || '').slice(0, 120), link: String(p.link || '').slice(0, 300), vip: p.uid ? 1 : 0};
     /* transaction trên mpMile/{bài}: chỉ MỘT máy "giành" được mốc → chỉ 1 lần thông báo + đúng 1 lượt quay VIP (anh Thiện duyệt 28/12 kèm mã) */
     fbRoot.child('mpMile/' + p.id).transaction(cur=>cur && Number(cur.k) >= k ? undefined : {k, n, at: ev.at}, (err, committed)=>{ if(err || !committed) return;
@@ -15229,9 +15229,13 @@ function mpMilestoneCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) retur
 /* 🎁 28/12 (anh Thiện duyệt): MỖI 50k view = +1 lượt quay VIP cho bạn MKT. Bảng chúc mừng cả văn phòng vẫn ở mỗi 100k (MP_MILE).
    mpVip/{bài} = số mốc 50k đã thưởng; transaction → chỉ 1 máy cộng, cộng đúng phần chênh. Mốc 50k báo riêng cho chính bạn đó (mpVipNote/{uid}). */
 const MP_VIP_STEP = 50000;
+/* chống trùng: 1 video chỉ được tính 1 lần — so cả link đã nhập lẫn link gốc máy quét lấy được (link rút gọn vm.tiktok / fb share → link thật). Bài nhập SAU trùng video với bài trước → không cộng lượt, không báo mốc */
+function mpCanonKeys(p){ const v = p.views || {}; return [mpLinkKey(v.link || ''), mpLinkKey(p.link || '')].filter(Boolean); }
+function mpRewardDup(p){ const ks = mpCanonKeys(p); if(!ks.length) return true; const before = x=>(x.date||'') < (p.date||'') || ((x.date||'')===(p.date||'') && ((Number(x.at)||0) < (Number(p.at)||0) || ((Number(x.at)||0)===(Number(p.at)||0) && String(x.id) < String(p.id))));
+  return state.mktPosts.some(x=>x.id!==p.id && before(x) && mpCanonKeys(x).some(k=>ks.includes(k))); }
 let mpVipCache = null, mpVipLoading = false;
 function mpVipCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) return; if(mpVipCache===null){ if(mpVipLoading) return; mpVipLoading = true; fbRoot.child('mpVip').once('value').then(sn=>{ mpVipCache = sn.val() || {}; mpVipLoading = false; mpVipCheck(); }).catch(()=>{ mpVipLoading = false; }); return; }
-  state.mktPosts.forEach(p=>{ const n = Number((p.views || {}).n) || 0; if(n < MP_VIP_STEP || !p.id || !p.uid) return; const v = Math.floor(n / MP_VIP_STEP); if(v <= (Number(mpVipCache[p.id]) || 0)) return; mpVipCache[p.id] = v; let prev = 0;
+  state.mktPosts.forEach(p=>{ const n = Number((p.views || {}).n) || 0; if(n < MP_VIP_STEP || !p.id || !p.uid || mpRewardDup(p)) return; const v = Math.floor(n / MP_VIP_STEP); if(v <= (Number(mpVipCache[p.id]) || 0)) return; mpVipCache[p.id] = v; let prev = 0;
     fbRoot.child('mpVip/' + p.id).transaction(cur=>{ prev = Number(cur) || 0; return prev >= v ? undefined : v; }, (err, committed)=>{ if(err || !committed) return; const add = v - prev; if(add <= 0) return;
       fbRoot.child(`attBal/${p.uid}/vip`).transaction(x=>(Number(x) || 0) + add).catch(()=>{});
       fbRoot.child(`mpVipNote/${p.uid}/${p.id}_${v}`).set({at: nowMs(), pid: p.id, n, v, add, title: String(p.title || p.hook || '').slice(0, 120)}).catch(()=>{}); }); }); }
@@ -16728,8 +16732,11 @@ function populateMktSourceList(){
 // vì các dòng cùng batch chưa kịp nằm trong state.leads để tự kiểm tra chéo nhau).
 // Kết quả tra SĐT trên toàn kho (dành cho MKT — máy MKT không tải cả kho): digits -> [data...]
 let mktPhoneLookup = null;
+/* ⚡ 28/12: chỉ mục SĐT → data dựng 1 LẦN cho cả lượt nhập hàng loạt. Trước đây MỖI số lại quét toàn bộ kho (~12ms/số × 1.000 số ≈ 12 giây, máy quản lý còn quét 2 lần ≈ 25–30 giây) */
+let mktPhoneIdx = null;
+function mktBuildPhoneIdx(){ const m = new Map(); (state.leads || []).forEach(l=>{ const d = normalizePhone(leadPhone(l)); if(!d) return; const a = m.get(d); if(a) a.push(l); else m.set(d, [l]); }); return m; }
 function leadsWithPhone(phoneDigits){
-  const local = state.leads.filter(l=>normalizePhone(leadPhone(l))===phoneDigits);
+  const local = mktPhoneIdx ? (mktPhoneIdx.get(phoneDigits) || []) : state.leads.filter(l=>normalizePhone(leadPhone(l))===phoneDigits);
   if(!mktPhoneLookup || !mktPhoneLookup[phoneDigits]) return local;
   const byId = {}; local.concat(mktPhoneLookup[phoneDigits]).forEach(l=>{ byId[l.id]=l; });
   return Object.values(byId);
@@ -16743,7 +16750,7 @@ async function prefetchPhonesForMkt(digitsList){
     const lookup = {};
     await Promise.all(uniq.map(async d=>{
       const found = {};
-      state.leads.forEach(l=>{ if(normalizePhone(leadPhone(l))===d) found[l.id] = l; });
+      ((mktPhoneIdx || (mktPhoneIdx = mktBuildPhoneIdx())).get(d) || []).forEach(l=>{ found[l.id] = l; });
       try{ const sn = await fbLeadsArchive.orderByChild('phoneNorm').equalTo(d).once('value'); Object.entries(sn.val()||{}).forEach(([k,v])=>{ found[k] = Object.assign({id:k}, v); }); }catch(e){}
       lookup[d] = Object.values(found);
     }));
@@ -16827,13 +16834,14 @@ async function previewMktBulk(){
   if(rawLines.length===0){ errEl.textContent = 'Chưa dán số điện thoại nào.'; return; }
 
   // Máy MKT chỉ có data của mình → tra nhanh các SĐT này trên toàn kho trước khi kiểm tra trùng
+  mktPhoneIdx = null;
   const previewEl = document.getElementById('mktBulkPreview');
   if(leadsSubKey!=='all'){
     if(previewEl) previewEl.innerHTML = '<div style="color:var(--ink-soft);">⏳ Đang kiểm tra trùng SĐT trên toàn hệ thống…</div>';
     const digitsList = rawLines.map(line=>normalizePhone((line.split(/\t|,/)[0]||'').trim()));
     await prefetchPhonesForMkt(digitsList);
   }
-  const results = analyzeMktBulkLines(source);
+  let results; try{ mktPhoneIdx = mktPhoneIdx || mktBuildPhoneIdx(); results = analyzeMktBulkLines(source); } finally { mktPhoneIdx = null; }
   mktBulkPreviewResults = {source, results};
 
   const validCount = results.filter(r=>r.status==='valid').length;
@@ -20207,7 +20215,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-28p';
+const APP_BUILD = '2026-12-28r';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
