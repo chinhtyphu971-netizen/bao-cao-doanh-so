@@ -27,7 +27,7 @@ function snap(today) {
   let L = null;
   return {today, users, branches, get leads() { return L || (L = list('leads')); }, set leads(v) { L = v; },
     checkins: obj(G('checkins/' + today)), confirms: obj(G('managerConfirms/' + today)),
-    rotation: G('dailyRotation/' + today) || null, perks: cp(G('luckyPerks/' + today)),
+    rotation: G('dailyRotation/' + today) || null, prio: obj(G('autoMgr/prio/' + today)), perks: cp(G('luckyPerks/' + today)),
     penaltyToday: G('dataPenalty/' + today) || null, skips: cp(G('dataSkips/' + today)),
     debt: cp(G('penaltyDebt')), debtApplied: !!G('penaltyDebtApplied/' + today)};
 }
@@ -140,6 +140,11 @@ function distribute(S, apply) {
     spillMerged = true; if (overflowPool === null) overflowPool = buildLeadPool(otherIds);
     pool = pool.concat(overflowPool.filter(p => !pool.includes(p))); overflowPool = pool; sortPool(pool); };
   spillCheck();
+  /* 28/12 (anh Thiện): ƯU TIÊN theo ngày — autoMgr/prio/{ngày} = {uids:[...], cap:100}: những người này (đã được xác nhận nhận data) nhận TRƯỚC mọi người, ai ít hơn trước, tới đủ cap;
+     đủ rồi thì về chia chung như thường (và được tính vào lượt chia đều toàn bộ khi mọi người đã đủ 100). */
+  const prioIds = Array.isArray(obj(S.prio).uids) ? S.prio.uids.map(String) : [], prioCap = Number(obj(S.prio).cap) || 0;
+  const prioPool = prioIds.length && prioCap ? S.users.filter(u => prioIds.includes(u.id) && !u.loginBlocked && u.active !== false && eligible(u) && countOf(u.id) < prioCap) : [];
+  sortExtra(prioPool);
   let tick = 0; const stamp = () => now0 + (tick++); // mỗi lượt 1 mốc giờ khác nhau (giữ đúng thứ tự hàng chờ)
   for (const lead of unassigned) {
     spillCheck();
@@ -150,11 +155,13 @@ function distribute(S, apply) {
     const extraOf = ids => S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && ids.includes(u.branchId) && eligible(u));
     if (pool.length === 0 && rotation) { if (extraPool === null) { extraPool = extraOf(rotIds).filter(u => countOf(u.id) < EXTRA_LEAD_CAP); sortExtra(extraPool); } pool = extraPool; }
     if (pool.length === 0 && rotation) { if (extra2Pool === null) { extra2Pool = extraOf(otherIds).filter(u => countOf(u.id) < EXTRA_LEAD_CAP); sortExtra(extra2Pool); } pool = extra2Pool; }
-    if (pool.length === 0 && rotation) { if (extra3Pool === null) { extra3Pool = extraOf(rotIds.concat(otherIds)); sortExtra(extra3Pool); } pool = extra3Pool; }
-    if (pool.length === 0 && !prioAvail()) break;
+    if (pool.length === 0 && rotation) { if (extra3Pool === null) { extra3Pool = extraOf(rotIds.concat(otherIds)).concat(S.users.filter(u => prioIds.includes(u.id) && !u.loginBlocked && u.active !== false && eligible(u) && !rotIds.concat(otherIds).includes(u.branchId))); sortExtra(extra3Pool); } pool = extra3Pool; }
+    if (pool.length === 0 && !prioAvail() && !prioPool.length) break;
     const pn = normalizePhone(leadPhone(lead)), prior = new Set(Array.isArray(lead.recalledFrom) ? lead.recalledFrom : []); if (pn && byPhone[pn]) byPhone[pn].forEach(id => prior.add(id));
-    let personIndex = pool.findIndex(p => !prior.has(p.id));
-    let person = pool[personIndex], src = pool, isPrio = false;
+    for (let j = prioPool.length - 1; j >= 0; j--) if (countOf(prioPool[j].id) >= prioCap) prioPool.splice(j, 1); sortExtra(prioPool);
+    let usePrio = prioPool.some(p => !prior.has(p.id)), cur = usePrio ? prioPool : pool;
+    let personIndex = cur.findIndex(p => !prior.has(p.id));
+    let person = cur[personIndex], src = cur, isPrio = false;
     /* 28/12 (anh Thiện): TUYỆT ĐỐI không chia trùng — cả hàng chờ đều từng nhận số này → tìm bạn khác đã được xác nhận nhận data hôm nay mà CHƯA từng nhận (ai ít data hơn trước);
        không còn ai → số này để chờ (không chia trùng). */
     if (personIndex === -1) { const alt = S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && eligible(u) && !prior.has(u.id)).sort((a, b) => countOf(a.id) - countOf(b.id) || lastDataAtSafe(a) - lastDataAtSafe(b))[0];
@@ -162,7 +169,7 @@ function distribute(S, apply) {
     if (Object.keys(S.perks).length) { const lp = S.users.filter(prioOk).find(p => !prior.has(p.id));
       if (lp) { person = lp; src = pool; isPrio = true; const p = S.perks[lp.id] = Object.assign({}, S.perks[lp.id]); p.prioUsed = (Number(p.prioUsed) || 0) + 1; up[`luckyPerks/${today}/${lp.id}/prioUsed`] = p.prioUsed; } }
     if (!person) continue;
-    if (!isPrio && penaltySkipLeft(S, person) > 0) {
+    if (!isPrio && src !== prioPool && penaltySkipLeft(S, person) > 0) {
       const pick = arr => arr.find(p => penaltySkipLeft(S, p) === 0 && !prior.has(p.id)) || arr.find(p => penaltySkipLeft(S, p) === 0);
       let alt = pick(pool), altSrc = pool;
       // 14/12: CẢ 2 team được chia đều đang bị phạt (không còn ai sạch nợ) → đẩy lượt sang team KHÔNG bị phạt (team đó không ai nợ, người đã đi làm)
@@ -188,7 +195,8 @@ function distribute(S, apply) {
     if (isPrio) continue;
     recv[person.id] = countOf(person.id) + 1; person.lastDataAt = at; up['users/' + person.id + '/lastDataAt'] = at;
     personIndex = src.indexOf(person); if (personIndex >= 0) src.splice(personIndex, 1);
-    if (src === extraPool || src === extra2Pool) { if (recv[person.id] < EXTRA_LEAD_CAP) { src.push(person); sortExtra(src); } }
+    if (src === prioPool) { if (recv[person.id] < prioCap) { src.push(person); sortExtra(src); } }
+    else if (src === extraPool || src === extra2Pool) { if (recv[person.id] < EXTRA_LEAD_CAP) { src.push(person); sortExtra(src); } }
     else if (src === extra3Pool) { src.push(person); sortExtra(src); } else if (recv[person.id] < DAILY_LEAD_CAP) { src.push(person); sortPool(src); }
   }
   const n = out.filter(x => x.lead).length;
