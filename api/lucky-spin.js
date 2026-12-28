@@ -72,7 +72,7 @@ module.exports = async (req, res) => {
     let body = req.body || {}; if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
     if (body.action === 'carry') return await carrySpins(D, uid, u, res); // 💾 lượt theo mốc chưa quay của các ngày trước → lượt tặng để dành
     { const miss = await infoGate(D, uid, u); if (miss) return res.status(403).json({error: `🪪 Bạn chưa điền đủ "Thông tin của tôi" (còn thiếu: ${miss.join(', ')}). Vào menu 🪪 Thông tin của tôi điền xong là quay được ngay — lượt vẫn giữ nguyên.`, needInfo: true}); }
-    if (body.pool === 'attvip') return await attSpin(D, uid, u, 'attvip', res); // 🌟 lượt VIP chuyên cần (thưởng đủ công tháng / 5 buổi đúng giờ liên tiếp)
+    if (body.pool === 'attvip') return res.status(400).json({error: 'Vòng VIP chuyên cần đã tắt — lượt VIP nằm ở vòng VIP của bộ phận bạn.'}); /* 28/12 (anh Thiện): tắt hẳn */ // 🌟 lượt VIP chuyên cần (thưởng đủ công tháng / 5 buổi đúng giờ liên tiếp)
     if (body.pool === 'att') return await attSpin(D, uid, u, 'att', res);
     if (u && u.role === 'packer') return await packSpin(D, uid, u, res); // 📦 vòng quay kho
     // Vòng quay Sale (staff / team_manager) hoặc vòng quay MKT (mkt / mkt_manager) — theo vai trò, không tin vào máy gửi lên

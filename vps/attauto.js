@@ -113,7 +113,7 @@ function attApply(S, todo, apply) {
       if (r.s === 'absent') { streak = 0; return; } if (['off', 'skip', 'pass'].includes(r.s)) return; if (r.duty) left += 1;
       if (r.s === 'ok') { if (r.ses === 'am' || r.ses === 'pm') { left += 1; streak += 1; if (streak >= ATT_VIP_STREAK) { gained += 1; streak = 0; } } }
       else { left = Math.max(-maxNeg, left - attPen(r, c)); streak = 0; } });
-    cur.left = left; cur.streak = streak; cur.vip = toSale ? vip : vip + gained;
+    cur.left = left; cur.streak = streak; cur.vip = vip; /* 28/12 (anh Thiện): TẮT HẲN vòng VIP chuyên cần — Quản lý chung không cộng lượt VIP chuyên cần nữa; Sale/MKT vẫn vào vòng VIP của bộ phận mình (luckyBonus) */
     const up = {}; up['attBal/' + uid] = cur;
     if (gained && toSale) up[`luckyBonus/${uid}/left`] = (Number(store.get(`luckyBonus/${uid}/left`)) || 0) + gained;
     L.forEach(r => { const k = `attDays/${r.d}/${uid}/`; if (r.ses === 'duty') { up[k + 'dutyD'] = 1; up[k + 'dutyAt'] = now; return; } up[k + r.ses] = r.v[ATT_VKEY[r.ses]] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = attPts(r, c); if (r.duty) up[k + 'dutyD'] = 1; if (r.early) up[k + r.ses + 'E'] = r.early;
@@ -139,8 +139,8 @@ function streakAward(S, today, apply) {
       if (ok) { run++; if (run >= STREAK_DAYS) { n++; run = 0; } } else run = 0; });
     const got = Number(obj(done[u.id]).n) || 0; if (n <= got) return;
     const add = (n - got) * STREAK_SPINS, gm = u.role === 'general_manager', up = {};
-    if (gm) up[`attBal/${u.id}/vip`] = (Number(store.get(`attBal/${u.id}/vip`)) || 0) + add;
-    else up[`luckyBonus/${u.id}/left`] = (Number(store.get(`luckyBonus/${u.id}/left`)) || 0) + add;
+    if (gm) return; /* 28/12: tắt VIP chuyên cần — Quản lý chung không có vòng bộ phận → không trao */
+    up[`luckyBonus/${u.id}/left`] = (Number(store.get(`luckyBonus/${u.id}/left`)) || 0) + add;
     up[`attStreak/${u.id}`] = {n, at: now, by: '🤖 VPS', to: gm ? 'attvip' : 'saleBonus', why: `Tổng ${n} chuỗi ${STREAK_DAYS} ngày liên tiếp đủ công (từ ${STREAK_FROM.slice(8)}/${STREAK_FROM.slice(5, 7)}/${STREAK_FROM.slice(0, 4)}) — tự trao`};
     up[`users/${u.id}/streakNotice`] = {at: now, add, n, days: STREAK_DAYS};
     if (apply) store.update('/', up, 'attauto-streak');

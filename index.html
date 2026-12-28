@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-28t';
+window.__APP_BUILD = '2026-12-28u';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -12694,7 +12694,7 @@ function crmCardHtml(){ const g = crmGateCfg || {}, mode = g.mode || 'show', min
   </details>`; }
 function luckyAttState(){ const me = currentUser(); if(!me || me.loginBlocked || me.active===false || !(luckyPoolOf(me) || me.role==='general_manager')) return null; /* chỉ Sale + MKT */ const c = luckyConf('att'); const isSale = luckyPoolOf(me)==='sale' || me.role==='general_manager', sf = isSale ? selfSpinInfo(me.id) : {left: 0}, base = Number(attBalMe.left)||0;
   if(!c.enabled){ /* chưa có máy chấm công: Sale vẫn quay lượt từ Data tự tìm (+ lượt "+1" trúng thưởng) */ const n = Math.max(0, base) + sf.left; const open = document.getElementById('luckyModal'); if(!isSale || (n <= 0 && !(open && open.classList.contains('show') && luckyModalPool==='att'))) return null; return {c, left: n, vip: 0, streak: 0, selfOnly: true}; }
-  return {c, left: base + sf.left, vip: Number(attBalMe.vip)||0, streak: Number(attBalMe.streak)||0}; } // 1/12: tính chung — lượt Data tự tìm bù vào phần âm chuyên cần
+  return {c, left: base + sf.left, vip: 0 /* 28/12: tắt hẳn vòng VIP chuyên cần */, streak: Number(attBalMe.streak)||0}; } // 1/12: tính chung — lượt Data tự tìm bù vào phần âm chuyên cần
 // 📋 Data tự tìm → lượt chuyên cần (giống máy chủ): mỗi 15 SĐT hợp lệ mới / ngày (từ 28/11) = +1 lượt; đã quay = attBal.selfSpun
 const SELF_SPIN_FROM = '2026-11-28', SELF_SPIN_PER = 15, SELF_SPIN_MAX_DAY = 9999, SELF_SPIN_PER2_FROM = '2026-12-02', SELF_SPIN_PER2 = 20; // 📋 từ 2/12: 20 số = 1 lượt (các ngày trước giữ 15 → không mất lượt đã có)
 const SELF_SPIN_CUM_FROM = '2026-12-09'; // 📋 9/12: từ ngày này số Data tự tìm CỘNG DỒN (không reset mỗi ngày)
@@ -13603,7 +13603,7 @@ async function attApply(){
       const uu = state.users.find(x=>x.id===uid) || {}, toSale = uu.role!=='general_manager'; let gained = 0; // 6 buổi liên tiếp → +1 lượt đặc biệt ở vòng VIP Sale / MKT (Quản lý chung: lượt VIP chuyên cần)
       const res = await fbRoot.child('attBal/' + uid).transaction(cur=>{ cur = Object.assign({}, cur || {}); let left = Number(cur.left)||0, streak = Number(cur.streak)||0, vip = Number(cur.vip)||0; gained = 0;
         L.forEach(r=>{ if(r.s==='absent'){ streak = 0; return; } if(['off','skip','pass'].includes(r.s)) return; if(r.duty) left += 1; if(r.s==='ok'){ if(r.ses==='am' || r.ses==='pm'){ left += 1; streak += 1; if(streak >= ATT_VIP_STREAK){ gained += 1; streak = 0; } } } else { left = Math.max(-maxNeg, left - attPen(r)); streak = 0; } });
-        cur.left = left; cur.streak = streak; cur.vip = toSale ? vip : vip + gained; return cur; });
+        cur.left = left; cur.streak = streak; cur.vip = vip; return cur; }); /* 28/12: tắt VIP chuyên cần */
       if(!res.committed) continue;
       if(gained && toSale) await fbRoot.child(`luckyBonus/${uid}/left`).set(firebase.database.ServerValue.increment(gained));
       const up = {}; L.forEach(r=>{ const k = `attDays/${r.d}/${uid}/`; up[k + r.ses] = r.v[ATT_VKEY[r.ses]] || null; up[k + r.ses + 'S'] = r.s; up[k + r.ses + 'D'] = attPts(r); if(r.duty) up[k + 'dutyD'] = 1; if(r.early) up[k + r.ses + 'E'] = r.early; if(r.pass){ up[`earlyPasses/${uid}/${r.pass}/used`] = r.d; up[`earlyPasses/${uid}/${r.pass}/usedAt`] = now; } up[k + 'mid'] = r.mid; up[k + 'at'] = now; up[k + 'by'] = me.name || ''; });
@@ -13631,14 +13631,14 @@ function attVipCanAward(mon){ const t = todayStr(); return mon < t.slice(0,7) ||
 const ATT_STREAK_DAYS = 10, ATT_STREAK_SPINS = 1, ATT_STREAK_FROM = '2026-12-01'; let attStreakCand = null; // 🔥 cứ 10 ngày làm việc liên tiếp đủ công (không muộn, không về sớm, không quên chấm, không nghỉ) → +1 lượt đặc biệt · nối liền qua các tháng (tính từ 01/12/2026), đạt chuỗi xong đếm lại từ 0 · độc lập với thưởng đủ công tháng
 function attStreakAward(){ const me = currentUser(); if(!me || me.role!=='general_manager' || !attStreakCand) return; const {mon, earn} = attStreakCand;
   fbRoot.child('attStreak').once('value').then(sn=>{ const done = sn.val() || {}, todo = Object.keys(earn).filter(id=>earn[id] > (Number((done[id] || {}).n) || 0)); if(!todo.length){ showToast('Đã trao hết rồi'); return; }
-    const up = {}, now = nowMs(); let tot = 0; todo.forEach(id=>{ const u = state.users.find(x=>x.id===id) || {}, gm = u.role==='general_manager', add = (earn[id] - (Number((done[id] || {}).n) || 0)) * ATT_STREAK_SPINS; tot += add;
+    const up = {}, now = nowMs(); let tot = 0; todo.forEach(id=>{ const u = state.users.find(x=>x.id===id) || {}, gm = u.role==='general_manager', add = (earn[id] - (Number((done[id] || {}).n) || 0)) * ATT_STREAK_SPINS; if(gm) return; tot += add; /* 28/12: tắt VIP chuyên cần */
       up[gm ? `attBal/${id}/vip` : `luckyBonus/${id}/left`] = firebase.database.ServerValue.increment(add); up[`attStreak/${id}`] = {n: earn[id], at: now, by: me.name || '', to: gm ? 'attvip' : 'saleBonus', why: `Tổng ${earn[id]} chuỗi ${ATT_STREAK_DAYS} ngày liên tiếp đủ công (từ 01/12/2026)`}; up[`attStreakLog/${id}/${now}`] = {add, total: earn[id], by: me.name || ''}; });
     return fbRoot.update(up).then(()=>{ showToast(`🔥 Đã trao ${tot} lượt đặc biệt (chuỗi ${ATT_STREAK_DAYS} ngày) cho ${todo.length} người`); attAllRender(mon); }); }).catch(()=>showToast('Chưa trao được — kiểm tra mạng')); }
 const ATT_VIP_SPINS = 3; // 🏅 đủ công cả tháng → tặng 3 lượt đặc biệt vòng VIP Sale / VIP MKT
 function attVipAward(){ const me = currentUser(); if(!me || me.role!=='general_manager' || !attVipCand) return; const {mon, ids} = attVipCand;
   if(!attVipCanAward(mon)){ showToast(`🔒 Từ ngày 25/${mon.slice(5)} mới trao lượt VIP được.`); return; }
   fbRoot.child('attVipMonth/' + mon).once('value').then(sn=>{ const done = sn.val() || {}, todo = ids.filter(id=>!done[id]); if(!todo.length){ showToast('Đã trao hết rồi'); return; }
-    const up = {}, now = nowMs(); todo.forEach(id=>{ const u = state.users.find(x=>x.id===id) || {}, gm = u.role==='general_manager'; // Sale / MKT: +1 lượt đặc biệt ở vòng VIP Sale / VIP MKT của mình · Quản lý chung (không có vòng Sale) → lượt VIP chuyên cần
+    const up = {}, now = nowMs(); todo.forEach(id=>{ const u = state.users.find(x=>x.id===id) || {}, gm = u.role==='general_manager'; if(gm) return; /* 28/12: tắt VIP chuyên cần */ // Sale / MKT: +1 lượt đặc biệt ở vòng VIP Sale / VIP MKT của mình · Quản lý chung (không có vòng Sale) → lượt VIP chuyên cần
       up[gm ? `attBal/${id}/vip` : `luckyBonus/${id}/left`] = firebase.database.ServerValue.increment(ATT_VIP_SPINS); up[`attVipMonth/${mon}/${id}`] = {at: now, by: me.name || '', to: gm ? 'attvip' : 'saleBonus', n: ATT_VIP_SPINS, why: `Đủ công tháng ${mon.slice(5)}/${mon.slice(0,4)}, không muộn, không quên chấm`}; });
     return fbRoot.update(up).then(()=>{ showToast(`🌟 Đã trao ${ATT_VIP_SPINS} lượt đặc biệt vòng VIP Sale / MKT cho ${todo.length} người`); attAllRender(mon); }); }).catch(()=>showToast('Chưa trao được — kiểm tra mạng')); }
 // 📊 Quản lý chung: bảng công cả công ty theo tháng (ngày công, đúng giờ, muộn, quên chấm) + xuất Excel
@@ -20218,7 +20218,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-28t';
+const APP_BUILD = '2026-12-28u';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
