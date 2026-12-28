@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-28m';
+window.__APP_BUILD = '2026-12-28n';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -12147,6 +12147,7 @@ const TONE_EVENTS = [
   {key:'packChange', label:'Sale sửa đơn sau khi in', who:'Kho', roles: KHO_ROLES},
   {key:'printNew', label:'Có đơn in mới', who:'Thợ in', roles: ['printer']},
   {key:'attAlert', label:'⏰ Có người vào muộn / về sớm trên 20 phút', who:'Quản lý chung', roles: ['general_manager']},
+  {key:'mpCelebrate', label:'🎉 Video MKT cán mốc 100k view', who:'Cả văn phòng'},
   {key:'advReq', label:'💸 Có người xin tạm ứng lương', who:'Anh Thiện · thảo lớn · chính', roles: ['general_manager']},
   {key:'earlyUse', label:'🕐 Có người dùng phiếu về sớm', who:'Quản lý chung (tất cả) · quản lý team (người trong team)', roles: ['general_manager','team_manager','mkt_manager']},
   {key:'breakStart', label:'☕ Bắt đầu giải lao', who:'Mọi người (chấm công)', roles: null},
@@ -15195,6 +15196,28 @@ function vbImportPick(){ const f = document.createElement('input'); f.type = 'fi
     showToast(`📥 Đã điền ${n} dòng từ file${miss.length ? ' · không khớp: ' + miss.join(', ') : ''} — bấm 💾 Lưu & gửi để lưu`); }catch(er){ showToast('❌ Không đọc được file: ' + (er && er.message || er)); } }; rd.readAsArrayBuffer(file); }; f.click(); }
 function vbSave(){ const me = currentUser(); if(!me || me.id!==PAY_TASK.video) return; const v = {}; document.querySelectorAll('.vb-in').forEach(el=>{ const n = Number(String(el.value).replace(/\D/g, '')) || 0; if(n > 0) v[el.dataset.uid] = n; }); v._done = nowMs();
   fbRoot.child(`staffInfo/${me.id}/videoBonus/${vbMon}`).set(v).then(()=>{ vbData = v; vbRender(); showToast('💾 Đã lưu thưởng video tháng ' + vbMon.slice(5) + ' — đã chuyển vào Bảng lương'); }).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
+/* 🎉 28/12: VIDEO MKT CÁN MỐC VIEW — mỗi 100.000 view (100k, 200k, 300k…) → thông báo chúc mừng cho cả văn phòng kèm lượt xem hiện tại.
+   Máy MKT / quản lý (đang tải bảng bài) phát hiện → ghi mpMile/{bài} = {k, n, at} + mpCelebrate/{bài}_{k} (khoá cố định → nhiều máy ghi trùng cũng chỉ 1 sự kiện).
+   Mọi người văn phòng nghe mpCelebrate (24 giờ gần nhất) → hiện thông báo 1 lần / người. Bài cũ đã vượt mốc trước khi có tính năng: chỉ báo mốc cao nhất 1 lần. */
+const MP_MILE = 100000;
+let mpMileCache = null, mpMileLoading = false;
+function mpMilestoneCheck(){ if(!fbRoot || !Array.isArray(state.mktPosts)) return; if(mpMileCache===null){ if(mpMileLoading) return; mpMileLoading = true; fbRoot.child('mpMile').once('value').then(sn=>{ mpMileCache = sn.val() || {}; mpMileLoading = false; mpMilestoneCheck(); }).catch(()=>{ mpMileLoading = false; }); return; }
+  state.mktPosts.forEach(p=>{ const n = Number((p.views || {}).n) || 0; if(n < MP_MILE || !p.id) return; const k = Math.floor(n / MP_MILE), done = Number((mpMileCache[p.id] || {}).k) || 0; if(k <= done) return;
+    mpMileCache[p.id] = {k, n, at: nowMs()}; const ev = {pid: p.id, k, n, at: nowMs(), uid: p.uid || '', name: p.name || '', title: String(p.title || p.hook || '').slice(0, 120), link: String(p.link || '').slice(0, 300)};
+    fbRoot.update({[`mpMile/${p.id}`]: {k, n, at: ev.at}, [`mpCelebrate/${p.id}_${k}`]: ev}).catch(()=>{}); }); }
+const MP_CEL_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager', 'general_manager', 'printer'];
+let mpCelSub = false, mpCelQueue = [];
+setInterval(()=>{ try{ const me = currentUser(); if(mpCelSub || !me || !fbRoot || !MP_CEL_ROLES.includes(me.role)) return; mpCelSub = true;
+  fbRoot.child('mpCelebrate').orderByChild('at').startAt(nowMs() - 86400000).on('child_added', sn=>{ const e = sn.val(); if(!e) return; const key = 'mpCel_' + sn.key; let seen = ''; try{ seen = localStorage.getItem(key) || ''; }catch(x){} if(seen) return; mpCelQueue.push({key: sn.key, e}); mpCelShowNext(); }); }catch(x){} }, 4000);
+function mpCelShowNext(){ if(document.getElementById('mpCelBox') || !mpCelQueue.length) return; const {key, e} = mpCelQueue.shift(); const plat = /tiktok/i.test(e.link) ? 'TikTok' : /youtu/i.test(e.link) ? 'YouTube' : /instagram/i.test(e.link) ? 'Instagram' : 'Facebook';
+  const el = document.createElement('div'); el.id = 'mpCelBox'; el.className = 'modal-backdrop show'; el.innerHTML = `<div class="modal" style="max-width:440px; width:100%; text-align:center; border:2px solid #ffd166; background:linear-gradient(160deg, rgba(255,209,102,.16), var(--card,#1d2433) 55%);">
+    <div style="font-size:44px; line-height:1;">🎉🔥🎬</div><h2 style="margin:8px 0 4px;">Video cán mốc ${fmtMoney(e.k * MP_MILE)} view!</h2>
+    <div style="font-size:15px;">Chúc mừng <b style="color:#ffd166;">${escHtml(e.name || 'MKT')}</b> 👏</div>
+    <div style="font-size:30px; font-weight:800; color:#7ee787; margin:8px 0;">${fmtMoney(e.n)} <span style="font-size:15px;">lượt xem</span></div>
+    ${e.title ? `<div class="lk-sub" style="margin-bottom:6px;">“${escHtml(e.title)}”</div>` : ''}<div class="lk-sub">Video ${plat} · cả văn phòng cùng chúc mừng nhé!</div>
+    <div style="display:flex; gap:8px; justify-content:center; margin-top:12px;">${e.link ? `<a class="btn-ghost" href="${escHtml(e.link)}" target="_blank" rel="noopener">▶ Xem video</a>` : ''}<button class="btn-primary" id="mpCelOk">Chúc mừng 🎉</button></div></div>`;
+  document.body.appendChild(el); try{ playEventTone('mpCelebrate'); }catch(x){}
+  const close = ()=>{ try{ localStorage.setItem('mpCel_' + key, '1'); }catch(x){} el.remove(); setTimeout(mpCelShowNext, 400); }; el.querySelector('#mpCelOk').onclick = close; el.addEventListener('click', ev=>{ if(ev.target===el) close(); }); }
 let bdayWaiveShown = false;
 setInterval(()=>{ try{ const me = currentUser(); if(bdayWaiveShown || !me || todayStr() > '2026-12-29') return; bdayWaiveShown = true; let seen = ''; try{ seen = localStorage.getItem('bdayWaive2612_' + me.id) || ''; }catch(e){} if(seen) return;
   siFloatCard('bdayWaive', `<div style="font-size:15px; font-weight:800; margin-bottom:4px;">🎂 Mừng sinh nhật anh Thiện!</div>Anh Thiện <b style="color:#7ee787;">miễn toàn bộ phạt cắt lượt data</b> do quên nộp báo cáo tính đến hôm nay 28/12 — các team đã được xoá hết lượt bị cắt và nhận data bình thường. 🎉<br><span style="color:#ffb347;">Từ hôm nay nhớ nộp báo cáo đầy đủ mỗi ngày nhé!</span> ❤️<div style="text-align:right; margin-top:8px;"><button class="btn-primary btn-small" onclick="try{localStorage.setItem('bdayWaive2612_${me.id}','1')}catch(e){} document.getElementById('bdayWaive').remove()">Đã xem 🎉</button></div>`);
@@ -20150,7 +20173,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-28m';
+const APP_BUILD = '2026-12-28n';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -20406,7 +20429,7 @@ function setupRoleScopedListeners(user){
   attachScoped('mktPostSuggest', (r==='mkt' || r==='mkt_manager') ? 'mine:' + user.id : 'none', (r==='mkt' || r==='mkt_manager') ? fbRoot.child('mktPostSuggest/' + user.id) : null,
     (arr, raw)=>{ mpSug = raw || {}; mpRefreshSoon(); }, false);
   attachScoped('mktPosts', mpKey, mpKey==='none' ? null : fbRoot.child('mktPosts').orderByChild('date').startAt(winStart),
-    (arr)=>{ state.mktPosts = arr.filter(p=>p && p.id && !p.deleted); mpPostsLoaded = true; mpRefreshSoon(); try{ mpTeamPendingCheck(); }catch(e){} try{ mpBackfillCheck(); }catch(e){} try{ if(currentPageId==='mktInput') renderMktInputLock(); }catch(e){} }, true);
+    (arr)=>{ state.mktPosts = arr.filter(p=>p && p.id && !p.deleted); mpPostsLoaded = true; mpRefreshSoon(); try{ mpTeamPendingCheck(); }catch(e){} try{ mpMilestoneCheck(); }catch(e){} try{ mpBackfillCheck(); }catch(e){} try{ if(currentPageId==='mktInput') renderMktInputLock(); }catch(e){} }, true);
 
   // Báo cáo in hình: Nhân viên in chỉ tải của mình; Quản lý chung tải hết
   const prKey = !user ? 'none' : (r==='printer' ? 'mine:'+user.id : ((r==='general_manager' || r==='warehouse') ? 'all' : 'none'));
