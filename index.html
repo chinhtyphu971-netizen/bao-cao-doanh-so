@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-28l';
+window.__APP_BUILD = '2026-12-28m';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -14786,7 +14786,14 @@ async function mpFetchNow(id){ try{ const tok = await firebase.auth().currentUse
 function mpDupOf(p, link, earlierOnly){ const k = mpLinkKey(link); if(!k) return null; // earlierOnly: chỉ tính trùng với bài nhập TRƯỚC (bài gốc không bị báo trùng)
   const before = x=>(x.date||'') < (p.date||'') || ((x.date||'')===(p.date||'') && (Number(x.at)||0) < (Number(p.at)||0));
   return state.mktPosts.find(x=>x.id!==p.id && x.link && mpLinkKey(x.link)===k && (!earlierOnly || before(x))) || null; }
+/* 🎬 28/12: CHỈ BÁO CÁO LINK VIDEO — TikTok video, Facebook Reels / video / watch, YouTube, Instagram Reels. Từ chối link ảnh, bài viết thường */
+function mpIsVideoLink(u){ u = String(u || '').trim().toLowerCase(); if(!/^https?:\/\//.test(u)) return false;
+  if(/tiktok\.com\/@[^/]+\/video\/\d+|(vt|vm)\.tiktok\.com\/|tiktok\.com\/t\//.test(u)) return true;
+  if(/(facebook\.com|fb\.com)\/(reel|reels)\/|facebook\.com\/[^?]*\/videos\/|facebook\.com\/watch|fb\.watch\/|facebook\.com\/share\/(v|r)\/|facebook\.com\/video\.php/.test(u)) return true;
+  if(/youtube\.com\/(watch|shorts\/)|youtu\.be\//.test(u)) return true;
+  if(/instagram\.com\/(reel|reels)\//.test(u)) return true; return false; }
 function mpSave(id, path, val){ const me = currentUser(); if(!me || !fbRoot) return; mpFocusAt = nowMs();
+  if(path==='link' && val && !mpIsVideoLink(val)){ const p0 = state.mktPosts.find(x=>x.id===id); showToast('⛔ Chỉ báo cáo LINK VIDEO (TikTok, Facebook Reels/video, YouTube, Instagram Reels) — link ảnh / bài viết thường không được nhận.'); const el = document.querySelector(`[data-mp="${id}"] input[data-f="link"]`); if(el) el.value = (p0 && p0.link) || ''; return; }
   const p = state.mktPosts.find(x=>x.id===id); if(!p) return;
   if(path==='link' && val){ const d = mpDupOf(p, val); if(d){ showToast(`⛔ Link này đã có trong bảng: bài của ${d.name || 'MKT'} ngày ${d.date ? fmtDate(d.date).slice(0,5) : ''}. Mỗi bài chỉ nhập 1 lần.`); const el = document.querySelector(`[data-mp="${id}"] input[data-f="link"]`); if(el) el.value = p.link || ''; return; } }
   const empty = val==='' || val==null;
@@ -20143,7 +20150,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-28l';
+const APP_BUILD = '2026-12-28m';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
