@@ -153,8 +153,12 @@ function distribute(S, apply) {
     if (pool.length === 0 && rotation) { if (extra3Pool === null) { extra3Pool = extraOf(rotIds.concat(otherIds)); sortExtra(extra3Pool); } pool = extra3Pool; }
     if (pool.length === 0 && !prioAvail()) break;
     const pn = normalizePhone(leadPhone(lead)), prior = new Set(Array.isArray(lead.recalledFrom) ? lead.recalledFrom : []); if (pn && byPhone[pn]) byPhone[pn].forEach(id => prior.add(id));
-    let personIndex = pool.findIndex(p => !prior.has(p.id)); if (personIndex === -1) personIndex = 0;
+    let personIndex = pool.findIndex(p => !prior.has(p.id));
     let person = pool[personIndex], src = pool, isPrio = false;
+    /* 28/12 (anh Thiện): TUYỆT ĐỐI không chia trùng — cả hàng chờ đều từng nhận số này → tìm bạn khác đã được xác nhận nhận data hôm nay mà CHƯA từng nhận (ai ít data hơn trước);
+       không còn ai → số này để chờ (không chia trùng). */
+    if (personIndex === -1) { const alt = S.users.filter(u => isLeadEligibleRole(u) && !u.loginBlocked && eligible(u) && !prior.has(u.id)).sort((a, b) => countOf(a.id) - countOf(b.id) || lastDataAtSafe(a) - lastDataAtSafe(b))[0];
+      person = alt; src = []; if (alt) out.push({noDupAlt: alt.name}); }
     if (Object.keys(S.perks).length) { const lp = S.users.filter(prioOk).find(p => !prior.has(p.id));
       if (lp) { person = lp; src = pool; isPrio = true; const p = S.perks[lp.id] = Object.assign({}, S.perks[lp.id]); p.prioUsed = (Number(p.prioUsed) || 0) + 1; up[`luckyPerks/${today}/${lp.id}/prioUsed`] = p.prioUsed; } }
     if (!person) continue;
