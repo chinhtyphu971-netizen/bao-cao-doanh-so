@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-29h';
+window.__APP_BUILD = '2026-12-29i';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -13887,6 +13887,10 @@ function luckyRevokeCheck(){
   const c = luckyConf(); if(!c.revoke) return;
   const tm = toLocalDateStr(new Date(new Date(luckyDate + 'T00:00:00').getTime() + 36*3600000));
   luckyRecs().forEach(r=>{
+    /* 29/12: đã bị thu hồi mà doanh số đã cọc trong ngày LÊN LẠI đủ mốc (vd hoá đơn sửa giảm rồi sửa lại) → TỰ TRẢ LẠI giải */
+    if(r && r.uid && r.revoked && !r.extra && !r.bonus && (r.pool||'sale')==='sale'){ const needR = (Number(r.thr) || c.threshold) * luckyTier(r);
+      if(luckyRevenueOf(r.uid, luckyDate) >= needR && !luckyRevokeChecking['R' + r._k]){ luckyRevokeChecking['R' + r._k] = true; luckyRestoreDo(r, tm); setTimeout(()=>{ delete luckyRevokeChecking['R' + r._k]; }, 5*60000); }
+      return; }
     if(!r || !r.uid || r.revoked || r.extra || r.bonus || (r.pool||'sale')!=='sale') return;
     const need = (Number(r.thr) || c.threshold) * luckyTier(r);
     if(luckyRevenueOf(r.uid, luckyDate) >= need) return; // lượt n cần n × mốc (mốc lúc quay — đổi mốc giữa ngày không làm thu hồi oan)
@@ -13899,6 +13903,13 @@ function luckyRevokeCheck(){
   });
 }
 const luckyRevokeChecking = {};
+function luckyRestoreDo(r, tm){ const inc = firebase.database.ServerValue.increment, k = r.prize && r.prize.kind, rev = luckyRevenueOf(r.uid, luckyDate);
+  const up = {[`luckySpin/${luckyDate}/${r._k}/revoked`]: null, [`luckySpin/${luckyDate}/${r._k}/revokedAt`]: null, [`luckySpin/${luckyDate}/${r._k}/revokeRev`]: null, [`luckySpin/${luckyDate}/${r._k}/restoredAt`]: nowMs(), [`luckySpin/${luckyDate}/${r._k}/restoreRev`]: rev};
+  if(k==='data') up[`luckyPerks/${tm}/${r.uid}/priorityData`] = inc(Number(r.prize.n)||0);
+  if(k==='extra') up[`luckyPerks/${tm}/${r.uid}/extraSpin`] = true;
+  if(k==='pass') up[`penaltyPasses/${r.uid}`] = inc(1);
+  const src = luckyToday[r._k]; if(src) src.revoked = false;
+  fbRoot.update(up).then(()=>fbRoot.child('luckyBonus/' + r.uid).transaction(cur=>{ cur = cur || {}; const n0 = Number(cur.n)||0; let next = luckyBonusNext(cur); const n = n0 + 1; let left = Number(cur.left)||0; if(n >= next){ left += 1; next += LUCKY_BONUS_SM; } return Object.assign({}, cur, {n, next, left}); })).catch(()=>{}); }
 function luckyRevokeDo(r, tm, rev){ {
     const up = {[`luckySpin/${luckyDate}/${r._k}/revoked`]: true, [`luckySpin/${luckyDate}/${r._k}/revokedAt`]: nowMs(), [`luckySpin/${luckyDate}/${r._k}/revokeRev`]: rev};
     const inc = firebase.database.ServerValue.increment, k = r.prize && r.prize.kind;
@@ -20219,7 +20230,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-29h';
+const APP_BUILD = '2026-12-29i';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
