@@ -74,9 +74,9 @@ function duePosts(now, onlyNew) {
     if (!p || !p.link || !chanOf(p.link)) continue;
     const v = obj(p.views), born = Number(p.at) || Date.parse((p.date || '') + 'T12:00:00+07:00') || now;
     let wait = intervalFor(now - born); if (v.err && !v.n) wait = Math.max(wait, chanOf(p.link) === 'facebook' && !fbgraph.connectedAt() ? D : 3 * H); // FB đã kết nối Page → bài mới đăng chưa có trong danh sách thì 3 giờ thử lại // lỗi / FB không có số → thử thưa hơn
-    const fresh = (v.link && v.link !== p.link) || (!v.at && !v.errAt) || (chanOf(p.link) === 'facebook' && fbgraph.connectedAt() > (Number(v.at || v.errAt) || 0)); if (fresh) wait = 0; // vừa kết nối Page Facebook → lấy lại ngay bài FB // link mới dán / vừa sửa → lấy ngay
+    const fresh = (v.link && v.link !== p.link) || (!v.at && !v.errAt) || (chanOf(p.link) === 'facebook' && fbgraph.connectedAt() > Math.max(Number(v.at) || 0, Number(v.errAt) || 0)); if (fresh) wait = 0; // vừa kết nối Page Facebook → lấy lại ngay bài FB // link mới dán / vừa sửa → lấy ngay
     if (onlyNew && !fresh) continue;
-    const last = Number(v.at || v.errAt) || 0;
+    const last = Math.max(Number(v.at) || 0, Number(v.errAt) || 0); /* 29/12: lấy lần thử GẦN NHẤT (cả lỗi) — trước dùng v.at cũ → bài FB lỗi nhưng từng có số bị coi là "chưa thử", lặp mãi mỗi vòng, chiếm hết 8 chỗ → các bài khác (TikTok) không được cập nhật */
     if (now - last >= wait) out.push({id, p, last});
   }
   return out.sort((a, b) => a.last - b.last);

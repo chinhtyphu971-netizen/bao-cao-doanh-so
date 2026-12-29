@@ -16,6 +16,10 @@ module.exports = async function (t) {
     c: {link: 'https://zalo.me/abc', at: now}, d: {at: now}}});
   T._setStore(st);
   t.eq(T.duePosts(now).map(x => x.id), ['a'], 'chỉ lấy bài đến lượt, bỏ link Zalo / bài chưa có link');
+  { /* 29/12: bài từng có số, lần thử gần nhất LỖI cách đây 1 phút → không được lấy lại ngay (trước đây lặp mãi, chiếm hết lượt) */
+    const st2 = mockStore({system: {viewsOn: true}, mktPosts: {e: {link: 'https://www.tiktok.com/@x/video/5', at: now - 5 * D, views: {n: 7, at: now - 2 * D, err: 'lỗi', errAt: now - 60000, link: 'https://www.tiktok.com/@x/video/5'}}}});
+    T._setStore(st2); t.eq(T.duePosts(now).map(x => x.id), [], 'lần thử gần nhất (kể cả lỗi) mới tính — không lặp lại bài vừa lỗi');
+    T._setStore(st); }
   // chạy thật 1 lượt với TikTok giả
   const realFetch = global.fetch, realNow = Date.now; let calls = 0;
   global.fetch = async url => { calls++; return {status: 200, url, text: async () => html(250)}; };
