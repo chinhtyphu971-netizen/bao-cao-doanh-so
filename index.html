@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-29g';
+window.__APP_BUILD = '2026-12-29h';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -20219,7 +20219,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-29g';
+const APP_BUILD = '2026-12-29h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -26440,6 +26440,8 @@ const MKT_HIDE_OWNER = 'mtuxa11rn32zq'; /* chỉ anh Thiện thấy & bấm côn
 const MKT_SECRET = '<span style="font-size:22px;">🙈</span> <span style="font-size:12.5px; font-weight:600; color:var(--ink-soft);">Chờ chút, bật mí vào <b>ngày 10 · 20 · cuối tháng</b> 🎁</span>', MKT_SECRET_SM = '<span title="Đang giữ bí mật — mở xem vào ngày 10, ngày 20 và ngày cuối tháng">🙈 <span style="font-size:12px; font-weight:600; color:var(--ink-soft);">Chờ chút, bật mí ngày 10 · 20 · cuối tháng</span></span>';
 /* ngày cuối tháng: tự HIỆN lại cho MKT xem (dù công tắc đang ẩn) */
 function mktIsMonthEnd(){ const d = new Date(todayStr() + 'T12:00:00'); const n = new Date(d); n.setDate(d.getDate() + 1); return n.getMonth() !== d.getMonth() || d.getDate() === 10 || d.getDate() === 20; } /* 29/12: ngày bật mí = ngày 10, ngày 20 và ngày cuối tháng */
+/* 29/12: chỉ ẩn khi khoảng đang xem có dính THÁNG NÀY (hoặc Toàn thời gian) — xem tháng trước / các tháng cũ thì hiện bình thường */
+function mktRangeIsCurrent(to){ return !to || String(to) >= todayStr().slice(0, 7) + '-01'; }
 function mktCloseHidden(){ const u = currentUser(); return !!(mktHideCloseOn && u && ['mkt','mkt_manager'].includes(u.role) && !mktIsMonthEnd()); }
 function mktHideCloseBtnRender(){ const b = document.getElementById('mktHideCloseBtn'); if(!b) return; const u = currentUser(); const can = !!(u && u.id===MKT_HIDE_OWNER); b.style.display = can ? '' : 'none';
   b.innerHTML = mktHideCloseOn ? '🔒 MKT đang <b>bị ẩn</b> đơn chốt & tỉ lệ chốt (ngày 10 · 20 · cuối tháng tự hiện) — bấm để hiện' : '👁 MKT đang <b>thấy</b> đơn chốt & tỉ lệ chốt — bấm để ẩn'; b.style.borderColor = mktHideCloseOn ? 'var(--warn, #e0a030)' : ''; }
@@ -26447,11 +26449,11 @@ function mktHideCloseToggle(){ const u = currentUser(); if(!u || u.id!==MKT_HIDE
   fbRoot.child('system/mktHideClose').set(v ? {on: true, at: nowMs(), by: u.name} : {on: false, at: nowMs(), by: u.name}).then(()=>showToast(v ? '🔒 Đã ẩn đơn chốt & tỉ lệ chốt với MKT' : '👁 MKT đã thấy lại đơn chốt & tỉ lệ chốt')).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
 function mktCloseMaskIn(root){ if(!root) return; root.querySelectorAll('div').forEach(d=>{ if(d.children.length) return; const t = (d.textContent || '').trim(); if(t==='Số đơn chốt' || t==='Tỉ lệ chốt'){ const v = d.nextElementSibling; if(v) v.innerHTML = MKT_SECRET_SM; } });
   root.querySelectorAll('td[data-label="Số đơn chốt"], td[data-label="Tỉ lệ chốt"]').forEach(td=>{ td.innerHTML = '<span title="Đang giữ bí mật">🤫</span>'; }); }
-(function(){ const wrap = (name, after)=>{ const f = window[name]; if(typeof f !== 'function') return; window[name] = function(){ const r = f.apply(this, arguments); try{ if(mktCloseHidden()) after(); }catch(e){} return r; }; };
+(function(){ const wrap = (name, after, toOf)=>{ const f = window[name]; if(typeof f !== 'function') return; window[name] = function(){ const r = f.apply(this, arguments); try{ if(mktCloseHidden() && mktRangeIsCurrent(toOf())) after(); }catch(e){} return r; }; };
   wrap('renderMktRevenuePage', ()=>{ ['mktRevenuePersonalOrders','mktRevenuePersonalRate'].forEach(id=>{ const el = document.getElementById(id); if(el) el.innerHTML = MKT_SECRET; }); mktCloseMaskIn(document.getElementById('mktRevenueSourceBoxes'));
-    const tb = document.getElementById('mktRevenueTable'); if(tb) tb.innerHTML = '<tr><td class="empty-note" style="font-size:15px; padding:18px;">🙈 Đơn chốt đang được giữ <b>bí mật</b> — sẽ mở cho cả team xem vào <b>ngày 10, ngày 20 và ngày cuối tháng</b> nha 🎁 Cứ chăm data thật xịn, kết quả sẽ tự đến! 💪✨</td></tr>'; const sm = document.getElementById('mktRevenueSummary'); if(sm) sm.textContent = ''; });
-  wrap('renderMktManagerStats', ()=>{ ['mktMgrStatOrders','mktMgrStatRate'].forEach(id=>{ const el = document.getElementById(id); if(el) el.innerHTML = MKT_SECRET; }); mktCloseMaskIn(document.getElementById('mktManagerStatsTable')); });
-  const ex = window.exportMktManagerStats; if(typeof ex === 'function') window.exportMktManagerStats = function(){ if(mktCloseHidden()) return showToast('🙈 Đơn chốt đang giữ bí mật — ngày 10, 20 và cuối tháng sẽ mở & xuất được nha'); return ex.apply(this, arguments); };
+    const tb = document.getElementById('mktRevenueTable'); if(tb) tb.innerHTML = '<tr><td class="empty-note" style="font-size:15px; padding:18px;">🙈 Đơn chốt đang được giữ <b>bí mật</b> — sẽ mở cho cả team xem vào <b>ngày 10, ngày 20 và ngày cuối tháng</b> nha 🎁 Cứ chăm data thật xịn, kết quả sẽ tự đến! 💪✨</td></tr>'; const sm = document.getElementById('mktRevenueSummary'); if(sm) sm.textContent = ''; }, ()=>(typeof mktRevenueDateTo !== 'undefined' ? mktRevenueDateTo : null));
+  wrap('renderMktManagerStats', ()=>{ ['mktMgrStatOrders','mktMgrStatRate'].forEach(id=>{ const el = document.getElementById(id); if(el) el.innerHTML = MKT_SECRET; }); mktCloseMaskIn(document.getElementById('mktManagerStatsTable')); }, ()=>(typeof mktMgrStatsDateTo !== 'undefined' ? mktMgrStatsDateTo : null));
+  const ex = window.exportMktManagerStats; if(typeof ex === 'function') window.exportMktManagerStats = function(){ if(mktCloseHidden() && mktRangeIsCurrent(typeof mktMgrStatsDateTo !== 'undefined' ? mktMgrStatsDateTo : null)) return showToast('🙈 Đơn chốt đang giữ bí mật — ngày 10, 20 và cuối tháng sẽ mở & xuất được nha'); return ex.apply(this, arguments); };
   let sub = false; setInterval(()=>{ try{ if(sub || !fbRoot || !currentUser()) return; sub = true;
     fbRoot.child('system/mktHideClose').on('value', sn=>{ const v = sn.val(); mktHideCloseOn = !!(v && v.on); mktHideCloseBtnRender();
       try{ const pg = (document.querySelector('.page[style*="block"]') || {}).id || ''; if(pg==='page-mktRevenue') renderMktRevenuePage(); if(pg==='page-mktManagerStats') renderMktManagerStats(); }catch(e){} }); }catch(e){} }, 2000); })();
