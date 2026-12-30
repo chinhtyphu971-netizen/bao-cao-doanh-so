@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-30d';
+window.__APP_BUILD = '2026-12-30e';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15361,7 +15361,7 @@ function paySaleTierPanel(lk){ const t = paySaleTiers(); const txt = t.map(x=>(x
   return `<details ${payStierOpen ? 'open' : ''} ontoggle="payStierOpen=this.open" style="margin:0 0 8px; padding:8px 10px; border:1px dashed var(--line,#445); border-radius:10px;"><summary style="cursor:pointer;"><b>📈 Mốc hoa hồng Sale</b> <span class="lk-sub">· ${txt} · % nhân toàn bộ thực thu tháng</span></summary>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px;">${t.map((x, i)=>`<span class="pay-stier" style="display:inline-flex; gap:4px; align-items:center;">${x.min===0 ? 'Mặc định <input class="ps-min" type="hidden" value="0">' : `từ <input class="ps-min" type="text" inputmode="numeric" value="${fmtMoney(x.min)}" style="width:110px;" ${lk ? 'disabled' : ''}>đ`} → <input class="ps-pct" type="text" inputmode="decimal" value="${String(x.pct).replace('.', ',')}" style="width:50px;" ${lk ? 'disabled' : ''}>%${x.min && !lk ? ` <span style="cursor:pointer; opacity:.6;" title="Bỏ mốc" onclick="payDelSaleTier(${i})">✕</span>` : ''}</span>`).join('<span class="lk-sub">·</span>')}
     ${lk ? '' : '<button class="btn-ghost btn-small" onclick="payAddSaleTier()">+ mốc</button><button class="btn-primary btn-small" onclick="paySaveSaleTiers()">💾 Lưu mốc</button>'}<span class="lk-sub">Thực thu đạt từ mốc nào thì % của mốc đó nhân cho toàn bộ thực thu. Ô % HH từng dòng gõ tay = đặt riêng.</span></div></details>`; }
-const PAY_RESP_LEAD = 1000000, PAY_CUT_RATE = 0.9, PAY_CUT_FROM = '2026-12', PAY_CUT2_FROM = '2027-01', PAY_CUT2_UNIT = 250, PAY_NF_MAX = 0.04; /* 30/12 (anh Thiện): từ 1/2027 vẫn giữ mốc 90% như cũ, CỘNG THÊM phần data BỊ TRỪ (chốt < 5%) × 250đ/data */ /* 29/12 (anh Thiện): bị cắt mà tụt mốc → giữ mốc cũ, mỗi data 90% giá mốc (trước 80%); áp từ tháng 12/2026, tháng 11 giữ cách cũ */
+const PAY_RESP_LEAD = 1000000, PAY_CUT_RATE = 0.9, PAY_CUT_FROM = '2026-12', PAY_CUT2_FROM = '2026-12', PAY_CUT2_UNIT = 250, PAY_NF_MAX = 0.04; /* 30/12 (anh Thiện): áp từ tháng 12/2026 — vẫn giữ mốc 90% như cũ, CỘNG THÊM phần data BỊ TRỪ (chốt < 5%) × 250đ/data */ /* 29/12 (anh Thiện): bị cắt mà tụt mốc → giữ mốc cũ, mỗi data 90% giá mốc (trước 80%); áp từ tháng 12/2026, tháng 11 giữ cách cũ */
 const PAY_DATA_TIERS = [[3000, 1000000], [4000, 2500000], [5000, 4000000], [8000, 10000000], [10000, 20000000], [30000, 100000000]];
 function payDataTier(n){ n = Number(n) || 0; if(n < 100) return {min: 0, rate: 0}; let t = {min: 100, rate: 250}; PAY_DATA_TIERS.forEach(([d, a])=>{ if(n >= d) t = {min: d, rate: a / d}; }); return t; }
 /* 28/12 (anh Thiện): mốc CỘNG data cho bạn chốt tốt hạ 5,5% → 5,3% từ tháng 12/2026 (tháng 11 giữ 5,5%) */
@@ -20240,7 +20240,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-30d';
+const APP_BUILD = '2026-12-30e';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
