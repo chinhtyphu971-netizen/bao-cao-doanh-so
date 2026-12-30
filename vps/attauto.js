@@ -15,6 +15,9 @@ function note(msg) { const s = new Date(Date.now() + VN).toISOString().slice(11,
 // ---------- hằng số / hàm giống app ----------
 const ATT_VIP_STREAK = 6, ATT_FROM = '2026-12-01', ATT_ROLES = ['staff', 'team_manager', 'mkt', 'mkt_manager', 'general_manager'];
 const ATT_DUTY_EARLY = 15, ATT_ZLINK_FROM = '2026-12-05';
+/* 🗓️ 30/12 (anh Thiện): XIN NGHỈ — đơn leaveReq/{id} = {uid, date, part:'full'|'am'|'pm', status}. Nghỉ ĐÃ DUYỆT: không công nhưng KHÔNG trừ lượt, không đứt chuỗi.
+   Nghỉ KHÔNG được duyệt (không có đơn / bị từ chối): −3 lượt quay chuyên cần (1 lần / ngày). Áp từ LEAVE_FROM. */
+const LEAVE_FROM = '2027-01-01', LEAVE_PEN = 3;
 const ATT_NOON = 12 * 60 + 30, ATT_PM_END = 16 * 60, ATT_DUP_MIN = 60, ATT_AO_FROM = 11 * 60, ATT_PO_FROM = 16 * 60 + 30; // 14/12: từ 11:00 / 16:30 luôn là RA
 const LUCKY_DEFAULT_ATT = {enabled: false, inTime: '08:00', outNoon: '11:30', inNoon: '13:30', outTime: '17:00', grace: 0, maxNeg: 3};
 const ATT_VKEY = {am: 'am', ao: 'amOut', pm: 'pm', po: 'pmOut'}, ATT_ORD = {am: 0, duty: 0.5, ao: 1, pm: 2, po: 3};
@@ -35,7 +38,7 @@ function attPickPass(pool, d, ses) { if (!pool) return null; const e = Object.en
 /* ⏰ 26/12: ĐI MUỘN hoặc VỀ SỚM QUÁ 10 PHÚT (so giờ ca, từ 27/12) → trừ 3 lượt thay vì 2 */
 const ATT_LATE_BIG_MIN = 10, ATT_LATE_BIG_PEN = 3, ATT_LATE_BIG_FROM = '2026-12-27';
 function attPen(r, c) { if (r.s === 'early' && r.d >= ATT_LATE_BIG_FROM && Number(r.early) > ATT_LATE_BIG_MIN) return ATT_LATE_BIG_PEN; /* 26/12: về sớm quá 10 phút cũng −3 */ if (r.s === 'late' && r.d >= ATT_LATE_BIG_FROM && (r.ses === 'am' || r.ses === 'pm')) { const t = r.v && r.v[r.ses]; c = c || Object.assign({}, LUCKY_DEFAULT_ATT, obj(G('luckyCfgAtt'))); const base = attMin(r.ses === 'am' ? (c.inTime || '07:30') : (c.inNoon || '13:00')); if (t && attMin(t) - base > ATT_LATE_BIG_MIN) return ATT_LATE_BIG_PEN; } return 2; }
-function attPts(r, c) { const isIn = r.ses === 'am' || r.ses === 'pm'; return r.s === 'ok' ? (isIn ? 1 : 0) : (['off', 'skip', 'pass', 'absent'].includes(r.s) ? 0 : -attPen(r, c)); }
+function attPts(r, c) { const isIn = r.ses === 'am' || r.ses === 'pm'; if (r.s === 'absent' && r.d >= LEAVE_FROM) return -LEAVE_PEN; return r.s === 'ok' ? (isIn ? 1 : 0) : (['off', 'skip', 'pass', 'absent', 'leave'].includes(r.s) ? 0 : -attPen(r, c)); }
 
 // ---------- 📅 Chủ nhật nghỉ chung (goalSundayMode / goalOffSundays của app) ----------
 function shiftMonth(m, k) { let [y, mo] = m.split('-').map(Number); mo += k; while (mo > 12) { mo -= 12; y++; } while (mo < 1) { mo += 12; y--; } return `${y}-${String(mo).padStart(2, '0')}`; }
@@ -55,8 +58,10 @@ function load() {
   const AD = obj(store.get('attDays')), done = {}; Object.keys(AD).filter(d => d >= ATT_FROM).forEach(d => { done[d] = AD[d]; });
   const users = Object.entries(obj(store.get('users'))).map(([id, v]) => Object.assign({id}, obj(v)));
   return {devOnlyFrom, conf, days, map: obj(store.get('attMap')), done, duty: obj(store.get('attDuty')), passes: obj(store.get('earlyPasses')),
-    coOff: obj(store.get('attCoOff')), sun: obj(store.get('goalSettings/sundays')), users};
+    coOff: obj(store.get('attCoOff')), sun: obj(store.get('goalSettings/sundays')), users, leave: leaveMap()};
 }
+function leaveMap() { const out = {}; Object.values(obj(store.get('leaveReq'))).forEach(r => { if (!r || r.status !== 'approved' || !r.uid || !r.date) return; const cur = (out[r.date] = out[r.date] || {})[r.uid]; out[r.date][r.uid] = (cur && cur !== r.part) || r.part === 'full' ? 'full' : r.part; }); return out; }
+function leaveCovers(S, d, uid, ses) { const p = obj(S.leave)[d] && S.leave[d][uid]; if (!p) return false; return p === 'full' || (p === 'am' && (ses === 'am' || ses === 'ao')) || (p === 'pm' && (ses === 'pm' || ses === 'po')); }
 function coOf(S, d) { return S.coOff[d] || (attOffSun(S.sun, d) ? {am: true, pm: true, why: 'Chủ nhật nghỉ chung', sun: true} : {}); }
 
 // ---------- attCalc (sát từng dòng app) ----------
@@ -83,19 +88,20 @@ function attCalc(S, today, hh) {
       const aftStarted = !!(v.pm || v.pmOut);
       if (!amS) { if (co.am) amS = 'off'; else if (v.am) amS = stf('am'); else if (past || aftStarted) amS = off ? 'off' : stf('am'); amNew = !!amS; }
       const duty = !!(v.am && S.duty[attWeekKey(d)] && S.duty[attWeekKey(d)] === attTeamKey(u) && attMin(v.am) <= attMin(c.inTime || '07:30') - ATT_DUTY_EARLY);
+      if (amNew && amS === 'absent' && leaveCovers(S, d, u.id, 'am')) amS = 'leave';
       if (amS) rows.push({d, ses: 'am', mid, u, v, s: amS, duty, done: !amNew});
       // 🧹 21/12: Quản lý chọn team trực nhật SAU khi buổi sáng đã tính → vẫn cộng bù +1 cho người vào ≤ 07:15 (chỉ HÔM NAY, 1 lần — dutyD đánh dấu)
       if (amS && !amNew && duty && !prev.dutyD && d === today) rows.push({d, ses: 'duty', mid, u, v, s: 'duty', duty: true, done: false});
       if (!amS) return;
       if (prev.aoS) rows.push({d, ses: 'ao', mid, u, v, s: prev.aoS, done: true});
       else if (co.am) rows.push({d, ses: 'ao', mid, u, v, s: 'off', done: false});
-      else if (past || aftStarted) rows.push(Object.assign({d, ses: 'ao', mid, u, v, done: false}, outSt('ao', 'amOut', 'am')));
+      else if (past || aftStarted) { const o = outSt('ao', 'amOut', 'am'); if (['miss', 'early'].includes(o.s) && leaveCovers(S, d, u.id, 'ao')) { o.s = 'leave'; delete o.pass; } rows.push(Object.assign({d, ses: 'ao', mid, u, v, done: false}, o)); }
       if (prev.pmS) rows.push({d, ses: 'pm', mid, u, v, s: prev.pmS, done: true});
       else if (co.pm && (v.pm || past || hh >= 14)) rows.push({d, ses: 'pm', mid, u, v, s: 'off', done: false});
-      else if (v.pm || past) rows.push({d, ses: 'pm', mid, u, v, s: off ? 'off' : stf('pm'), done: false});
+      else if (v.pm || past) { let s0 = off ? 'off' : stf('pm'); if (s0 === 'absent' && leaveCovers(S, d, u.id, 'pm')) s0 = 'leave'; rows.push({d, ses: 'pm', mid, u, v, s: s0, done: false}); }
       if (prev.poS) rows.push({d, ses: 'po', mid, u, v, s: prev.poS, done: true});
       else if (co.pm && (past || hh >= 19)) rows.push({d, ses: 'po', mid, u, v, s: 'off', done: false});
-      else if (dayEnd) rows.push(Object.assign({d, ses: 'po', mid, u, v, done: false}, outSt('po', 'pmOut', 'pm'))); });
+      else if (dayEnd) { const o = outSt('po', 'pmOut', 'pm'); if (['miss', 'early'].includes(o.s) && leaveCovers(S, d, u.id, 'po')) { o.s = 'leave'; delete o.pass; } rows.push(Object.assign({d, ses: 'po', mid, u, v, done: false}, o)); } });
   });
   return rows;
 }
@@ -110,7 +116,7 @@ function attApply(S, todo, apply) {
     const cur = Object.assign({}, obj(store.get('attBal/' + uid))); let left = Number(cur.left) || 0, streak = Number(cur.streak) || 0, vip = Number(cur.vip) || 0, gained = 0;
     const left0 = left;
     L.forEach(r => { if (r.ses === 'duty') { left += 1; return; } // chỉ cộng bù trực nhật, không đổi chuỗi
-      if (r.s === 'absent') { streak = 0; return; } if (['off', 'skip', 'pass'].includes(r.s)) return; if (r.duty) left += 1;
+      if (r.s === 'absent') { streak = 0; if (r.d >= LEAVE_FROM && !r.absPaid) { left = Math.max(-maxNeg, left - LEAVE_PEN); r.absPaid = true; } return; } if (['off', 'skip', 'pass', 'leave'].includes(r.s)) return; if (r.duty) left += 1;
       if (r.s === 'ok') { if (r.ses === 'am' || r.ses === 'pm') { left += 1; streak += 1; if (streak >= ATT_VIP_STREAK) { gained += 1; streak = 0; } } }
       else { left = Math.max(-maxNeg, left - attPen(r, c)); streak = 0; } });
     cur.left = left; cur.streak = streak; cur.vip = vip; /* 28/12 (anh Thiện): TẮT HẲN vòng VIP chuyên cần — Quản lý chung không cộng lượt VIP chuyên cần nữa; Sale/MKT vẫn vào vòng VIP của bộ phận mình (luckyBonus) */
@@ -149,6 +155,29 @@ function streakAward(S, today, apply) {
   return out;
 }
 
+// ---------- 🗓️ 30/12: NGHỈ CẢ NGÀY không chấm công ----------
+// Ngày làm việc đã qua mà người đang đi làm (có chấm trong 14 ngày trước đó) KHÔNG chấm lần nào: có đơn nghỉ CẢ NGÀY đã duyệt → ghi 'leave' (không trừ);
+// không có / bị từ chối → −3 lượt chuyên cần + đứt chuỗi (ghi attDays/{d}/{uid}/absS='absent3'). Duyệt bù sau → trả lại +3. Bỏ qua Chủ nhật / ngày nghỉ chung,
+// Quản lý chung, tài khoản bị khoá, và ngày máy chấm công gần như không ai chấm (< 30% người đang đi làm — máy hỏng / mất điện).
+function absentDays(S, today, apply) {
+  if (today <= LEAVE_FROM) return []; const AD = obj(store.get('attDays')), out = [], now = Date.now(), c = S.conf, maxNeg = Number(c.maxNeg) || 0;
+  const uidOfMid = S.map, punched = d => { const set = new Set(); Object.keys(obj(S.days[d])).forEach(mid => { const u = uidOfMid[mid]; if (u && u !== '-') set.add(u); }); return set; };
+  const mapped = new Set(Object.values(obj(uidOfMid)).filter(x => x && x !== '-'));
+  const pool = S.users.filter(u => ATT_ROLES.includes(u.role) && u.role !== 'general_manager' && !u.loginBlocked && mapped.has(u.id));
+  for (let d = LEAVE_FROM; d < today; d = dayShift(d, 1)) {
+    const co = coOf(S, d); if (co.sun || (co.am && co.pm)) continue;
+    const P = punched(d), recent = new Set(); for (let i = 1; i <= 14; i++) punched(dayShift(d, -i)).forEach(x => recent.add(x));
+    const active = pool.filter(u => recent.has(u.id) || P.has(u.id)); if (!active.length || P.size < Math.ceil(active.length * 0.3)) continue;
+    active.forEach(u => { if (P.has(u.id)) return; const prev = obj(obj(AD[d])[u.id]), full = obj(S.leave)[d] && S.leave[d][u.id] === 'full', k = `attDays/${d}/${u.id}/`;
+      if (prev.absS === 'leave' || (prev.absS === 'absent3' && !full)) return; const up = {};
+      const bal = Object.assign({}, obj(store.get('attBal/' + u.id)));
+      if (full) { up[k + 'absS'] = 'leave'; up[k + 'absAt'] = now; if (prev.absS === 'absent3') { bal.left = (Number(bal.left) || 0) + LEAVE_PEN; up['attBal/' + u.id] = bal; up[k + 'absRefund'] = LEAVE_PEN; } }
+      else { bal.left = Math.max(-maxNeg, (Number(bal.left) || 0) - LEAVE_PEN); bal.streak = 0; up['attBal/' + u.id] = bal; up[k + 'absS'] = 'absent3'; up[k + 'absD'] = -LEAVE_PEN; up[k + 'absAt'] = now; up[k + 'by'] = '🤖 VPS'; }
+      if (apply) store.update('/', up, 'attauto-absent'); out.push({d, u: u.name || u.id, s: full ? (prev.absS === 'absent3' ? 'refund' : 'leave') : 'absent3'}); });
+  }
+  return out;
+}
+
 // ---------- 🏆 18/12: THƯỞNG TEAM ĐÚNG GIỜ CẢ TUẦN ----------
 // Tuần (thứ 2 → CN) mà cả team KHÔNG AI đi muộn, quên chấm hay về sớm (buổi nào cũng tính) → mỗi người trong team +1 lượt quay VIP (luckyBonus.left — vòng VIP Sale / VIP MKT).
 // Chỉ tính người có đi làm trong tuần đó (có bản ghi chấm công) · không tính Quản lý chung · team = Chi nhánh (Sale) hoặc nhóm MKT.
@@ -182,6 +211,7 @@ function tick(force) {
     if (apply) { const lk = obj(store.get('attAutoLock')); if (!force && lk.at && Date.now() - Number(lk.at) < 180000 && lk.by !== '🤖 VPS') return null; store.set('attAutoLock', {at: Date.now(), by: '🤖 VPS'}, 'attauto'); }
     try { const tw = teamWeekAward(S, today, apply); if (tw.length) { note(`${apply ? 'TRAO' : 'THỬ'} team tuần: ${JSON.stringify(tw)}`); store.set(`attAutoLog/${today}/w${Date.now()}`, {mode, teamWeek: tw}, 'attauto'); } } catch (e) { st.lastErr = 'teamweek: ' + String(e).slice(0, 200); }
     try { const sk = streakAward(S, today, apply); if (sk.length) { note(`${apply ? 'TRAO' : 'THỬ TRAO'} chuỗi: ${JSON.stringify(sk)}`); store.set(`attAutoLog/${today}/s${Date.now()}`, {mode, streak: sk}, 'attauto'); } } catch (e) { st.lastErr = 'streak: ' + String(e).slice(0, 200); }
+    try { const ab = absentDays(S, today, apply); if (ab.length) { note(`${apply ? 'LÀM' : 'THỬ'} nghỉ không chấm: ${JSON.stringify(ab).slice(0, 300)}`); store.set(`attAutoLog/${today}/a${Date.now()}`, {mode, absent: ab}, 'attauto'); } } catch (e) { st.lastErr = String(e && e.stack || e).slice(0, 400); }
     const todo = attCalc(S, today, h).filter(r => !r.done);
     const out = todo.length ? attApply(S, todo, apply) : [];
     st.runs++; st.lastRun = Date.now(); if (apply) st.lastApplied += out.length;
@@ -193,4 +223,4 @@ function tick(force) {
 }
 function init(s) { store = s; setInterval(tick, 10 * 60000).unref(); setTimeout(tick, 60000).unref(); }
 const status = () => Object.assign({}, st, {log: st.log.slice(-20)});
-module.exports = {init, status, tick, _test: {attCalc, attApply, load, attSplit, attOffSun, attWeekKey, streakAward, teamWeekAward, _setStore: x => { store = x; }}};
+module.exports = {init, status, tick, _test: {attCalc, attApply, load, absentDays, leaveMap, attSplit, attOffSun, attWeekKey, streakAward, teamWeekAward, _setStore: x => { store = x; }}};
