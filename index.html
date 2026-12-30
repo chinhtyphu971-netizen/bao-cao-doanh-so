@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-30a';
+window.__APP_BUILD = '2026-12-30b';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -13294,9 +13294,9 @@ let attSunCfg = {};
 function attOffSun(d){ try{ if(!d || goalDateObj(d).getDay()!==0) return false; if(!Object.keys(attSunCfg || {}).length && !Object.keys(goalSundayCfg || {}).length) return false; /* chưa tải lịch → không đoán */ const sv = goalSundayCfg; try{ goalSundayCfg = Object.assign({}, attSunCfg, sv); return goalOffSundays(d.slice(0,7)).includes(d); } finally{ goalSundayCfg = sv; } }catch(e){ return false; } }
 function attCoOf(d){ return attCoOffMap[d] || (attOffSun(d) ? {am: true, pm: true, why: 'Chủ nhật nghỉ chung', sun: true} : {}); }
 // đánh dấu + SỬA LẠI những buổi đã tính điểm: trả lại lượt bị trừ, buổi đó = 'off', tính lại chuỗi 6 buổi từ lịch sử
-async function attCoOffMark(d, ses, why){ const me = currentUser(); if(!me || me.role!=='general_manager') return;
+async function attCoOffMark(d, ses, why, paid){ const me = currentUser(); if(!me || me.role!=='general_manager') return;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return showToast('Chọn ngày');
-  const S = ses==='all' ? ['am', 'pm'] : [ses], up = {}; S.forEach(k=>{ up[`attCoOff/${d}/${k}`] = true; }); up[`attCoOff/${d}/why`] = why || ''; up[`attCoOff/${d}/by`] = me.name || ''; up[`attCoOff/${d}/at`] = nowMs();
+  const S = ses==='all' ? ['am', 'pm'] : [ses], up = {}; S.forEach(k=>{ up[`attCoOff/${d}/${k}`] = true; }); up[`attCoOff/${d}/why`] = why || ''; up[`attCoOff/${d}/by`] = me.name || ''; up[`attCoOff/${d}/at`] = nowMs(); if(paid) up[`attCoOff/${d}/paid`] = true;
   await fbRoot.update(up); S.forEach(k=>{ (attCoOffMap[d] = attCoOffMap[d] || {})[k] = true; });
   const KEYS = {am: ['am', 'ao'], pm: ['pm', 'po']}, done = (await fbRoot.child('attDays/' + d).once('value')).val() || {}; let fixed = 0, refund = 0;
   for(const [uid, rec] of Object.entries(done)){ if(!rec || typeof rec!=='object') continue; const fix = {}; let back = 0;
@@ -13314,8 +13314,8 @@ async function attCoOffDel(d){ const me = currentUser(); if(!me || me.role!=='ge
   await fbRoot.child('attCoOff/' + d).remove(); delete attCoOffMap[d]; showToast('Đã bỏ đánh dấu'); renderTimeClockCard(); }
 function attCoOffHtml(){ const L = Object.entries(attCoOffMap || {}).sort((a, b)=>b[0].localeCompare(a[0])).slice(0, 12);
   return `<h3 style="margin:16px 0 6px;">🔌 Buổi cả công ty nghỉ (mất điện, nghỉ lễ…)</h3><p class="goal-hint">Đánh dấu buổi cả công ty nghỉ → không ai bị tính muộn / quên chấm / nghỉ buổi, KHÔNG tính công buổi đó, không làm đứt chuỗi. Buổi đã tính điểm sẽ được sửa lại + trả lại lượt bị trừ.</p>
-    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><input type="date" id="coOffDate" value="${todayStr()}" style="width:auto;"><select id="coOffSes" style="width:auto;"><option value="pm">Buổi chiều</option><option value="am">Buổi sáng</option><option value="all">Cả ngày</option></select><input type="text" id="coOffWhy" placeholder="Lý do (vd mất điện)" style="width:auto; flex:1; min-width:160px;"><button class="btn-primary btn-small" onclick="attCoOffMark(document.getElementById('coOffDate').value, document.getElementById('coOffSes').value, document.getElementById('coOffWhy').value.trim())">🔌 Đánh dấu nghỉ</button></div>
-    ${L.length ? `<div style="margin-top:8px;">${L.map(([d, x])=>`<div style="font-size:13px; margin:3px 0;">📅 <b>${fmtDate(d)}</b> · ${x.am && x.pm ? 'cả ngày' : x.am ? 'buổi sáng' : 'buổi chiều'}${x.why ? ' · ' + escHtml(x.why) : ''}${x.work ? ' · vẫn tính công: ' + Object.keys(x.work).map(id=>escHtml((state.users.find(u=>u.id===id) || {}).name || id)).join(', ') : ''} <span class="lk-sub">(${escHtml(x.by || '')})</span> <button class="btn-ghost btn-small" onclick="attCoOffDel('${d}')">Bỏ</button></div>`).join('')}</div>` : ''}`; }
+    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><input type="date" id="coOffDate" value="${todayStr()}" style="width:auto;"><select id="coOffSes" style="width:auto;"><option value="pm">Buổi chiều</option><option value="am">Buổi sáng</option><option value="all">Cả ngày</option></select><input type="text" id="coOffWhy" placeholder="Lý do (vd mất điện)" style="width:auto; flex:1; min-width:160px;"><label style="display:flex; align-items:center; gap:4px; font-size:13px; white-space:nowrap;"><input type="checkbox" id="coOffPaid" style="width:auto;"> Vẫn tính công (nghỉ lễ có lương)</label><button class="btn-primary btn-small" onclick="attCoOffMark(document.getElementById('coOffDate').value, document.getElementById('coOffSes').value, document.getElementById('coOffWhy').value.trim(), document.getElementById('coOffPaid').checked)">🔌 Đánh dấu nghỉ</button></div>
+    ${L.length ? `<div style="margin-top:8px;">${L.map(([d, x])=>`<div style="font-size:13px; margin:3px 0;">📅 <b>${fmtDate(d)}</b> · ${x.am && x.pm ? 'cả ngày' : x.am ? 'buổi sáng' : 'buổi chiều'}${x.why ? ' · ' + escHtml(x.why) : ''}${x.paid ? ' · <b style="color:#5c5;">🎉 vẫn tính công cho mọi người</b>' : ''}${x.work ? ' · vẫn tính công: ' + Object.keys(x.work).map(id=>escHtml((state.users.find(u=>u.id===id) || {}).name || id)).join(', ') : ''} <span class="lk-sub">(${escHtml(x.by || '')})</span> <button class="btn-ghost btn-small" onclick="attCoOffDel('${d}')">Bỏ</button></div>`).join('')}</div>` : ''}`; }
 // 🧹 TRỰC NHẬT: mỗi tuần (thứ 2 → CN) Quản lý chọn 1 team · người trong team vào sáng sớm ≥ 15 phút (≤ 07:15) → +1 lượt chuyên cần ngày đó
 const ATT_DUTY_EARLY = 15;
 function attWeekKey(d){ const dt = new Date(d + 'T00:00:00'), wd = (dt.getDay() + 6) % 7; dt.setDate(dt.getDate() - wd); return toLocalDateStr(dt); }
@@ -15379,6 +15379,9 @@ function payInvAbit(inv, mon){ /* → {amt, app} nếu đơn giao thành công t
   return {amt, app: false}; }
 function payCong(uid, mon){ const rec = ((payAtt || {})[uid] || {})[mon] || {}; let c = 0;
   Object.entries(rec).forEach(([dd, r])=>{ if(!r) return; const co = attCoOf(`${mon}-${dd}`), cw = (co.work || {})[uid]; c += ((r.a || r.b) && (!co.am || cw) ? 1 : 0) / 2 + ((r.c || r.d) && (!co.pm || cw) ? 1 : 0) / 2; });
+  /* 🎉 30/12: ngày nghỉ chung CÓ LƯƠNG (attCoOff/{ngày}/paid — vd 1/1 nghỉ Tết Dương lịch) → vẫn tính công cho người còn làm (có chấm công trong tháng, chưa bị khoá) */
+  const u = (state.users || []).find(x=>x.id===uid); if(u && !u.loginBlocked && Object.keys(rec).length) Object.entries(attCoOffMap || {}).forEach(([d, x])=>{ if(!x || !x.paid || d.slice(0, 7)!==mon) return;
+    const r = rec[d.slice(8)] || {}, cw = (x.work || {})[uid]; if(x.am && !(cw && (r.a || r.b))) c += 0.5; if(x.pm && !(cw && (r.c || r.d))) c += 0.5; });
   return c; }
 /* 26/12: DOANH SỐ SALE = cột "Thực thu" (Doanh số − Tiền hoàn) của báo cáo Abit "Doanh số nhân viên xử lý đơn" — quản lý tải file Excel Abit lên mỗi tháng.
    payroll/{tháng}/_abit = {at, by, file, rows:[{name, ok, ds, hoan, tt}]} · payroll/_cfg/abitMap/{khoá tên} = uid ('-' = bỏ qua) */
@@ -20232,7 +20235,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-30a';
+const APP_BUILD = '2026-12-30b';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
