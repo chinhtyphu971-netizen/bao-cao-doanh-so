@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-30b';
+window.__APP_BUILD = '2026-12-30c';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -15168,7 +15168,8 @@ function siOpenMine(){ const me = currentUser(); if(!me) return; let m = documen
       <p class="lk-sub" style="margin:6px 0 12px;">Để công ty làm lương, chuyển khoản, xét phụ cấp và chúc mừng sinh nhật bạn 🎂. <b>Chỉ bạn và Quản lý (anh Thiện, chị Thảo, anh Chính) xem được.</b> Mục có * là bắt buộc, gồm cả <b>ảnh chụp 2 mặt CCCD</b>. <b style="color:#ffb347;">Chưa điền đủ thì chưa quay được vòng quay</b> (lượt vẫn giữ nguyên).</p>
       ${SI_FIELDS.map(([k, l, t, req])=>`<div class="field" style="margin-bottom:8px;"><label>${l}${req ? ' *' : ''}</label><input id="si_${k}" type="${t}" value="${escHtml(v[k] || '')}" ${t==='tel' ? 'inputmode="numeric"' : ''}></div>`).join('')}
       <div class="field" style="margin:10px 0 4px;"><label>📸 Ảnh chụp 2 mặt CCCD *</label><div class="lk-sub">Chụp bằng điện thoại, chọn ảnh có sẵn, hoặc copy ảnh rồi bấm 📋 Dán / Ctrl+V / kéo file thả vào ô.</div></div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">${SI_ID_SIDES.map(([k, l])=>`<div style="border:1px dashed var(--line,#445); border-radius:10px; padding:8px; text-align:center;" onclick="siPasteSide='${k}'" ondragover="event.preventDefault()" ondrop="siIdDrop(event,'${k}')"><div style="font-weight:600; margin-bottom:6px;">Mặt ${l.replace('mặt ', '')}</div><div id="si_${k}_box" style="min-height:60px;">${siIdThumb(v[k], k)}</div><div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap; margin-top:6px;"><button class="btn-ghost btn-small" onclick="siIdPick('${k}')">${v[k] && v[k].url ? '🔄 Đổi ảnh' : '📷 Chụp / chọn ảnh'}</button><button class="btn-ghost btn-small" onclick="siIdPaste('${k}')">📋 Dán</button></div></div>`).join('')}</div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">${SI_ID_SIDES.map(([k, l])=>`<div style="border:1px dashed var(--line,#445); border-radius:10px; padding:8px; text-align:center;" onclick="siPasteSide='${k}'" ondragover="event.preventDefault()" ondrop="siIdDrop(event,'${k}')"><div style="font-weight:600; margin-bottom:6px;">Mặt ${l.replace('mặt ', '')}</div><div id="si_${k}_box" style="min-height:60px;">${siIdThumb(v[k], k)}</div><div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap; margin-top:6px;"><button class="btn-ghost btn-small" onclick="siIdPick('${k}')">${v[k] && v[k].url ? '🔄 Đổi ảnh' : '📷 Chụp / chọn ảnh'}</button><button class="btn-ghost btn-small" onclick="siIdPaste('${k}')">📋 Dán</button></div></div>`).join('')}</div>
+
       <div class="field" style="margin:12px 0 4px;"><label>💳 Ảnh mã QR chuyển khoản *</label><div class="lk-sub">Mở app ngân hàng → mã QR nhận tiền → chụp màn hình, rồi chọn / dán ảnh vào đây (tài khoản đứng tên bạn để nhận lương).</div></div>
       <div style="border:1px dashed var(--line,#445); border-radius:10px; padding:8px; text-align:center; max-width:260px; margin:0 auto;" onclick="siPasteSide='bankQr'" ondragover="event.preventDefault()" ondrop="siIdDrop(event,'bankQr')"><div id="si_bankQr_box" style="min-height:60px;">${siIdThumb(v.bankQr, 'bankQr')}</div><div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap; margin-top:6px;"><button class="btn-ghost btn-small" onclick="siIdPick('bankQr')">${v.bankQr && v.bankQr.url ? '🔄 Đổi ảnh' : '🖼️ Chọn ảnh QR'}</button><button class="btn-ghost btn-small" onclick="siIdPaste('bankQr')">📋 Dán</button></div></div>
       <button class="btn-primary" style="width:100%; margin-top:12px;" onclick="siSaveMine()">💾 Lưu thông tin</button>
@@ -20235,7 +20236,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-30b';
+const APP_BUILD = '2026-12-30c';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -26539,8 +26540,12 @@ function leaveRenderAdmin(){ const m = document.getElementById('leaveModal'); if
     <div style="text-align:right; margin-top:12px;"><button class="btn-ghost" onclick="document.getElementById('leaveModal').classList.remove('show')">Đóng</button></div></div>`; }
 function leaveDecide(id, ok){ const me = currentUser(); if(!leaveIsAdmin(me)) return; const r = (leaveAll || {})[id]; if(!r) return;
   if(ok){ const n = leaveApprovedCount(leaveList(), r.team, r.date, id); if(n >= LEAVE_MAX_TEAM) return showToast(`⛔ ${r.teamName || 'Team'} ngày ${leaveFmtD(r.date)} đã đủ ${LEAVE_MAX_TEAM} người nghỉ`); }
-  else if(!confirm(`${r.status==='approved' ? 'HUỶ DUYỆT' : 'KHÔNG DUYỆT'} đơn nghỉ ${leaveFmtD(r.date)} của ${r.name}?${r.date >= '2027-01-01' ? '\nNếu bạn vẫn nghỉ ngày đó sẽ bị trừ 3 lượt quay chuyên cần.' : ''}`)) return;
-  fbRoot.child('leaveReq/' + id).update({status: ok ? 'approved' : 'rejected', decidedBy: me.name || '', decidedAt: nowMs()}).then(()=>showToast(ok ? '✅ Đã duyệt nghỉ' : 'Đã chuyển sang không duyệt')).catch(e=>showToast('Lỗi: ' + (e && e.message || e))); }
+  const go = ()=>fbRoot.child('leaveReq/' + id).update({status: ok ? 'approved' : 'rejected', decidedBy: me.name || '', decidedAt: nowMs()}).then(()=>showToast(ok ? '✅ Đã duyệt nghỉ' : 'Đã chuyển sang không duyệt')).catch(e=>showToast('Lỗi: ' + (e && e.message || e)));
+  const warn = r.date >= '2027-01-01' ? ' Nếu bạn ấy vẫn nghỉ ngày đó sẽ bị trừ 3 lượt quay chuyên cần.' : '';
+  if(!ok && r.status === 'approved'){ /* 🔐 30/12: huỷ duyệt phải nhập mã PIN đăng nhập của người đang huỷ — tránh bấm nhầm nút ✕ */
+    return askConfirmWithPin('Huỷ duyệt nghỉ', `Huỷ duyệt đơn nghỉ ${leaveFmtD(r.date)} của ${r.name}?${warn} Nhập mã PIN đăng nhập của bạn để xác nhận.`, go); }
+  if(!ok && !confirm(`KHÔNG DUYỆT đơn nghỉ ${leaveFmtD(r.date)} của ${r.name}?${warn ? '\n' + warn.trim() : ''}`)) return;
+  go(); }
 function leaveBadge(){ const b = document.getElementById('leaveBadge'); if(!b) return; const me = currentUser(); const n = leaveIsAdmin(me) ? leaveList().filter(r=>r.status==='pending').length : 0; b.style.display = n ? 'inline-block' : 'none'; b.textContent = n || ''; }
 function leaveCheckNew(){ const me = currentUser(); if(!leaveIsAdmin(me)) return; let seen = 0; try{ seen = Number(localStorage.getItem('leaveSeen_' + me.id)) || 0; }catch(e){}
   const L = leaveList().filter(r=>r.status==='pending' && Number(r.at) > seen); if(!L.length) return; const mx = Math.max(...L.map(r=>Number(r.at) || 0)); try{ localStorage.setItem('leaveSeen_' + me.id, String(mx)); }catch(e){}
