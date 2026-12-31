@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-31g';
+window.__APP_BUILD = '2026-12-31h';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -5099,7 +5099,7 @@ function applyCallFilter(leads, selectId){
 }
 /* 📥 31/12: cột ID TikTok khách (data gửi từ tiện ích "Lấy số TikTok") — bấm mở trang TikTok của khách */
 function leadTikTokCell(l){ const id = String((l && l.tiktokId) || '').replace(/^@+/, ''); if(!id) return '<span class="lk-sub">—</span>';
-  return `<a href="https://www.tiktok.com/@${encodeURIComponent(id)}" target="_blank" rel="noopener" title="Mở TikTok của khách" style="font-size:12px; display:inline-block; max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle;">@${escHtml(id)}</a>`; }
+  return `<a href="https://www.tiktok.com/@${encodeURIComponent(id)}" target="_blank" rel="noopener" title="Mở TikTok của khách" style="font-size:12px; color:#38bdf8; font-weight:600; text-decoration:none; display:inline-block; max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle;">@${escHtml(id)}</a>`; }
 function callAttemptFieldHtml(l, afterChangeJs){
   const current = l.callAttempt || '';
   const after = afterChangeJs ? `; ${afterChangeJs}` : '';
@@ -20248,7 +20248,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-31g';
+const APP_BUILD = '2026-12-31h';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
