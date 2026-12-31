@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2026-12-31d';
+window.__APP_BUILD = '2026-12-31f';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -5097,6 +5097,9 @@ function applyCallFilter(leads, selectId){
   if(val) return leads.filter(l=>l.callAttempt===val);
   return leads;
 }
+/* 📥 31/12: cột ID TikTok khách (data gửi từ tiện ích "Lấy số TikTok") — bấm mở trang TikTok của khách */
+function leadTikTokCell(l){ const id = String((l && l.tiktokId) || '').replace(/^@+/, ''); if(!id) return '<span class="lk-sub">—</span>';
+  return `<a href="https://www.tiktok.com/@${encodeURIComponent(id)}" target="_blank" rel="noopener" title="Mở TikTok của khách" style="font-size:12px; display:inline-block; max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle;">@${escHtml(id)}</a>`; }
 function callAttemptFieldHtml(l, afterChangeJs){
   const current = l.callAttempt || '';
   const after = afterChangeJs ? `; ${afterChangeJs}` : '';
@@ -17124,7 +17127,7 @@ function renderMktMyLeadsList(){
     table.innerHTML = '<tr><td class="empty-note">Chưa có data nào phù hợp.</td></tr>';
     return;
   }
-  table.innerHTML = `<thead><tr><th>Ngày nhận</th><th>SĐT</th><th>Nguồn</th><th>Người nhận</th><th>Tên khách</th><th>Tình trạng</th><th>Gọi điện</th><th></th></tr></thead><tbody>` +
+  table.innerHTML = `<thead><tr><th>Ngày nhận</th><th>SĐT</th><th>ID TikTok</th><th>Nguồn</th><th>Người nhận</th><th>Tên khách</th><th>Tình trạng</th><th>Gọi điện</th><th></th></tr></thead><tbody>` +
     limitRows('mktMyLeads', pinUnreadChatsFirst(leads)).map(l=>{
       const assignee = state.users.find(x=>x.id===l.assignedTo);
       const statusHtml = l.status
@@ -17134,6 +17137,7 @@ function renderMktMyLeadsList(){
       return `<tr>
         <td data-label="Ngày nhận">${fmtDateTimeShort(l.importedAt||l.assignedAt)}</td>
         <td data-label="SĐT">${leadPhone(l)}</td>
+        <td data-label="ID TikTok">${leadTikTokCell(l)}</td>
         <td data-label="Nguồn"><span class="mk-src" title="${escHtml(leadSource(l))}">${escHtml(leadSource(l))}</span></td>
         <td data-label="Người nhận"><span class="mk-who" title="${escHtml(l.assignedToName || 'Chưa chia')}">${escHtml(l.assignedToName || 'Chưa chia')}</span></td>
         <td data-label="Tên khách"><span class="mk-name" title="${escHtml(l.customerName || '—')}">${escHtml(l.customerName || '—')}</span></td>
@@ -17141,7 +17145,7 @@ function renderMktMyLeadsList(){
         <td data-label="Gọi điện">${l.callAttempt || 'Chưa gọi'}</td>
         <td>${chatBtn}</td>
       </tr>`;
-    }).join('') + moreRowsHtml('mktMyLeads', leads.length, 9) + `</tbody>`;
+    }).join('') + moreRowsHtml('mktMyLeads', leads.length, 10) + `</tbody>`;
   refreshUnreadChatDots();
 }
 
@@ -17517,7 +17521,7 @@ function renderMyLeads(){
     renderSelfLeadsTable();
     return;
   }
-  table.innerHTML = `<thead><tr><th>Ngày nhận</th><th>Nguồn</th><th>SĐT</th><th>Tên khách</th><th>Tình trạng</th><th>Gọi điện</th><th>Ngày chốt</th><th>Số tiền chốt</th><th></th></tr></thead><tbody>` +
+  table.innerHTML = `<thead><tr><th>Ngày nhận</th><th>Nguồn</th><th>SĐT</th><th>ID TikTok</th><th>Tên khách</th><th>Tình trạng</th><th>Gọi điện</th><th>Ngày chốt</th><th>Số tiền chốt</th><th></th></tr></thead><tbody>` +
     limitRows('myLeads', pinUnreadChatsFirst(allMyLeads)).map(l=>{
       const mktSender = l.createdBy ? state.users.find(x=>x.id===l.createdBy) : null;
       const chatBtn = mktSender ? `<button class="btn-ghost btn-small chat-btn" data-conv="${l.id}" onclick="openChatForLead('${l.id}')">💬 Chat</button>` : '';
@@ -17525,6 +17529,7 @@ function renderMyLeads(){
       <td data-label="Ngày nhận">${fmtDateTimeShort(l.assignedAt)}</td>
       <td data-label="Nguồn"><div style="display:flex; align-items:center; gap:6px;"><span style="width:74px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:inline-block; font-size:11px;" title="${leadSource(l)}">${leadSource(l)}</span><span class="copy-icon" style="flex-shrink:0;" onclick="copyText('${leadSource(l).replace(/'/g,"\\'")}','Đã copy nguồn')">📋</span></div></td>
       <td data-label="SĐT"><span class="inv-from-lead-btn${invByPhone[normalizePhone(leadPhone(l))] ? ' done' : ''}" title="${invByPhone[normalizePhone(leadPhone(l))] ? 'Đã lên hoá đơn ' + invByPhone[normalizePhone(leadPhone(l))] + ' — bấm để chọn: sửa hoá đơn này hoặc lên hoá đơn mới' : 'Lên hoá đơn cho khách này'}" onclick="openInvoiceFromLead('${l.id}')"><svg viewBox='0 0 24 24' width='16' height='16' aria-hidden='true'><path d='M5 2.5h14a1 1 0 0 1 1 1V21l-2.5-1.6L15 21l-3-1.6L9 21l-2.5-1.6L4 21V3.5a1 1 0 0 1 1-1z' fill='currentColor'/><path d='M7.5 7h9M7.5 10.5h9M7.5 14h5.5' stroke='#fff' stroke-width='1.7' stroke-linecap='round'/><circle cx='17.2' cy='15.4' r='3.6' fill='#fff'/><path d='M17.2 13.6v3.6M15.4 15.4h3.6' stroke='currentColor' stroke-width='1.6' stroke-linecap='round'/></svg></span>${leadPhone(l)} <span class="copy-icon" onclick="copyText('${leadPhone(l)}','Đã copy số điện thoại')">📋</span> <span class="copy-icon" title="Nhắn mở đầu (chọn mẫu → chép & mở Zalo)" onclick="leadOpenMsg('${l.id}')">✉️</span></td>
+      <td data-label="ID TikTok">${leadTikTokCell(l)}</td>
       <td data-label="Tên khách">
         <div style="display:flex; align-items:center; gap:6px;">
           <input type="text" id="custName_${l.id}" value="${l.customerName||''}" placeholder="Chưa có tên" style="width:105px; min-height:30px; padding:3px 6px; font-size:12.5px;" onchange="updateLeadField('${l.id}','customerName',this.value)">
@@ -17542,7 +17547,7 @@ function renderMyLeads(){
       <td data-label="Số tiền chốt">${leadClosedAmountFieldHtml(l)}</td>
       <td>${chatBtn}</td>
     </tr>`;
-    }).join('') + moreRowsHtml('myLeads', allMyLeads.length, 10) + `</tbody>`;
+    }).join('') + moreRowsHtml('myLeads', allMyLeads.length, 11) + `</tbody>`;
   renderSelfLeadsTable();
   refreshUnreadChatDots();
   // Luôn vẽ lại tab "Data đã chốt" (và số đếm trên tab) — trước đây tab này chỉ vẽ khi bấm vào tab,
@@ -18565,11 +18570,12 @@ function renderPersonLeadsPage(){
     table.innerHTML = '<tr><td class="empty-note">Không có data nào trong khoảng này.</td></tr>';
     return;
   }
-  table.innerHTML = `<thead><tr><th>Ngày nhận</th><th>Nguồn</th><th>SĐT</th><th>Tên khách</th><th>Tình trạng</th><th>Gọi điện</th><th>Ngày chốt</th><th>Số tiền chốt</th></tr></thead><tbody>` +
+  table.innerHTML = `<thead><tr><th>Ngày nhận</th><th>Nguồn</th><th>SĐT</th><th>ID TikTok</th><th>Tên khách</th><th>Tình trạng</th><th>Gọi điện</th><th>Ngày chốt</th><th>Số tiền chốt</th></tr></thead><tbody>` +
     limitRows('personLeads', leads).map(l=>`<tr>
       <td data-label="Ngày nhận">${fmtDateTimeShort(l.assignedAt)}</td>
       <td data-label="Nguồn">${leadSourceEditableHtml(l)}</td>
       <td data-label="SĐT">${leadPhone(l)} <span class="copy-icon" onclick="copyText('${leadPhone(l)}','Đã copy số điện thoại')">📋</span></td>
+      <td data-label="ID TikTok">${leadTikTokCell(l)}</td>
       <td data-label="Tên khách"><input type="text" value="${l.customerName||''}" placeholder="Chưa có tên" style="width:105px; min-height:30px; padding:3px 6px; font-size:12.5px;" onchange="updateLeadField('${l.id}','customerName',this.value); renderPersonLeadsPage();"></td>
       <td data-label="Tình trạng">
         <select style="${leadStatusStyle(l.status)} width:120px; min-width:0; min-height:30px; padding:3px 6px; font-size:12.5px;" onchange="updateLeadStatus('${l.id}',this.value); renderPersonLeadsPage();">
@@ -18580,7 +18586,7 @@ function renderPersonLeadsPage(){
       <td data-label="Gọi điện">${callAttemptFieldHtml(l, 'renderPersonLeadsPage()')}</td>
       <td data-label="Ngày chốt">${leadClosedDateFieldHtml(l)}</td>
       <td data-label="Số tiền chốt">${leadClosedAmountFieldHtml(l)}</td>
-    </tr>`).join('') + moreRowsHtml('personLeads', leads.length, 9) + `</tbody>`;
+    </tr>`).join('') + moreRowsHtml('personLeads', leads.length, 10) + `</tbody>`;
 }
 function toggleMgrSelfLeadsSection(){
   goPage('mgrSelfLeadsList'); // Data tự tìm giờ là 1 mục riêng trên menu
@@ -18741,7 +18747,7 @@ function renderMgrLeadsList(){
     table.innerHTML = '<tr><td class="empty-note">Không có data nào phù hợp.</td></tr>';
     return;
   }
-  table.innerHTML = `<thead><tr><th>Ngày nhận</th><th>Nguồn</th><th>SĐT</th><th>Người nhận</th><th>Người gửi</th><th>Tên khách</th><th>Tình trạng</th><th>Gọi điện</th><th>Ngày chốt</th><th>Số tiền chốt</th><th></th></tr></thead><tbody>` +
+  table.innerHTML = `<thead><tr><th>Ngày nhận</th><th>Nguồn</th><th>SĐT</th><th>ID TikTok</th><th>Người nhận</th><th>Người gửi</th><th>Tên khách</th><th>Tình trạng</th><th>Gọi điện</th><th>Ngày chốt</th><th>Số tiền chốt</th><th></th></tr></thead><tbody>` +
     pageLeads.map(l=>{
       const assignee = state.users.find(u=>u.id===l.assignedTo);
       const mktSender = l.createdBy ? state.users.find(u=>u.id===l.createdBy) : null;
@@ -18753,6 +18759,7 @@ function renderMgrLeadsList(){
       <td data-label="Ngày nhận">${fmtDateTimeShort(l.assignedAt || l.importedAt)}</td>
       <td data-label="Nguồn">${leadSourceEditableHtml(l)}</td>
       <td data-label="SĐT">${leadPhone(l)} <span class="copy-icon" onclick="copyText('${leadPhone(l)}','Đã copy số điện thoại')">📋</span></td>
+      <td data-label="ID TikTok">${leadTikTokCell(l)}</td>
       <td data-label="Người nhận">${l.assignedToName ? l.assignedToName : '<span class="badge badge-warn">Chưa chia</span>'}</td>
       <td data-label="Người gửi">${senderLabel}</td>
       <td data-label="Tên khách"><input type="text" value="${l.customerName||''}" placeholder="Chưa có tên" style="width:105px; min-height:30px; padding:3px 6px; font-size:12.5px;" onchange="updateLeadField('${l.id}','customerName',this.value); renderMgrLeadsList();"></td>
@@ -20241,7 +20248,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2026-12-31d';
+const APP_BUILD = '2026-12-31f';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
@@ -26601,11 +26608,11 @@ function mktiGroups(){ const me = currentUser(), groups = {}; Object.entries(mkt
 function mktiToForm(gi, pick){ const g = mktiGroups()[gi]; if(!g) return; const src = g[0] || pick || '', G = g[1]; if(!src) return showToast('Chọn Nguồn trước');
   goPage('mktInput'); setTimeout(()=>{ const sel = document.getElementById('mktBulkSource'), ta = document.getElementById('mktBulkText'); if(!sel || !ta) return;
     sel.value = src; if(sel.value!==src) return showToast('Nguồn "' + src + '" chưa có trong danh sách Nguồn của bạn');
-    ta.value = G.map(x=>x.phone + (x.name ? ', ' + String(x.name).replace(/[,\t\n]/g, ' ') : '')).join('\n');
-    mktiCtx = {}; G.forEach(x=>{ mktiCtx[normalizePhone(x.phone)] = {id: x.id, tiktokId: x.tiktokId || null, nick: x.nick || '', link: x.link || null}; });
+    ta.value = G.map(x=>x.phone).join('\n'); /* 31/12 (anh Thiện): KHÔNG điền Tên khách từ tiện ích — để Sale tự điền; tên TikTok lưu riêng (tiktokName) */
+    mktiCtx = {}; G.forEach(x=>{ mktiCtx[normalizePhone(x.phone)] = {id: x.id, tiktokId: x.tiktokId || null, nick: x.nick || '', link: x.link || null, name: x.name || null}; });
     document.getElementById('mktiModal').classList.remove('show'); try{ resetMktBulkPreview(); }catch(e){} previewMktBulk(); }, 150); }
 function mktiApplyLead(lead){ if(!mktiCtx) return null; const c = mktiCtx[normalizePhone(lead.phone)]; if(!c) return null;
-  if(c.tiktokId){ lead.tiktokId = c.tiktokId; lead.tiktokIdL = String(c.tiktokId).toLowerCase(); } if(c.nick) lead.mktNick = c.nick; if(c.link) lead.tiktokLink = c.link; lead.viaExt = true; return c.id; }
+  if(c.tiktokId){ lead.tiktokId = c.tiktokId; lead.tiktokIdL = String(c.tiktokId).toLowerCase(); } if(c.nick) lead.mktNick = c.nick; if(c.link) lead.tiktokLink = c.link; if(c.name) lead.tiktokName = String(c.name).slice(0, 80); lead.viaExt = true; return c.id; }
 function mktiDone(ids){ const me = currentUser(); if(!me || !ids.length) return; const up = {}; ids.forEach(id=>{ up['mktIntake/inbox/' + me.id + '/' + id] = null; }); fbRoot.update(up).catch(()=>{}); mktiCtx = null; }
 function mktiDel(id){ const me = currentUser(); if(!me) return; fbRoot.child('mktIntake/inbox/' + me.id + '/' + id).remove(); }
 function mktiDelAll(){ const me = currentUser(); if(!me) return; askConfirm('Xoá hết hộp chờ?', 'Các số trong hộp chờ (chưa vào kho) sẽ bị xoá.', ()=>fbRoot.child('mktIntake/inbox/' + me.id).remove()); }

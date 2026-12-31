@@ -18,3 +18,22 @@ $("save").onclick = () => {
     show("ok", "✅ Đã nối app: " + (r.name || "") + nickText(r.nicks) + "\nMở tin nhắn TikTok để dùng (tải lại trang nếu đang mở).");
   });
 };
+
+/* 💬 tin nhắn nhanh: mẫu công ty (từ app) + mẫu riêng (lưu trên máy) */
+function renderQuick(remote, mine) {
+  const co = ((remote && remote.cfg && remote.cfg.quick) || []).filter(q => q && q.text);
+  $("coList").innerHTML = co.length ? co.map((q, i) => "<li>" + (i < 9 ? "Alt+" + (i + 1) + " · " : "") + "<b>" + esc(q.label || "") + "</b>: " + esc(q.text) + "</li>").join("") : "<li>Chưa có (quản lý thêm trong app: Thống kê MKT → 🏷️ Nick TikTok → ⚙️ Tiện ích)</li>";
+  $("myQuick").value = (mine || []).map(q => (q.label || "") + " | " + (q.text || "")).join("\n");
+  $("coList").dataset.n = co.length;
+}
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+chrome.storage.local.get(["bcds_remote", "bcds_quick_local"], d => renderQuick(d.bcds_remote, d.bcds_quick_local));
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.bcds_remote) chrome.storage.local.get(["bcds_remote", "bcds_quick_local"], d => renderQuick(d.bcds_remote, d.bcds_quick_local)); });
+$("saveQuick").onclick = () => {
+  const list = $("myQuick").value.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf("|"); return i < 0 ? { label: l.slice(0, 20), text: l } : { label: l.slice(0, i).trim().slice(0, 40), text: l.slice(i + 1).trim().slice(0, 600) }; }).filter(q => q.text).slice(0, 20);
+  chrome.storage.local.set({ bcds_quick_local: list }, () => {
+    const s = $("stQ"), n = Number($("coList").dataset.n || 0);
+    s.className = "st ok"; s.style.display = "block";
+    s.textContent = "✅ Đã lưu " + list.length + " mẫu riêng" + (list.length ? " (phím tắt Alt+" + (n + 1) + (n + list.length > n + 1 ? "…Alt+" + Math.min(9, n + list.length) : "") + ")" : "") + ". Trang TikTok đang mở tự cập nhật.";
+  });
+};

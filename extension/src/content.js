@@ -20,7 +20,7 @@
   /* Chỉ chạy ở khung có hộp tin nhắn TikTok */
   function isMessagesFrame() { return !!(Q('[data-e2e="dm-new-conversation-list"]') || Q('[data-e2e="dm-new-chatbox"]')); }
 
-  let shopNick = "", remote = null, pending = [], hist = [], lastScanKey = "", root = null, ui = {};
+  let localQuick = [], shopNick = "", remote = null, pending = [], hist = [], lastScanKey = "", root = null, ui = {};
 
   /* ---------- nhận diện ---------- */
   function detectShopNick() {
@@ -53,7 +53,8 @@
 
   /* ---------- dữ liệu ---------- */
   async function loadState() {
-    const d = await getLocal(["bcds_remote", "bcds_pending", "bcds_hist", "bcds_app_key"]);
+    const d = await getLocal(["bcds_remote", "bcds_pending", "bcds_hist", "bcds_app_key", "bcds_quick_local"]);
+    localQuick = Array.isArray(d.bcds_quick_local) ? d.bcds_quick_local : [];
     remote = d.bcds_remote || null; pending = d.bcds_pending || []; hist = (d.bcds_hist || []).filter(h => h.day >= today().slice(0, 8) + "01").slice(0, 2000);
     ui.hasKey = !!d.bcds_app_key;
   }
@@ -103,15 +104,32 @@
     pending = keep; await savePending(); await setLocal({ bcds_hist: hist.slice(0, 2000) });
     render(); status((r.results || []).every(x => x.status === "ok") ? "ok" : "warn", lines.join("\n") || "Đã gửi.");
   }
-  /* Điền tin nhắn vào ô chat TikTok (KHÔNG tự gửi — bạn tự bấm Enter) */
+  /* Điền tin nhắn vào ô chat TikTok (KHÔNG tự gửi — bạn tự bấm Enter) — nhờ bridge.js trong trang dán chữ như người dùng */
   function fillChat(text) {
     const ce = Q('[data-e2e="dm-new-input-editor"] [contenteditable="true"]') || Q('[data-e2e="message-input-area"] [contenteditable="true"]');
-    if (!ce) { navigator.clipboard && navigator.clipboard.writeText(text); return status("warn", "Không thấy ô chat — đã copy, bạn dán (Ctrl+V) vào ô chat."); }
-    ce.focus();
-    const before = ce.textContent;
-    try { document.execCommand("insertText", false, text); } catch (e) {} /* ô chat TikTok (Draft.js) nhận insertText */
-    if (ce.textContent === before) { try { const dt = new DataTransfer(); dt.setData("text/plain", text); ce.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); } catch (e) {} }
-    setTimeout(() => { if (!ce.textContent.includes(text.slice(0, 12))) { navigator.clipboard && navigator.clipboard.writeText(text); status("warn", "Chưa điền được — đã copy, bạn dán (Ctrl+V) vào ô chat."); } else status("ok", "Đã điền vào ô chat — kiểm tra rồi bấm Enter để gửi."); }, 300);
+    const copyFallback = msg => { try { navigator.clipboard.writeText(text); } catch (e) {} status("warn", msg + " — đã copy, bạn bấm vào ô chat rồi dán (Ctrl+V)."); };
+    if (!ce) return copyFallback("Chưa mở ô chat của khách");
+    const id = "f" + Date.now() + Math.random().toString(36).slice(2, 6), before = ce.textContent;
+    const onRes = e => {
+      if (e.source !== window || !e.data || e.data.type !== "BCDS_FILL_RES" || e.data.id !== id) return;
+      window.removeEventListener("message", onRes); clearTimeout(to);
+      const now = (Q('[data-e2e="dm-new-input-editor"] [contenteditable="true"]') || ce).textContent;
+      if (e.data.ok && now !== before) status("ok", "Đã điền vào ô chat — kiểm tra rồi bấm Enter để gửi."); else copyFallback("Chưa điền được");
+    };
+    const to = setTimeout(() => { window.removeEventListener("message", onRes); copyFallback("Chưa điền được"); }, 1500);
+    window.addEventListener("message", onRes);
+    window.postMessage({ type: "BCDS_FILL", id, text }, "*");
+  }
+
+  /* tin nhắn nhanh: mẫu công ty (quản lý sửa trong app) + mẫu riêng của bạn (⚙️ Cài đặt) */
+  function allQuick() {
+    const co = (((remote && remote.cfg) || {}).quick || []).filter(q => q && q.text);
+    return co.concat(localQuick.filter(q => q && q.text).map(q => Object.assign({ mine: true }, q)));
+  }
+  function useQuick(i) {
+    const q = allQuick()[i]; if (!q) return status("warn", "Chưa có tin nhắn nhanh số " + (i + 1) + ".");
+    const cust = currentCustomer(), saved = hist.find(h => h.tiktokId === cust.id), pend = pending.filter(p => p.tiktokId === cust.id).slice(-1)[0];
+    fillChat(q.text.replace(/\{sdt\}/g, (saved && saved.phone) || (pend && pend.phone) || ""));
   }
 
   /* ---------- giao diện ---------- */
@@ -133,10 +151,11 @@
     ui.list.innerHTML = pending.length ? pending.map((p, i) => `<div class="it"><b>${esc(p.phone)}</b> <span class="sub">@${esc(p.tiktokId)}</span><span class="x" data-del="${i}" title="Bỏ">✕</span></div>`).join("") : `<div class="sub">Chưa có số nào. Mở chat khách → <b>🔍 Quét</b> (tự quét khi đổi khách), hoặc dán số vào ô bên dưới.</div>`;
     ui.sendBtn.textContent = pending.length ? `📤 Gửi ${pending.length} số về app` : "📤 Gửi về app";
     ui.sendBtn.disabled = !pending.length;
-    const quick = Array.isArray(cfg.quick) ? cfg.quick : [];
+    const quick = allQuick();
     const lastPhone = (savedCust[0] && savedCust[0].phone) || (pending.filter(p => p.tiktokId === cust.id).slice(-1)[0] || {}).phone || "";
-    ui.quick.innerHTML = quick.length ? quick.map((q, i) => `<button class="qb" data-q="${i}" title="${esc(q.text.replace("{sdt}", lastPhone || "{sdt}"))}">⚡ ${esc(q.label || "Mẫu " + (i + 1))}</button>`).join("") : `<span class="sub">Quản lý chưa cài tin nhắn nhanh trong app.</span>`;
+    ui.quick.innerHTML = quick.length ? quick.map((q, i) => `<button class="qb${q.mine ? " mine" : ""}" data-q="${i}" title="${esc(q.text.replace("{sdt}", lastPhone || "{sdt}"))}${i < 9 ? " (Alt+" + (i + 1) + ")" : ""}">${i < 9 ? `<b>${i + 1}</b> ` : "⚡ "}${esc(q.label || "Mẫu " + (i + 1))}</button>`).join("") : `<span class="sub">Chưa có tin nhắn nhanh — thêm ở <a href="#" data-act="opt">⚙️ Cài đặt</a>.</span>`;
     ui.kpi.textContent = `Hôm nay đã gửi: ${todayN} số`;
+    if (ui.clamp) requestAnimationFrame(ui.clamp);
   }
 
   function mount() {
@@ -155,7 +174,7 @@
       .it{display:flex;gap:6px;align-items:center;padding:2px 0}.it .x{margin-left:auto;cursor:pointer;opacity:.6}
       button.b{border:0;border-radius:9px;padding:7px 10px;cursor:pointer;font-weight:600;font-size:13px}.pri{background:#fe2c55;color:#fff;width:100%}.pri:disabled{opacity:.5;cursor:default}.gh{background:#26304d;color:#dfe3f0}
       textarea{width:100%;box-sizing:border-box;background:#0d1220;color:#e8eaf0;border:1px solid #2c3550;border-radius:8px;padding:6px;font:13px system-ui;resize:vertical}
-      .flex{display:flex;gap:6px;margin:6px 0}.qwrap{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.qb{background:#26304d;color:#dfe3f0;border:0;border-radius:8px;padding:5px 8px;cursor:pointer;font-size:12px}
+      .flex{display:flex;gap:6px;margin:6px 0}.qwrap{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.qb{background:#26304d;color:#dfe3f0;border:0;border-radius:8px;padding:5px 8px;cursor:pointer;font-size:12px}.qb b{color:#fe8aa3}.qb.mine{background:#2a3a2e}.sub a{color:#9fb6ff}
       .st{white-space:pre-line;border-radius:8px;padding:6px 8px;margin:6px 0;display:none}.st.ok{background:#12351f;color:#9ff0bd}.st.warn{background:#3a2a10;color:#ffcf7a}.st.err{background:#3d1518;color:#ffb3b3}
       .ft{display:flex;justify-content:space-between;align-items:center;margin-top:6px}</style>
       <div class="box" id="box"><div class="hd" id="hd"><span id="head"></span><span class="sp"></span><button id="min" title="Thu gọn">—</button></div>
@@ -165,29 +184,34 @@
         <textarea id="manual" rows="2" placeholder="Dán / gõ số của khách đang mở rồi bấm Thêm"></textarea>
         <div class="flex"><button class="b gh" id="add" style="flex:0 0 auto;white-space:nowrap">➕ Thêm</button><button class="b pri" id="send">📤 Gửi về app</button></div>
         <div class="st" id="status"></div>
-        <div class="sub">💬 Tin nhắn nhanh (chỉ điền vào ô chat, bạn tự bấm Enter):</div><div class="qwrap" id="quick"></div>
-        <div class="ft"><span class="sub" id="kpi"></span><a href="#" class="sub" data-act="opt">⚙️ Cài đặt</a></div></div></div>`;
+        <div class="sub">💬 Tin nhắn nhanh — bấm hoặc <b>Alt+1…9</b> (chỉ điền vào ô chat, bạn tự bấm Enter):</div><div class="qwrap" id="quick"></div>
+        <div class="sub" style="margin-top:4px">⌨️ Alt+Q quét · Alt+S gửi về app</div><div class="ft"><span class="sub" id="kpi"></span><a href="#" class="sub" data-act="opt">⚙️ Cài đặt</a></div></div></div>`;
     ui = Object.assign(ui, { box: root.getElementById("box"), head: root.getElementById("head"), info: root.getElementById("info"), list: root.getElementById("list"), manual: root.getElementById("manual"), sendBtn: root.getElementById("send"), status: root.getElementById("status"), quick: root.getElementById("quick"), kpi: root.getElementById("kpi") });
     root.getElementById("scan").onclick = () => scan(true);
     root.getElementById("add").onclick = addManual;
     ui.sendBtn.onclick = sendAll;
-    root.getElementById("min").onclick = () => { ui.box.classList.toggle("mini"); setLocal({ bcds_mini: ui.box.classList.contains("mini") }); };
+    root.getElementById("min").onclick = () => { ui.box.classList.toggle("mini"); setLocal({ bcds_mini: ui.box.classList.contains("mini") }); setTimeout(() => ui.clamp && ui.clamp(), 30); };
     root.addEventListener("click", e => {
       const t = e.target;
       if (t.dataset && t.dataset.act === "opt") { e.preventDefault(); send({ type: "BCDS_OPEN_OPTIONS" }); }
       if (t.dataset && t.dataset.del != null) { pending.splice(Number(t.dataset.del), 1); savePending(); render(); }
       if (t.dataset && t.dataset.q != null) {
-        const q = (((remote && remote.cfg) || {}).quick || [])[Number(t.dataset.q)]; if (!q) return;
-        const cust = currentCustomer(), saved = hist.find(h => h.tiktokId === cust.id), pend = pending.filter(p => p.tiktokId === cust.id).slice(-1)[0];
-        fillChat(q.text.replace(/\{sdt\}/g, (saved && saved.phone) || (pend && pend.phone) || ""));
+        useQuick(Number(t.dataset.q));
       }
     });
     /* kéo bảng */
     let drag = null; const hd = root.getElementById("hd");
     hd.addEventListener("mousedown", e => { if (e.target.tagName === "BUTTON") return; const r = host.getBoundingClientRect(); drag = { x: e.clientX, y: e.clientY, r: window.innerWidth - r.right, b: window.innerHeight - r.bottom }; e.preventDefault(); });
-    window.addEventListener("mousemove", e => { if (!drag) return; host.style.right = Math.max(0, drag.r - (e.clientX - drag.x)) + "px"; host.style.bottom = Math.max(0, drag.b - (e.clientY - drag.y)) + "px"; });
+    /* giữ bảng luôn nằm trong màn hình (thanh tiêu đề không bao giờ bị kéo khuất) */
+    const clamp = (r, b) => { const w = host.offsetWidth || 300, h = host.offsetHeight || 60;
+      host.style.right = Math.min(Math.max(0, r), Math.max(0, window.innerWidth - w)) + "px";
+      host.style.bottom = Math.min(Math.max(0, b), Math.max(0, window.innerHeight - h)) + "px"; };
+    ui.clamp = () => clamp(parseFloat(host.style.right) || 0, parseFloat(host.style.bottom) || 0);
+    window.addEventListener("mousemove", e => { if (!drag) return; clamp(drag.r - (e.clientX - drag.x), drag.b - (e.clientY - drag.y)); });
     window.addEventListener("mouseup", () => { if (drag) { drag = null; setLocal({ bcds_pos: { r: host.style.right, b: host.style.bottom } }); } });
-    getLocal(["bcds_mini", "bcds_pos"]).then(d => { if (d.bcds_mini) ui.box.classList.add("mini"); if (d.bcds_pos) { host.style.right = d.bcds_pos.r; host.style.bottom = d.bcds_pos.b; } });
+    window.addEventListener("resize", () => ui.clamp());
+    hd.addEventListener("dblclick", () => { clamp(16, 16); setLocal({ bcds_pos: null }); }); /* bấm đúp thanh tiêu đề: về góc phải dưới */
+    getLocal(["bcds_mini", "bcds_pos"]).then(d => { if (d.bcds_mini) ui.box.classList.add("mini"); if (d.bcds_pos) { host.style.right = d.bcds_pos.r; host.style.bottom = d.bcds_pos.b; } setTimeout(ui.clamp, 50); });
   }
 
   /* ---------- khởi động ---------- */
@@ -201,8 +225,17 @@
       if (ch.bcds_remote) remote = ch.bcds_remote.newValue;
       if (ch.bcds_pending) pending = ch.bcds_pending.newValue || [];
       if (ch.bcds_app_key) ui.hasKey = !!ch.bcds_app_key.newValue;
+      if (ch.bcds_quick_local) localQuick = ch.bcds_quick_local.newValue || [];
       render();
     });
+    /* phím tắt: Alt+1…9 điền tin nhắn nhanh · Alt+Q quét · Alt+S gửi về app */
+    window.addEventListener("keydown", e => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const k = (e.code || "").replace(/^Digit|^Numpad|^Key/, "");
+      if (/^[1-9]$/.test(k)) { e.preventDefault(); e.stopPropagation(); useQuick(Number(k) - 1); }
+      else if (k === "Q") { e.preventDefault(); scan(true); }
+      else if (k === "S") { e.preventDefault(); sendAll(); }
+    }, true);
     /* đổi khách / có tin mới → tự quét số của khách (chỉ thêm vào danh sách, không tự gửi) */
     let timer = null;
     new MutationObserver(() => {
