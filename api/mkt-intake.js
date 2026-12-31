@@ -29,7 +29,11 @@ module.exports = async (req, res) => {
   if (u.loginBlocked || !['mkt', 'mkt_manager'].includes(u.role)) return res.status(403).json({error: 'Tài khoản không phải MKT đang làm'});
   const nicksAll = (await D.ref('mktNicks').once('value')).val() || {};
   const mine = Object.values(nicksAll).filter(x => x && x.uid === uid).map(x => ({nick: x.nick, source: x.source || ''}));
-  if (req.method === 'GET') return res.json({ok: true, name: u.name || '', nicks: mine});
+  if (req.method === 'GET') { /* ⚙️ cấu hình tiện ích công ty do quản lý sửa trong app (mktExtCfg) — tiện ích tự tải lại mỗi 5 phút */
+    const c = (await D.ref('mktExtCfg').once('value')).val() || {};
+    const arr = v => (Array.isArray(v) ? v : Object.values(v || {})).filter(Boolean);
+    const cfg = {quick: arr(c.quick).map(q => ({label: txt(q.label, 40), text: txt(q.text, 600)})).filter(q => q.text).slice(0, 12), notice: txt(c.notice, 300), latest: txt(c.latest, 20), storeUrl: txt(c.storeUrl, 300), features: c.features || {}};
+    return res.json({ok: true, name: u.name || '', uid, nicks: mine, cfg}); }
   if (req.method !== 'POST') return res.status(405).json({error: 'Chỉ GET / POST'});
 
   const b = typeof req.body === 'object' && req.body ? req.body : {};

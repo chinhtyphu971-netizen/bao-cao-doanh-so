@@ -11,7 +11,9 @@ module.exports = async function (t) {
     'leads/L3': {phoneNorm: 944444444, source: 'A'}, 'leads/L4': {phoneNorm: '944444444', source: 'B'}, 'leads/L5': {phoneNorm: '944444444', source: 'C'}, 'leads/L6': {phoneNorm: '944444444', source: 'D'}, 'leads/L7': {phoneNorm: '955555555', source: 'Nguồn khác'}});
   const call = async (method, body, k = key) => { const r = await apihost.runStored({name: 'mkt-intake', method, headers: {'content-type': 'application/json', 'x-intake-key': k}, body: body ? JSON.stringify(body) : null}); return {s: r.status, j: JSON.parse(r.body || '{}')}; };
   let r = await call('GET', null, 'saiMaKetNoi1234567890xx'); t.ok(r.s === 401, 'sai mã kết nối → từ chối');
+  st.set('mktExtCfg', {quick: {a: {label: 'Xin lại SĐT', text: 'Bạn gửi lại số nhé'}}, notice: 'Chào team', latest: '1.0.1'});
   r = await call('GET'); t.ok(r.s === 200 && r.j.name === 'Bích' && r.j.nicks.length === 1, 'đúng mã → biết bạn MKT + nick đã gán');
+  t.ok(r.j.cfg && r.j.cfg.quick.length === 1 && r.j.cfg.quick[0].label === 'Xin lại SĐT' && r.j.cfg.notice === 'Chào team' && r.j.cfg.latest === '1.0.1', '⚙️ tiện ích nhận cấu hình từ app (tin nhắn nhanh, thông báo, bản mới nhất)');
   r = await call('POST', {nick: '@lạ', items: [{phone: '0911111111'}]}); t.ok(r.s === 403 && st.get('mktIntake/unknownNick/l'), 'nick chưa gán → từ chối + báo quản lý');
   r = await call('POST', {nick: '@nickkhac', items: [{phone: '0911111111'}]}); t.ok(r.s === 403, 'nick của bạn MKT khác → từ chối');
   r = await call('POST', {nick: '@XuongSiBich', items: [{phone: '0911 111 111', tiktokId: '@khach1', name: 'Lan'}, {phone: '84922222222', tiktokId: 'cuda'}, {phone: '123'}, {phone: '0911111111'}]});

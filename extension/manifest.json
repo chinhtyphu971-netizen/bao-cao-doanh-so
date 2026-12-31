@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Lấy số TikTok – Báo cáo doanh số",
+  "short_name": "Lấy số TikTok",
+  "version": "1.0.0",
+  "description": "Lấy ID TikTok & số điện thoại khách trong tin nhắn TikTok, gửi thẳng về Hộp chờ của bạn MKT trên app Báo cáo doanh số.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": [
+    "https://www.tiktok.com/*",
+    "https://14-225-27-58.sslip.io/*"
+  ],
+  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": { "default_popup": "src/options.html", "default_title": "Lấy số TikTok" },
+  "options_page": "src/options.html",
+  "background": { "service_worker": "src/background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.tiktok.com/*"],
+      "js": ["src/phone.js", "src/content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}
