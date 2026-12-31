@@ -189,7 +189,7 @@
   }
   async function openItem(it) {
     const before = currentCustomer().id, name = itemName(it);
-    it.scrollIntoView({ block: "center" }); it.click();
+    it.scrollIntoView({ block: "center" }); await sleep(150); await realClick(it);
     for (let i = 0; i < 25; i++) { await sleep(160); const c = currentCustomer(); if (c.id && (c.id !== before || (c.name && c.name === name))) { await sleep(500); return c; } }
     return currentCustomer();
   }
@@ -319,27 +319,66 @@
   }
 
   /* ================= ✅ DUYỆT YÊU CẦU TIN NHẮN ================= */
-  function inRequests() { const t = Q('[data-e2e="message-title"]'); return !!(t && /yêu cầu tin nhắn|message requests/i.test(t.textContent)); }
+  /* ranh giới cột trái (danh sách chat) */
+  function sidebarRight() { const cb = Q('[data-e2e="dm-new-chatbox"]'); const l = cb ? cb.getBoundingClientRect().left : 0; return l > 120 ? l : Math.min(460, window.innerWidth * 0.4); }
+  function textNodes(test) { const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const t = (n.nodeValue || "").trim(); if (t && test(lc(t)) && n.parentElement && !n.parentElement.closest("#bcds-lsn-host, script, style")) out.push(n.parentElement); } return out; }
+  const REQ_RE = t => t === "yêu cầu tin nhắn" || t === "message requests";
+  /* tiêu đề "< Yêu cầu tin nhắn" ở đỉnh cột trái (khác với dòng mục "Yêu cầu tin nhắn" trong hộp thư chính) */
+  function reqHeader() {
+    const t = Q('[data-e2e="message-title"]'); if (t && /yêu cầu tin nhắn|message requests/i.test(t.textContent)) return t;
+    const maxR = sidebarRight();
+    for (const el of textNodes(REQ_RE)) {
+      const r = el.getBoundingClientRect(); if (!r.width || r.top < 0 || r.top > 110 || r.left > maxR || el.closest('[data-e2e="dm-new-conversation-item"]')) continue;
+      const box = el.parentElement || el, bt = lc(box.innerText || box.textContent);
+      if (/nhận được|you have|\d/.test(bt) || box.getBoundingClientRect().height > 90) continue;
+      return el;
+    }
+    return null;
+  }
+  function inRequests() { return !!reqHeader(); }
+  /* các dòng khách trong "Yêu cầu tin nhắn": ưu tiên data-e2e, không có thì dò theo vị trí trong cột trái */
+  function reqItems() {
+    const h = reqHeader(), minTop = h ? h.getBoundingClientRect().bottom + 2 : 60, maxR = sidebarRight();
+    const std = convItems().filter(x => { const r = x.getBoundingClientRect(); return r.height > 0 && r.top >= minTop - 4; });
+    if (std.length) return std;
+    const rows = [];
+    for (const el of textNodes(t => !/^\d+\+?$/.test(t) && !/^\d{1,2}:\d{2}$/.test(t))) {
+      const r = el.getBoundingClientRect(); if (!r.width || r.top < minTop || r.right > maxR + 40) continue;
+      let row = el;
+      for (let i = 0; i < 8; i++) { const up = row.parentElement; if (!up || up === document.body) break; const ur = up.getBoundingClientRect(); if (ur.height > 120 || ur.right > maxR + 45 || up.scrollHeight > up.clientHeight + 40) break; row = up; }
+      const rr = row.getBoundingClientRect();
+      if (rr.height >= 44 && rr.height <= 120 && rr.width >= 180 && !rows.includes(row)) rows.push(row);
+    }
+    return rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+  }
+  /* bấm như chuột thật (qua bridge.js trong trang) — dự phòng .click() */
+  async function realClick(el) {
+    const mark = "c" + Date.now() + Math.random().toString(36).slice(2, 6);
+    el.setAttribute("data-bcds-click", mark);
+    const r = await bridgeCall("BCDS_CLICK", { mark }, "BCDS_CLICK_RES", 1500);
+    if (!r.ok) { el.removeAttribute("data-bcds-click"); el.click(); }
+  }
   async function openRequests() {
     if (inRequests()) return true;
     let p = null;
-    const look = () => QA('[data-e2e="dm-new-conversation-list"] p, [data-e2e="dm-new-conversation-list"] span').find(e => /^(yêu cầu tin nhắn|message requests)$/i.test(e.textContent.trim()));
+    const maxR = sidebarRight();
+    const look = () => textNodes(REQ_RE).find(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left < maxR && r.top > 40; });
     p = look();
     if (!p) { const sc = listScroller(); if (sc) { for (let i = 0; i < 15 && !p; i++) { sc.scrollTop += sc.clientHeight * 0.8; await sleep(500); p = look(); } } }
-    const btn = p && (p.closest('[role="button"]') || p);
-    if (!btn) return false;
-    btn.click();
+    if (!p) return false;
+    p.scrollIntoView({ block: "center" }); await sleep(200);
+    await realClick(p);
     for (let i = 0; i < 20; i++) { await sleep(200); if (inRequests()) { await sleep(400); return true; } }
     return false;
   }
+  /* nút "Chấp nhận" ở khung chat bên phải, nửa dưới màn hình (cạnh Chặn / Xoá) */
   function findAcceptBtn() {
-    const box = Q('[data-e2e="dm-new-chatbox"]') || document.body;
-    for (const el of box.querySelectorAll("button, [role='button'], div, span, p")) {
-      if (el.children.length > 1) continue;
-      const t = lc(el.textContent.trim());
-      if (t !== "chấp nhận" && t !== "accept") continue;
-      const b = el.closest("button, [role='button']") || el, bt = lc(b.textContent);
-      if (/chặn|block|xoá|xóa|delete|báo cáo|report/.test(bt)) continue;
+    const minL = sidebarRight() - 10;
+    for (const el of textNodes(t => t === "chấp nhận" || t === "accept")) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || r.left < minL || r.top < window.innerHeight * 0.35) continue;
+      const b = el.closest("button, [role='button']") || el, bt = lc(b.innerText || b.textContent), br = b.getBoundingClientRect();
+      if (/chặn|block|xoá|xóa|delete|báo cáo|report/.test(bt) || br.height > 95) continue;
       return b;
     }
     return null;
@@ -355,7 +394,7 @@
     const done = new Set(); let n = 0, miss = 0, asked = 0;
     while (!accStop && n < target) {
       const rl = rateLimited(); if (rl) { accLog(`🛑 TikTok cảnh báo "${rl}" — dừng khẩn cấp.`); break; }
-      let items = convItems().filter(x => !done.has(itemKey(x)));
+      let items = reqItems().filter(x => !done.has(itemKey(x)));
       if (set.accOrder === "bottom") items = items.reverse();
       const it = items[0];
       if (!it) { accLog("Hết yêu cầu đang hiển thị."); break; }
@@ -367,7 +406,9 @@
       const b = findAcceptBtn();
       if (!b) { accLog("— " + name + ": không có nút Chấp nhận (đã nhắn được sẵn)"); if (++miss >= 5) { accLog("5 khách liền không có nút Chấp nhận — dừng."); break; } }
       else {
-        b.click(); n++; accToday++; miss = 0; setLocal({ bcds_acc_day: { day: today(), n: accToday } }); accLog("✅ Đã chấp nhận " + name);
+        await realClick(b); await sleep(1200);
+        if (findAcceptBtn()) { accLog("⚠️ " + name + ": đã bấm Chấp nhận nhưng TikTok chưa nhận — dừng để bạn kiểm tra."); break; }
+        n++; accToday++; miss = 0; setLocal({ bcds_acc_day: { day: today(), n: accToday } }); accLog("✅ Đã chấp nhận " + name);
         /* ⚡ 2-trong-1: duyệt xong tự gửi câu xin số (khách đã gửi số sẵn thì chỉ lấy số, không hỏi) */
         if (withAsk) {
           await sleep(rnd(1500, 2500));

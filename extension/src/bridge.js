@@ -44,6 +44,24 @@
         }
       } catch (err) { ok = false; }
       reply("BCDS_FILL_RES", d.id, { ok });
+    } else if (d.type === "BCDS_CLICK") {
+      /* bấm "thật" như chuột (pointerdown → mousedown → pointerup → mouseup → click) vào phần tử được đánh dấu — nút Chấp nhận của TikTok không nhận .click() thường */
+      let ok = false;
+      try {
+        const el = document.querySelector('[data-bcds-click="' + String(d.mark).replace(/"/g, "") + '"]');
+        if (el) {
+          el.removeAttribute("data-bcds-click");
+          el.scrollIntoView({ block: "nearest" });
+          const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+          let hit = document.elementFromPoint(x, y); if (!hit || !(el.contains(hit) || hit.contains(el))) hit = el;
+          const o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, pointerType: "mouse", isPrimary: true };
+          hit.dispatchEvent(new PointerEvent("pointerdown", o)); hit.dispatchEvent(new MouseEvent("mousedown", o));
+          o.buttons = 0;
+          hit.dispatchEvent(new PointerEvent("pointerup", o)); hit.dispatchEvent(new MouseEvent("mouseup", o)); hit.dispatchEvent(new MouseEvent("click", o));
+          ok = true;
+        }
+      } catch (err) { ok = false; }
+      reply("BCDS_CLICK_RES", d.id, { ok });
     } else if (d.type === "BCDS_SENDMSG") {
       let ok = false, why = "";
       try {
