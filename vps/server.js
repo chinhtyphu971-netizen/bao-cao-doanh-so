@@ -119,7 +119,8 @@ async function importFirebase(dbUrl, idToken, only, skip, resume) {
 function cors(req, res) {
   const o = req.headers.origin;
   if (o && (ALLOWED_ORIGINS.includes(o) || /^https:\/\/bao-cao-doanh-so[\w-]*\.vercel\.app$/.test(o) || /^http:\/\/localhost(:\d+)?$/.test(o))) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin'); }
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Key');
+  if (o && String(req.url || '').startsWith('/api/mkt-intake')) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin'); } /* 📥 31/12: tiện ích TikTok gọi từ trang tiktok.com (xác thực bằng mã kết nối) */
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Key, X-Intake-Key');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
 }
 function send(res, code, obj) { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(obj)); }
