@@ -52,6 +52,20 @@
     return found;
   }
 
-  root.BcdsPhone = { extract, normalizeCandidate };
+  /* Số nước ngoài (chỉ nhận khi khách ghi rõ +mã nước hoặc 00mã nước) — app chưa nhận số nước ngoài, chỉ để báo cho MKT biết */
+  const COUNTRIES = [["886","Đài Loan"],["855","Campuchia"],["856","Lào"],["852","Hồng Kông"],["853","Ma Cao"],["420","Séc"],["421","Slovakia"],["971","UAE"],["966","Ả Rập Xê Út"],["974","Qatar"],["353","Ireland"],["358","Phần Lan"],["351","Bồ Đào Nha"],["380","Ukraine"],["375","Belarus"],["81","Nhật Bản"],["82","Hàn Quốc"],["86","Trung Quốc"],["61","Úc"],["64","New Zealand"],["65","Singapore"],["60","Malaysia"],["66","Thái Lan"],["62","Indonesia"],["63","Philippines"],["44","Anh"],["49","Đức"],["33","Pháp"],["39","Ý"],["34","Tây Ban Nha"],["31","Hà Lan"],["32","Bỉ"],["41","Thuỵ Sĩ"],["43","Áo"],["45","Đan Mạch"],["46","Thuỵ Điển"],["47","Na Uy"],["48","Ba Lan"],["36","Hungary"],["40","Romania"],["91","Ấn Độ"],["95","Myanmar"],["90","Thổ Nhĩ Kỳ"],["55","Brazil"],["52","Mexico"],["1","Mỹ / Canada"],["7","Nga / Kazakhstan"]];
+  function foreign(text) {
+    const out = [], re = /(?:\+|(?<![\d])00)\s?(\d(?:[\s.\-()]{0,2}\d){7,14})/g;
+    let m; const t = String(text || "");
+    while ((m = re.exec(t))) {
+      const d = m[1].replace(/\D/g, "");
+      if (d.startsWith("84") || d.length < 8 || d.length > 15) continue;
+      const c = COUNTRIES.find(x => d.startsWith(x[0]));
+      if (!out.some(o => o.phone === "+" + d)) out.push({ phone: "+" + d, country: c ? c[1] : "Quốc tế" });
+    }
+    return out;
+  }
+
+  root.BcdsPhone = { extract, normalizeCandidate, foreign };
   if (typeof module !== "undefined") module.exports = root.BcdsPhone;
 })(typeof self !== "undefined" ? self : this);

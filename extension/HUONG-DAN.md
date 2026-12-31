@@ -23,6 +23,31 @@ Mẫu tin nhắn nhanh, thông báo và nick được gán đều **lấy từ a
 - App báo ngay cho từng số: **đã vào Hộp chờ**, hoặc **số / khách đã có trong kho**.
 - **Tin nhắn nhanh** chỉ **điền vào ô chat**. Bạn kiểm tra rồi tự bấm Enter để gửi. Tiện ích không bao giờ tự gửi tin.
 
+## 📥 Tab Nhận số — thêm mới ở bản 1.2.0
+- Mở lại khách cũ: hiện thanh xanh **✓ Đã gửi: số…** kèm nút **💬 Zalo**.
+- Khách ghi số nước ngoài (+855, +86…): tiện ích báo **🌏 Số nước ngoài (tên nước)**. App chỉ nhận số Việt Nam, bạn ghi tay vào ghi chú khách.
+- Tin nhắn nhanh dùng được biến **{sdt}** (số vừa lấy), **{id}** (@ID khách), **{ten}** (tên khách).
+- ⚡ **Quét / dán được số mới → tự điền tin nhắn nhanh #1** (bật/tắt ngay trên bảng).
+- ⏱ **Tự bấm Gửi tin nhắn nhanh sau X giây**: trong lúc đếm ngược có nút **Huỷ gửi**. Bạn tự gõ trong ô chat hoặc đổi sang khách khác thì tự huỷ.
+
+## 💬 Tab Hỏi số
+- **🔍 Quét đang thấy** hoặc **⏬ Cuộn & quét** (tự cuộn cột trái gom thêm khách, bấm lại để dừng). Bỏ tick khách nào không muốn nhắn.
+- **🛡️ Bán tự động** (khuyên dùng): **▶ Tiếp theo (Alt+N)** → tiện ích mở khách và điền sẵn câu xin số → bạn bấm **Enter**. Bấm **🔄** để đổi câu khác, **⏭** để bỏ qua.
+- **🤖 Tự động**: tự mở, điền và **tự bấm Gửi** lần lượt, chờ ngẫu nhiên giữa mỗi khách (mặc định 6–12 giây, tối thiểu 4 giây). Có nút **⏸ Tạm dừng** và **⏹ Dừng**.
+- Khách đã gửi số sẵn thì tiện ích bỏ qua và đưa số sang tab Nhận số. Khách có nick toàn icon được gọi bằng tên thay thế (mặc định "bạn").
+
+## ✅ Tab Duyệt YC
+- Chọn **⬇️ Mới nhất trước** hoặc **⬆️ Cũ nhất trước**, nhập **từ khoá bỏ qua** nếu cần, chọn số khách (tối đa 50) → **▶ Bắt đầu duyệt**.
+- ⚡ **Duyệt xong tự gửi luôn câu xin số** (tuỳ chọn). Khách đã gửi số trong tin yêu cầu thì chỉ lấy số, không hỏi lại.
+
+## 🕘 Tab Lịch sử
+- Xem số đã gửi về app hôm nay hoặc tất cả (2 tháng gần nhất, lưu trên máy này), tìm theo số / @ID / tên, bấm 💬 để mở Zalo, 📋 để copy, hoặc **Copy toàn bộ số hôm nay**.
+
+## 🛡️ Chống khoá nick khi tự gửi
+- Tối đa **30 khách mỗi lượt** chạy tự động và **200 tin tự gửi mỗi ngày** trên mỗi máy. Cứ **15 khách nghỉ 45 giây**.
+- TikTok báo "gửi tin nhắn quá nhanh / tạm thời bị hạn chế" → tiện ích **dừng ngay**. Bạn nghỉ ít nhất 30 phút rồi làm tiếp.
+- Quản lý có thể **tắt toàn bộ chế độ tự gửi** của cả team trong app (⚙️ Tiện ích).
+
 ## Quản lý: sửa cấu hình từ xa
 App → **Thống kê MKT → 🏷️ Nick TikTok** → tab **⚙️ Tiện ích**:
 - **Tin nhắn nhanh**: mỗi dòng `Nhãn | Nội dung`. Dùng `{sdt}` để chèn số vừa nhận.

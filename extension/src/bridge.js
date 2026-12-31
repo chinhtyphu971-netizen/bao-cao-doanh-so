@@ -1,22 +1,67 @@
-/* Chạy trong trang TikTok (MAIN world): điền chữ vào ô chat bằng sự kiện "dán" giống người dùng — ô chat TikTok (Draft.js/React)
-   nhận đúng và KHÔNG bị lỗi giao diện như khi sửa thẳng nội dung. Chỉ điền, không bao giờ bấm gửi. */
+/* Chạy trong trang TikTok (MAIN world):
+   - BCDS_FILL: điền chữ vào ô chat bằng sự kiện "dán" giống người dùng (ô chat TikTok là Draft.js/React — sửa thẳng nội dung sẽ làm TikTok báo lỗi).
+     replace=true → chọn hết chữ cũ trong ô rồi dán đè (dùng cho nút 🔄 đổi câu).
+   - BCDS_SENDMSG: bấm nút Gửi của TikTok (chỉ khi ô chat đang có chữ) — chỉ được gọi khi bạn BẬT chế độ tự gửi. */
 (function () {
   "use strict";
   if (window.__BCDS_BRIDGE__) return;
   window.__BCDS_BRIDGE__ = true;
+  const editor = () => document.querySelector('[data-e2e="dm-new-input-editor"] [contenteditable="true"]') || document.querySelector('[data-e2e="message-input-area"] [contenteditable="true"]');
+  const reply = (type, id, extra) => setTimeout(() => window.postMessage(Object.assign({ type, id }, extra), "*"), 150);
+
+  function findSendBtn(el) {
+    for (const sel of ['[data-e2e="message-send"]', '[data-e2e="dm-new-send-button"]', '[class*="SendButton"]', '[class*="IconSend"]']) {
+      const n = document.querySelector(sel);
+      if (!n || (n.closest && n.closest("#bcds-lsn-host"))) continue;
+      const b = n.closest("button, [role='button']") || n, r = b.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && !b.disabled && b.getAttribute("aria-disabled") !== "true") return b;
+    }
+    const er = el.getBoundingClientRect();
+    for (const b of document.querySelectorAll("button, [role='button']")) {
+      if (b.disabled || b.getAttribute("aria-disabled") === "true") continue;
+      const br = b.getBoundingClientRect();
+      if (br.width <= 0 || Math.abs((br.top + br.bottom) / 2 - (er.top + er.bottom) / 2) > 45 || br.left < er.left || br.left > er.right + 160) continue;
+      const label = ((b.getAttribute("aria-label") || "") + " " + (b.getAttribute("title") || "") + " " + (b.textContent || "")).trim().toLowerCase();
+      if (/^(gửi|send)$/.test(label) || /send\s*message|gửi tin nhắn/.test(label)) return b;
+    }
+    return null;
+  }
+
   window.addEventListener("message", e => {
-    if (e.source !== window || !e.data || e.data.type !== "BCDS_FILL") return;
-    const id = e.data.id, text = String(e.data.text || "").slice(0, 2000);
-    let ok = false;
-    try {
-      const ce = document.querySelector('[data-e2e="dm-new-input-editor"] [contenteditable="true"]') || document.querySelector('[data-e2e="message-input-area"] [contenteditable="true"]');
-      if (ce) {
-        ce.focus();
-        const dt = new DataTransfer(); dt.setData("text/plain", text);
-        ce.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-        ok = true;
-      }
-    } catch (err) { ok = false; }
-    setTimeout(() => window.postMessage({ type: "BCDS_FILL_RES", id, ok }, "*"), 150);
+    if (e.source !== window || !e.data) return;
+    const d = e.data;
+    if (d.type === "BCDS_FILL") {
+      const text = String(d.text || "").slice(0, 2000);
+      let ok = false;
+      try {
+        const ce = editor();
+        if (ce) {
+          ce.focus();
+          if (d.replace && ce.textContent.trim()) { const sel = window.getSelection(), rg = document.createRange(); rg.selectNodeContents(ce); sel.removeAllRanges(); sel.addRange(rg); }
+          const dt = new DataTransfer(); dt.setData("text/plain", text);
+          ce.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+          ok = true;
+        }
+      } catch (err) { ok = false; }
+      reply("BCDS_FILL_RES", d.id, { ok });
+    } else if (d.type === "BCDS_SENDMSG") {
+      let ok = false, why = "";
+      try {
+        const ce = editor();
+        if (!ce) why = "Không thấy ô chat";
+        else if (!ce.textContent.trim()) why = "Ô chat đang trống";
+        else {
+          const b = findSendBtn(ce);
+          if (b) { b.click(); ok = true; }
+          else {
+            ce.focus();
+            const o = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
+            ce.dispatchEvent(new KeyboardEvent("keydown", o)); ce.dispatchEvent(new KeyboardEvent("keypress", o)); ce.dispatchEvent(new KeyboardEvent("keyup", o));
+            ok = true;
+          }
+        }
+      } catch (err) { why = String(err); }
+      setTimeout(() => { const ce = editor(); window.postMessage({ type: "BCDS_SENDMSG_RES", id: d.id, ok: ok && !(ce && ce.textContent.trim()), why: why || (ok ? "Ô chat vẫn còn chữ — có thể chưa gửi được" : "") }, "*"); }, 900);
+    }
   });
 })();
