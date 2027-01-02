@@ -14,7 +14,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 // 🏷️ 15/12: số bản app — PHẢI trùng APP_BUILD bên dưới (bộ kiểm tra tự động soát) · máy chủ dùng để CHẶN bản cũ ghi dữ liệu (system/minBuild)
-window.__APP_BUILD = '2027-01-02a';
+window.__APP_BUILD = '2027-01-02b';
 </script>
 <script>
 // 🔀 Máy chủ dữ liệu: mặc định VPS. Mở link có ?vps=0 → máy đó quay về Firebase (dự phòng), ?vps=1 → dùng VPS lại.
@@ -2101,6 +2101,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   .abit-tag.direct{ color:#5FD6C8; background:rgba(45,190,170,0.15); border-color:rgba(45,190,170,0.5); }
   .urg-approve-pill{ position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); z-index:8900; padding:12px 16px; border-radius:999px; border:2px solid #F0A63A;
     background:#3A2A10; color:#FBE3B8; font-size:14px; font-weight:600; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+  /* 🔔 02/01/2027: mỗi loại việc chờ là 1 nút nhỏ riêng có số đỏ, xếp thành cột ở góc — không đè nhau */
+  .noti-dock{ position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); z-index:8900; display:flex; flex-direction:column; align-items:flex-end; gap:12px; pointer-events:none; }
+  .noti-chip{ pointer-events:auto; position:relative; display:inline-flex; align-items:center; gap:6px; width:auto; margin:0; padding:9px 14px; border-radius:999px; border:2px solid #F0A63A; background:#3A2A10; color:#FBE3B8; font-size:13.5px; font-weight:700; line-height:1.3; white-space:nowrap; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+  .noti-chip.red{ border-color:#E5484D; background:#3A1218; color:#FFD6D8; }
+  .noti-chip.blue{ border-color:#4F8CFF; background:#12233F; color:#D6E4FF; }
+  .noti-chip .noti-n{ position:absolute; top:-9px; right:-6px; min-width:22px; height:22px; box-sizing:border-box; padding:0 6px; border-radius:11px; background:#E5484D; color:#fff; font-size:12px; font-weight:800; line-height:22px; text-align:center; }
   .inv-urgent-wait{ color:#F0C04A !important; border-color:rgba(240,192,74,.6) !important; }
   .inv-urgent-rej{ color:#AEB8CC !important; }
   #confirmText{ white-space:pre-line; }
@@ -2155,7 +2161,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   .oos-group .oos-row:last-child{ border-bottom:0; }
   /* 🖨️ Không in các thanh nhắc / nút nổi dành cho nhân viên (hoá đơn gửi khách phải sạch) */
   @media print{
-    #invOosWarn, .inv-oos-warn, #appUpdateBar, .app-update-bar, #clockWarnBar, #soundBanner, .sound-banner, #urgApprovePill, #oosPendPill, .urg-approve-pill,
+    #invOosWarn, .inv-oos-warn, #appUpdateBar, .app-update-bar, #clockWarnBar, #soundBanner, .sound-banner, #urgApprovePill, #oosPendPill, .urg-approve-pill, .noti-dock,
     #localNetBanner, #demoNote, .toast, #toast, .oos-wait-pill{ display:none !important; }
   }
   .refill-ready-tag{ display:inline-block; font-size:12px; font-weight:700; color:#6FD99A; background:rgba(63,185,122,.14); border:1px solid rgba(63,185,122,.5); border-radius:999px; padding:1px 8px; white-space:nowrap; }
@@ -8558,16 +8564,24 @@ function packUrgPendingForMe(){
   return (state.packUrgent||[]).filter(u=>packUrgPending(u) && packUrgCanApprove(me, u) && !(smap[u.id] && (smap[u.id].state==='packed' || smap[u.id].state==='partial')))
     .sort((a,b)=>(a.at||0)-(b.at||0));
 }
+/* 🔔 02/01/2027: nút nhắc việc — count = 0 thì gỡ; nút Quay chuyên cần tự nhích lên trên cột nút này */
+function notiChip(id, o){
+  let el = document.getElementById(id), dock = document.getElementById('notiDock');
+  if(!o || !o.count){ if(el) el.remove(); }
+  else {
+    if(!dock){ dock = document.createElement('div'); dock.id = 'notiDock'; dock.className = 'noti-dock'; document.body.appendChild(dock); }
+    if(!el){ el = document.createElement('button'); el.type = 'button'; el.id = id; dock.appendChild(el); }
+    el.className = 'noti-chip' + (o.color ? ' ' + o.color : ''); el.title = o.title; el.setAttribute('aria-label', o.title); el.onclick = o.onclick;
+    el.innerHTML = `${o.icon} ${o.label}<span class="noti-n">${o.count > 99 ? '99+' : o.count}</span>`;
+  }
+  notiFabLift();
+}
+function notiFabLift(){ const f = document.getElementById('attLuckyFab'); if(!f) return; const d = document.getElementById('notiDock'), h = d ? d.offsetHeight : 0; f.style.bottom = h ? `calc(${h + 30}px + env(safe-area-inset-bottom, 0px))` : ''; }
 let packUrgReqSeen = null;
 function packUrgApprovalCheck(){
-  const me = currentUser(); if(!me || !URG_APPROVER_ROLES.includes(me.role)){ const p = document.getElementById('urgApprovePill'); if(p) p.remove(); return; }
+  const me = currentUser(); if(!me || !URG_APPROVER_ROLES.includes(me.role)){ notiChip('urgApprovePill'); return; }
   const list = packUrgPendingForMe();
-  let pill = document.getElementById('urgApprovePill');
-  if(!list.length){ if(pill) pill.remove(); }
-  else {
-    if(!pill){ pill = document.createElement('button'); pill.id = 'urgApprovePill'; pill.className = 'urg-approve-pill'; pill.onclick = ()=>packUrgApproveOpen(); document.body.appendChild(pill); }
-    pill.innerHTML = `⚡ <b>${list.length}</b> đơn xin ưu tiên — bấm để duyệt`;
-  }
+  notiChip('urgApprovePill', {count: list.length, icon: '⚡', label: 'Xin ưu tiên', title: list.length + ' đơn xin ưu tiên — bấm để duyệt', onclick: ()=>packUrgApproveOpen()});
   const key = 'urg_req_seen_' + me.id;
   if(!packUrgReqSeen){ try{ packUrgReqSeen = JSON.parse(localStorage.getItem(key) || 'null'); }catch(e){} }
   if(!packUrgReqSeen){ packUrgReqSeen = {}; list.forEach(u=>{ packUrgReqSeen[u.id] = u.at; }); try{ localStorage.setItem(key, JSON.stringify(packUrgReqSeen)); }catch(e){} return; }
@@ -8847,15 +8861,12 @@ function packOosPending(){
 }
 let packOosPendSeen = null;
 function packOosPendingCheck(){
-  const me = currentUser(); const pill0 = document.getElementById('oosPendPill');
-  if(!packOosCanEdit() || !me){ if(pill0) pill0.remove(); return; }
+  const me = currentUser();
+  if(!packOosCanEdit() || !me){ notiChip('oosPendPill'); return; }
   const list = packOosPending();
   // gom theo món (nhiều đơn cùng thiếu 1 món → 1 dòng)
   const nItems = new Set(list.map(x=>x.key)).size;
-  let pill = pill0;
-  if(!nItems){ if(pill) pill.remove(); }
-  else { if(!pill){ pill = document.createElement('button'); pill.id = 'oosPendPill'; pill.className = 'urg-approve-pill oos-pend-pill'; pill.onclick = ()=>packOosOpen(); document.body.appendChild(pill); }
-    pill.innerHTML = `⛔ <b>${nItems}</b> món báo thiếu chờ duyệt tạm hết`; }
+  notiChip('oosPendPill', {count: nItems, color: 'red', icon: '⛔', label: 'Báo thiếu', title: nItems + ' món báo thiếu chờ duyệt tạm hết', onclick: ()=>packOosOpen()});
   const key = 'oos_pend_seen_' + me.id;
   if(!packOosPendSeen){ try{ packOosPendSeen = JSON.parse(localStorage.getItem(key) || 'null'); }catch(e){} }
   const sig = x=>x.invId + ':' + x.key + ':' + x.at;
@@ -12821,7 +12832,7 @@ function luckyAttFab(){
   if(pk){ let el = document.getElementById('attLuckyFab'); // 📦 tài khoản đóng hàng: nút vòng quay kho
     if(!el){ el = document.createElement('button'); el.id = 'attLuckyFab'; el.className = 'att-fab'; document.body.appendChild(el); }
     if(pk.left + pk.bonus <= 0 && !(document.getElementById('luckyModal')||{classList:{contains:()=>false}}).classList.contains('show')){ el.remove(); return; } // chưa đủ 500 sp → không hiện gì
-    el.onclick = ()=>luckyOpenPack(); el.classList.toggle('neg', false); el.classList.toggle('vip', true);
+    el.onclick = ()=>luckyOpenPack(); notiFabLift(); el.classList.toggle('neg', false); el.classList.toggle('vip', true);
     el.innerHTML = pk.left > 0 ? `📦 <b>${pk.left + pk.bonus}</b> lượt quay` : `🌟 <b>${pk.bonus}</b> lượt quay đặc biệt`;
     if(pk.left + pk.bonus > 0) luckyAutoOnce('lucky_pack_auto_' + pk.spun + '_' + pk.earned + '_' + pk.bonus, luckyOpenPack, pk.left > 0 ? `🎉 Chúc mừng! Bạn đã nhặt đủ ${fmtMoney(pk.thr)} sp — mời quay thưởng kho!` : '🌟 Bạn được tặng 1 lượt VÒNG ĐẶC BIỆT — mời quay!');
     return; }
@@ -12830,7 +12841,7 @@ function luckyAttFab(){
   if(!s.left && !(s.vip > 0)){ if(el) el.remove(); return; } // 0 lượt → ẩn nút (không che menu) · âm lượt vẫn hiện để biết
   if(!el){ el = document.createElement('button'); el.id = 'attLuckyFab'; el.className = 'att-fab'; document.body.appendChild(el); }
   const vipOnly = s.vip > 0 && s.left <= 0;
-  el.onclick = ()=>vipOnly ? luckyOpenAttVip() : luckyOpenAtt();
+  el.onclick = ()=>vipOnly ? luckyOpenAttVip() : luckyOpenAtt(); notiFabLift();
   el.classList.toggle('neg', s.left < 0 && !vipOnly); el.classList.toggle('vip', s.vip > 0);
   el.innerHTML = vipOnly ? `🌟 <b>${s.vip}</b> lượt quay VIP` : `⏰ <b>${s.left < 0 ? '−' + Math.abs(s.left) : s.left}</b> lượt chuyên cần${s.vip > 0 ? ` · 🌟 ${s.vip} VIP` : ''}`; { const ce = crmMine(); if(ce && ce.block) el.innerHTML += ' · 🔒 CRM'; }
   if(s.vip > 0) luckyAutoOnce('lucky_attvip_auto_' + (currentUser()||{}).id + '_' + s.vip, luckyOpenAttVip, '🌟 Chúc mừng! Bạn được thưởng lượt quay VIP chuyên cần — mời quay!');
@@ -14757,13 +14768,12 @@ function mpTeamPending(){ const me = currentUser(); if(!me) return []; const w =
   const from = toLocalDateStr(new Date(nowMs() - 14*86400000));
   return state.mktPosts.filter(p=>p.date >= from && p.date <= todayStr() && mpCanScore(p, w) && (p.title || p.hook || p.body || p.link) && mpScored(p, w)<4); } // 22/12: chấm chưa đủ 4 mục vẫn nhắc
 let mpPendSeen = -1;
-function mpTeamPendingCheck(){ const me = currentUser(); let pill = document.getElementById('mpPendPill');
-  if(!me || !(me.role==='mkt_manager' || mpGmReminder(me))){ if(pill) pill.remove(); return; }
-  const L = mpTeamPending(); if(!L.length){ if(pill) pill.remove(); mpPendSeen = 0; return; }
-  if(!pill){ pill = document.createElement('button'); pill.id = 'mpPendPill'; pill.className = 'urg-approve-pill'; pill.style.bottom = 'calc(72px + env(safe-area-inset-bottom, 0px))'; pill.style.borderColor = '#4F8CFF';
-    pill.onclick = ()=>{ const m = currentUser(); mraFrom = toLocalDateStr(new Date(nowMs() - 29*86400000)); mraTo = todayStr(); mraTeam = m && m.role==='mkt_manager' && m.mktBranchId ? m.mktBranchId : ''; mraMember = ''; mraTab = 'posts'; goPage('mktReportsAdmin'); }; document.body.appendChild(pill); }
+function mpTeamPendingCheck(){ const me = currentUser();
+  if(!me || !(me.role==='mkt_manager' || mpGmReminder(me))){ notiChip('mpPendPill'); return; }
+  const L = mpTeamPending(); if(!L.length){ notiChip('mpPendPill'); mpPendSeen = 0; return; }
   const who = Array.from(new Set(L.map(p=>p.name).filter(Boolean)));
-  pill.innerHTML = `📝 <b>${L.length}</b> bài chưa chấm${who.length ? ' — ' + escHtml(who.slice(0, 2).join(', ')) + (who.length > 2 ? '…' : '') : ''}`;
+  notiChip('mpPendPill', {count: L.length, color: 'blue', icon: '📝', label: 'Chấm bài', title: L.length + ' bài chưa chấm' + (who.length ? ' — ' + who.slice(0, 2).join(', ') + (who.length > 2 ? '…' : '') : ''),
+    onclick: ()=>{ const m = currentUser(); mraFrom = toLocalDateStr(new Date(nowMs() - 29*86400000)); mraTo = todayStr(); mraTeam = m && m.role==='mkt_manager' && m.mktBranchId ? m.mktBranchId : ''; mraMember = ''; mraTab = 'posts'; goPage('mktReportsAdmin'); }});
   if(L.length > mpPendSeen && mpPendSeen >= 0) showToast(`📝 Có ${L.length} bài đăng MKT chưa chấm — bấm nút góc màn hình để chấm`);
   mpPendSeen = L.length; }
 // ⚠️ 21/12: bắt bổ sung bảng bài đăng cho các báo cáo đã nộp từ MP_REQUIRE_FROM mà còn thiếu (vd báo cáo 20/12) — thanh nhắc trên cùng, bấm để mở đúng ngày
@@ -20248,7 +20258,7 @@ function usageWire(){ try{ const d = firebase.database()._delegate, r = d && (d.
 let usageWireLast = 0;
 // 📱 ĐO THEO TỪNG MÁY: usageDev/{ngày}/{mã máy} = người dùng, vai trò, phiên bản app, loại máy, số byte thật, số lần nối lại, giờ mở đầu/cuối
 // → biết đích danh máy nào tốn dung lượng; máy KHÔNG có dòng ở đây = đang chạy bản app cũ (chưa tải lại)
-const APP_BUILD = '2027-01-02a';
+const APP_BUILD = '2027-01-02b';
 function usageDevId(){ try{ let id = localStorage.getItem('usageDevId'); if(!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); localStorage.setItem('usageDevId', id); } return id; }catch(e){ return 'nostore'; } }
 function usageDevType(){ const ua = navigator.userAgent || ''; const os = /iPhone|iPad/.test(ua) ? 'iOS' : (/Android/.test(ua) ? 'Android' : (/Windows/.test(ua) ? 'Windows' : (/Mac OS/.test(ua) ? 'Mac' : 'Khác')));
   const kind = /Mobi|iPhone|Android/.test(ua) ? 'Điện thoại' : 'Máy tính'; const br = /Zalo/i.test(ua) ? 'Zalo' : (/FBAN|FBAV/.test(ua) ? 'Facebook' : (/Edg\//.test(ua) ? 'Edge' : (/CriOS|Chrome\//.test(ua) ? 'Chrome' : (/Safari\//.test(ua) ? 'Safari' : 'Khác'))));
